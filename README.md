@@ -47,6 +47,7 @@ Or run the FlightDeck verification script directly:
 
 - [Architecture & Package DAG](docs/ARCHITECTURE.md)
 - [Compliance Policy & SLA Matrix](docs/POLICY_MATRIX.md)
+- [FR/NFR Testing Scorecard & Verification Summary](docs/TESTING_SCORECARD.md)
 - [Linux Tuning & Kernel Preflight](docs/LINUX_TUNING.md)
 - [Daemon, MCP, RPC, FFI & External Integrations](docs/INTEGRATIONS.md)
 - [Security Policy & Guardrails](SECURITY.md)
