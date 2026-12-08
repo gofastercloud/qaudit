@@ -1,0 +1,14 @@
+# Build & test artifacts
+/build/
+*.test
+*.out
+*.prof
+*.qdb
+default.pgo.tmp
+
+# IDE & OS metadata
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo

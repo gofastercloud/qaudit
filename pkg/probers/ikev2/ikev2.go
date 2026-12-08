@@ -1,0 +1,464 @@
+// Package ikev2 implements a non-authenticating UDP 500/4500 IKEv1/IKEv2 prober
+// testing classical DH groups, IKEv1 Aggressive Mode, RFC 7383 fragmentation,
+// RFC 9370 IKE_INTERMEDIATE + ADDKE1..7 ML-KEM transforms, and Vendor ID capture.
+package ikev2
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net"
+	"slices"
+	"time"
+
+	"github.com/gofastercloud/qaudit/pkg/model"
+	"github.com/gofastercloud/qaudit/pkg/transport"
+)
+
+const (
+	ikeVersion20 uint8 = 0x20
+	ikeVersion10 uint8 = 0x10
+
+	exchangeIKESAInit      uint8 = 34
+	exchangeIKEv1AggrMode  uint8 = 4
+	flagInitiator          uint8 = 0x08
+
+	payloadNone    uint8 = 0
+	payloadSA      uint8 = 33
+	payloadKE      uint8 = 34
+	payloadNonce   uint8 = 40
+	payloadNotify  uint8 = 41
+	payloadVendor  uint8 = 43
+
+	notifyIKEv2FragSupported         uint16 = 16430 // RFC 7383
+	notifyIntermediateSupported      uint16 = 16438 // RFC 9370
+	notifyNoProposalChosen           uint16 = 14
+
+	// IKEv2 Transform Types (RFC 7296 + RFC 9370 ADDKE1..7)
+	txTypeEncr  uint8 = 1
+	txTypePRF   uint8 = 2
+	txTypeInteg uint8 = 3
+	txTypeKE    uint8 = 4
+	txTypeADDKE1 uint8 = 6
+	txTypeADDKE7 uint8 = 12
+
+	// Key Exchange / ML-KEM Transform IDs (RFC 7296 / draft-ietf-ipsecme-ikev2-mlkem)
+	keMODP768    uint16 = 1
+	keMODP1024   uint16 = 2
+	keMODP1536   uint16 = 5
+	keMODP2048   uint16 = 14
+	keECP256     uint16 = 19
+	keECP384     uint16 = 20
+	keCurve25519 uint16 = 31
+	keMLKEM512   uint16 = 35
+	keMLKEM768   uint16 = 36
+	keMLKEM1024  uint16 = 37
+)
+
+// Prober probes UDP 500/4500 IKE endpoints without attempting Phase 1.5/2 auth.
+type Prober struct {
+	dialer  transport.Dialer
+	timeout time.Duration
+}
+
+// NewProber creates an ikev2.Prober.
+func NewProber(dialer transport.Dialer, timeout time.Duration) *Prober {
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	return &Prober{dialer: dialer, timeout: timeout}
+}
+
+// Probe sends non-authenticating IKE_SA_INIT (PQC RFC 9370 + classical weak sweep)
+// and IKEv1 Aggressive Mode probes against target.
+func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.IKEv2Transcript, error) {
+	port := target.Port
+	if port == 0 {
+		port = 500
+	}
+	natt := port == 4500
+	addr := net.JoinHostPort(target.IP, fmt.Sprintf("%d", port))
+	if target.IP == "" && target.FQDN != "" {
+		addr = net.JoinHostPort(target.FQDN, fmt.Sprintf("%d", port))
+	}
+
+	pc, raddr, err := p.dialer.DialUDP(ctx, addr)
+	if err != nil {
+		return nil, err
+	}
+	defer pc.Close()
+
+	tx := &model.IKEv2Transcript{NATTDPort4500: natt}
+	_ = pc.SetDeadline(time.Now().Add(p.timeout))
+
+	// 1. Primary RFC 9370 IKE_SA_INIT (ECP-256 + ADDKE1 ML-KEM-768/1024 + Fragmentation + Intermediate notifies)
+	pqcReq := BuildIKESAInitPacket(natt, true)
+	if _, err := pc.WriteTo(pqcReq, raddr); err != nil {
+		tx.Errors = append(tx.Errors, err.Error())
+		return tx, err
+	}
+
+	buf := make([]byte, 4096)
+	if n, _, err := pc.ReadFrom(buf); err == nil {
+		parsed, perr := ParseIKEv2Response(buf[:n], natt)
+		if perr == nil {
+			tx.ResponderSPI = parsed.ResponderSPI
+			tx.FragmentationSupported = parsed.FragmentationSupported
+			tx.IntermediateSupported = parsed.IntermediateSupported
+			tx.ADDKEMLKEMSupported = parsed.ADDKEMLKEMSupported
+			tx.ClassicalAcceptedGroups = parsed.ClassicalAcceptedGroups
+			tx.WeakAlgorithms = parsed.WeakAlgorithms
+			tx.SelectedProposal = parsed.SelectedProposal
+			tx.VendorIDs = parsed.VendorIDs
+		}
+	} else {
+		tx.Errors = append(tx.Errors, err.Error())
+	}
+
+	// 2. Weak classical group/cipher probe (MODP 768/1024/1536/2048 + 3DES + SHA1)
+	weakReq := BuildWeakClassicalIKESAInitPacket(natt)
+	if _, err := pc.WriteTo(weakReq, raddr); err == nil {
+		_ = pc.SetReadDeadline(time.Now().Add(minDuration(p.timeout, 800*time.Millisecond)))
+		if n, _, err := pc.ReadFrom(buf); err == nil {
+			if parsed, perr := ParseIKEv2Response(buf[:n], natt); perr == nil {
+				for _, g := range parsed.ClassicalAcceptedGroups {
+					if !slices.Contains(tx.ClassicalAcceptedGroups, g) {
+						tx.ClassicalAcceptedGroups = append(tx.ClassicalAcceptedGroups, g)
+					}
+				}
+				for _, w := range parsed.WeakAlgorithms {
+					if !slices.Contains(tx.WeakAlgorithms, w) {
+						tx.WeakAlgorithms = append(tx.WeakAlgorithms, w)
+					}
+				}
+				for _, v := range parsed.VendorIDs {
+					if !slices.Contains(tx.VendorIDs, v) {
+						tx.VendorIDs = append(tx.VendorIDs, v)
+					}
+				}
+			}
+		}
+	}
+
+	// 3. IKEv1 Aggressive Mode probe
+	aggrReq := BuildIKEv1AggressivePacket(natt)
+	if _, err := pc.WriteTo(aggrReq, raddr); err == nil {
+		_ = pc.SetReadDeadline(time.Now().Add(minDuration(p.timeout, 600*time.Millisecond)))
+		if n, _, err := pc.ReadFrom(buf); err == nil {
+			off := 0
+			if natt && n >= 4 && buf[0] == 0 && buf[1] == 0 && buf[2] == 0 && buf[3] == 0 {
+				off = 4
+			}
+			if n-off >= 28 && buf[off+17] == ikeVersion10 && buf[off+18] == exchangeIKEv1AggrMode {
+				tx.IKEv1AggressiveMode = true
+			}
+		}
+	}
+
+	return tx, nil
+}
+
+// BuildIKESAInitPacket builds an IKEv2 IKE_SA_INIT packet with optional RFC 9370 ADDKE1 ML-KEM transforms.
+func BuildIKESAInitPacket(natt bool, includePQC bool) []byte {
+	var spi [8]byte
+	_, _ = rand.Read(spi[:])
+
+	var transforms [][]byte
+	// AES-GCM-256 (Encr ID 20, keylen 256 attribute)
+	transforms = append(transforms, buildTransform(txTypeEncr, 20, []byte{0x80, 0x0e, 0x01, 0x00}))
+	// PRF_HMAC_SHA2_384 (ID 6)
+	transforms = append(transforms, buildTransform(txTypePRF, 6, nil))
+	// KE ECP-256 (19) & ECP-384 (20)
+	transforms = append(transforms, buildTransform(txTypeKE, keECP384, nil))
+	transforms = append(transforms, buildTransform(txTypeKE, keECP256, nil))
+	if includePQC {
+		transforms = append(transforms, buildTransform(txTypeADDKE1, keMLKEM1024, nil))
+		transforms = append(transforms, buildTransform(txTypeADDKE1, keMLKEM768, nil))
+	}
+
+	prop := buildProposal(1, 1, nil, transforms)
+	saPayload := buildGenericPayload(payloadKE, prop) // nextPayload = KE
+
+	keData := make([]byte, 4+64)
+	binary.BigEndian.PutUint16(keData[0:2], keECP256)
+	_, _ = rand.Read(keData[4:])
+	kePayload := buildGenericPayload(payloadNonce, keData)
+
+	nonceData := make([]byte, 32)
+	_, _ = rand.Read(nonceData)
+	noncePayload := buildGenericPayload(payloadNotify, nonceData)
+
+	n1 := buildNotifyPayload(payloadNotify, notifyIKEv2FragSupported)
+	n2 := buildNotifyPayload(payloadNone, notifyIntermediateSupported)
+
+	body := append(append(append(append(saPayload, kePayload...), noncePayload...), n1...), n2...)
+	return wrapIKEHeader(natt, spi[:], make([]byte, 8), payloadSA, ikeVersion20, exchangeIKESAInit, flagInitiator, 0, body)
+}
+
+// BuildWeakClassicalIKESAInitPacket tests weak DH Groups 1, 2, 5, 14 and 3DES/SHA1.
+func BuildWeakClassicalIKESAInitPacket(natt bool) []byte {
+	var spi [8]byte
+	_, _ = rand.Read(spi[:])
+
+	transforms := [][]byte{
+		buildTransform(txTypeEncr, 3, nil),       // ENCR_3DES
+		buildTransform(txTypePRF, 2, nil),        // PRF_HMAC_SHA1
+		buildTransform(txTypeInteg, 2, nil),      // AUTH_HMAC_SHA1_96
+		buildTransform(txTypeKE, keMODP768, nil), // DH Group 1
+		buildTransform(txTypeKE, keMODP1024, nil),
+		buildTransform(txTypeKE, keMODP1536, nil),
+		buildTransform(txTypeKE, keMODP2048, nil),
+	}
+	prop := buildProposal(1, 1, nil, transforms)
+	saPayload := buildGenericPayload(payloadKE, prop)
+
+	keData := make([]byte, 4+96)
+	binary.BigEndian.PutUint16(keData[0:2], keMODP768)
+	_, _ = rand.Read(keData[4:])
+	kePayload := buildGenericPayload(payloadNonce, keData)
+
+	nonceData := make([]byte, 16)
+	_, _ = rand.Read(nonceData)
+	noncePayload := buildGenericPayload(payloadNone, nonceData)
+
+	body := append(append(saPayload, kePayload...), noncePayload...)
+	return wrapIKEHeader(natt, spi[:], make([]byte, 8), payloadSA, ikeVersion20, exchangeIKESAInit, flagInitiator, 0, body)
+}
+
+// BuildIKEv1AggressivePacket builds a minimal non-authenticating IKEv1 Aggressive Mode probe.
+func BuildIKEv1AggressivePacket(natt bool) []byte {
+	var spi [8]byte
+	_, _ = rand.Read(spi[:])
+	// DOI=1 (IPsec), Situation=1 (Identity)
+	saBody := make([]byte, 8+12)
+	binary.BigEndian.PutUint32(saBody[0:4], 1)
+	binary.BigEndian.PutUint32(saBody[4:8], 1)
+	saPayload := buildGenericPayload(payloadNone, saBody)
+	return wrapIKEHeader(natt, spi[:], make([]byte, 8), 1, ikeVersion10, exchangeIKEv1AggrMode, 0, 0, saPayload)
+}
+
+// ParseIKEv2Response parses an IKEv2 response packet into model.IKEv2Transcript.
+// Exported for FuzzIKEv2TransformParser.
+func ParseIKEv2Response(pkt []byte, port4500 bool) (*model.IKEv2Transcript, error) {
+	if port4500 && len(pkt) >= 4 && pkt[0] == 0 && pkt[1] == 0 && pkt[2] == 0 && pkt[3] == 0 {
+		pkt = pkt[4:]
+	}
+	if len(pkt) < 28 {
+		return nil, errors.New("ikev2: truncated IKE header")
+	}
+	nextPayload := pkt[16]
+	ver := pkt[17]
+	if ver != ikeVersion20 {
+		return nil, fmt.Errorf("ikev2: unexpected version 0x%02x", ver)
+	}
+	totalLen := int(binary.BigEndian.Uint32(pkt[24:28]))
+	if totalLen < 28 || totalLen > len(pkt) {
+		totalLen = len(pkt)
+	}
+
+	tx := &model.IKEv2Transcript{
+		NATTDPort4500: port4500,
+		ResponderSPI:  hex.EncodeToString(pkt[8:16]),
+	}
+
+	off := 28
+	curPayload := nextPayload
+	for curPayload != payloadNone && off+4 <= totalLen {
+		np := pkt[off]
+		pLen := int(binary.BigEndian.Uint16(pkt[off+2 : off+4]))
+		if pLen < 4 || off+pLen > totalLen {
+			return tx, errors.New("ikev2: truncated generic payload")
+		}
+		pBody := pkt[off+4 : off+pLen]
+		off += pLen
+
+		switch curPayload {
+		case payloadSA:
+			parseSAPayload(pBody, tx)
+		case payloadNotify:
+			if len(pBody) >= 4 {
+				nType := binary.BigEndian.Uint16(pBody[2:4])
+				switch nType {
+				case notifyIKEv2FragSupported:
+					tx.FragmentationSupported = true
+				case notifyIntermediateSupported:
+					tx.IntermediateSupported = true
+				}
+			}
+		case payloadVendor:
+			if len(pBody) > 0 {
+				tx.VendorIDs = append(tx.VendorIDs, hex.EncodeToString(pBody))
+			}
+		}
+		curPayload = np
+	}
+	return tx, nil
+}
+
+func parseSAPayload(body []byte, tx *model.IKEv2Transcript) {
+	off := 0
+	for off+8 <= len(body) {
+		more := body[off]
+		propLen := int(binary.BigEndian.Uint16(body[off+2 : off+4]))
+		if propLen < 8 || off+propLen > len(body) {
+			break
+		}
+		propNum := body[off+4]
+		spiSize := int(body[off+6])
+		numTx := int(body[off+7])
+		tOff := off + 8 + spiSize
+		if tOff > off+propLen {
+			break
+		}
+		tx.SelectedProposal = fmt.Sprintf("proposal-%d", propNum)
+		for i := 0; i < numTx && tOff+8 <= off+propLen; i++ {
+			tLen := int(binary.BigEndian.Uint16(body[tOff+2 : tOff+4]))
+			if tLen < 8 || tOff+tLen > off+propLen {
+				break
+			}
+			tType := body[tOff+4]
+			tID := binary.BigEndian.Uint16(body[tOff+6 : tOff+8])
+			classifyIKETransform(tType, tID, tx)
+			tOff += tLen
+		}
+		off += propLen
+		if more == 0 {
+			break
+		}
+	}
+}
+
+func classifyIKETransform(tType uint8, tID uint16, tx *model.IKEv2Transcript) {
+	switch tType {
+	case txTypeEncr:
+		if tID == 3 {
+			tx.WeakAlgorithms = appendUnique(tx.WeakAlgorithms, "ENCR_3DES")
+		}
+	case txTypePRF:
+		if tID == 1 || tID == 2 {
+			tx.WeakAlgorithms = appendUnique(tx.WeakAlgorithms, fmt.Sprintf("PRF_WEAK_%d", tID))
+		}
+	case txTypeInteg:
+		if tID == 1 || tID == 2 {
+			tx.WeakAlgorithms = appendUnique(tx.WeakAlgorithms, fmt.Sprintf("INTEG_WEAK_%d", tID))
+		}
+	case txTypeKE:
+		switch tID {
+		case keMODP768:
+			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "MODP-768(DH1)")
+			tx.WeakAlgorithms = appendUnique(tx.WeakAlgorithms, "DH_GROUP_1")
+		case keMODP1024:
+			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "MODP-1024(DH2)")
+			tx.WeakAlgorithms = appendUnique(tx.WeakAlgorithms, "DH_GROUP_2")
+		case keMODP1536:
+			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "MODP-1536(DH5)")
+			tx.WeakAlgorithms = appendUnique(tx.WeakAlgorithms, "DH_GROUP_5")
+		case keMODP2048:
+			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "MODP-2048(DH14)")
+			tx.WeakAlgorithms = appendUnique(tx.WeakAlgorithms, "DH_GROUP_14")
+		case keECP256:
+			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "ECP-256(DH19)")
+		case keECP384:
+			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "ECP-384(DH20)")
+		case keCurve25519:
+			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "Curve25519(DH31)")
+		case keMLKEM512:
+			tx.ADDKEMLKEMSupported = appendUnique(tx.ADDKEMLKEMSupported, "ML-KEM-512")
+		case keMLKEM768:
+			tx.ADDKEMLKEMSupported = appendUnique(tx.ADDKEMLKEMSupported, "ML-KEM-768")
+		case keMLKEM1024:
+			tx.ADDKEMLKEMSupported = appendUnique(tx.ADDKEMLKEMSupported, "ML-KEM-1024")
+		}
+	default:
+		if tType >= txTypeADDKE1 && tType <= txTypeADDKE7 {
+			switch tID {
+			case keMLKEM512:
+				tx.ADDKEMLKEMSupported = appendUnique(tx.ADDKEMLKEMSupported, "ADDKE-ML-KEM-512")
+			case keMLKEM768:
+				tx.ADDKEMLKEMSupported = appendUnique(tx.ADDKEMLKEMSupported, "ADDKE-ML-KEM-768")
+			case keMLKEM1024:
+				tx.ADDKEMLKEMSupported = appendUnique(tx.ADDKEMLKEMSupported, "ADDKE-ML-KEM-1024")
+			}
+		}
+	}
+}
+
+func appendUnique(dst []string, v string) []string {
+	if !slices.Contains(dst, v) {
+		return append(dst, v)
+	}
+	return dst
+}
+
+func buildTransform(tType uint8, tID uint16, attr []byte) []byte {
+	b := make([]byte, 8+len(attr))
+	b[0] = 3
+	binary.BigEndian.PutUint16(b[2:4], uint16(8+len(attr)))
+	b[4] = tType
+	binary.BigEndian.PutUint16(b[6:8], tID)
+	copy(b[8:], attr)
+	return b
+}
+
+func buildProposal(num, protoID uint8, spi []byte, transforms [][]byte) []byte {
+	var txBytes []byte
+	for i, t := range transforms {
+		cp := append([]byte(nil), t...)
+		if i == len(transforms)-1 {
+			cp[0] = 0
+		}
+		txBytes = append(txBytes, cp...)
+	}
+	propLen := 8 + len(spi) + len(txBytes)
+	b := make([]byte, 8+len(spi))
+	b[0] = 0
+	binary.BigEndian.PutUint16(b[2:4], uint16(propLen))
+	b[4] = num
+	b[5] = protoID
+	b[6] = byte(len(spi))
+	b[7] = byte(len(transforms))
+	copy(b[8:], spi)
+	return append(b, txBytes...)
+}
+
+func buildGenericPayload(nextPayload uint8, body []byte) []byte {
+	b := make([]byte, 4+len(body))
+	b[0] = nextPayload
+	binary.BigEndian.PutUint16(b[2:4], uint16(4+len(body)))
+	copy(b[4:], body)
+	return b
+}
+
+func buildNotifyPayload(nextPayload uint8, notifyType uint16) []byte {
+	body := make([]byte, 4)
+	binary.BigEndian.PutUint16(body[2:4], notifyType)
+	return buildGenericPayload(nextPayload, body)
+}
+
+func wrapIKEHeader(natt bool, initSPI, respSPI []byte, nextPayload, ver, exch, flags uint8, msgID uint32, body []byte) []byte {
+	total := 28 + len(body)
+	var out []byte
+	if natt {
+		out = append(out, 0, 0, 0, 0)
+	}
+	hdr := make([]byte, 28)
+	copy(hdr[0:8], initSPI)
+	copy(hdr[8:16], respSPI)
+	hdr[16] = nextPayload
+	hdr[17] = ver
+	hdr[18] = exch
+	hdr[19] = flags
+	binary.BigEndian.PutUint32(hdr[20:24], msgID)
+	binary.BigEndian.PutUint32(hdr[24:28], uint32(total))
+	return append(append(out, hdr...), body...)
+}
+
+func minDuration(a, b time.Duration) time.Duration {
+	if a < b {
+		return a
+	}
+	return b
+}

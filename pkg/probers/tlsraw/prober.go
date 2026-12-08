@@ -1,0 +1,564 @@
+package tlsraw
+
+import (
+	"context"
+	"crypto/fips140"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/gofastercloud/qaudit/pkg/iobuf"
+	"github.com/gofastercloud/qaudit/pkg/model"
+	"github.com/gofastercloud/qaudit/pkg/transport"
+	"github.com/gofastercloud/qaudit/pkg/transport/starttls"
+)
+
+// ProbeOptions controls TLS probing behavior.
+type ProbeOptions struct {
+	Timeout       time.Duration
+	Gentle        bool
+	SkipClassical bool
+	SkipMiddlebox bool
+	SkipSNICheck  bool
+	KeyRing       *iobuf.KeyRing
+	Slabs         *iobuf.SlabPool
+}
+
+var errAbortAfterCert = errors.New("tlsraw: abort immediately after certificate capture")
+
+// Prober performs non-authenticating wire-level TLS/PQC/middlebox/hygiene probes.
+type Prober struct {
+	dialer transport.Dialer
+	opts   ProbeOptions
+}
+
+// NewProber constructs a tlsraw.Prober.
+func NewProber(dialer transport.Dialer, opts ProbeOptions) *Prober {
+	if opts.Timeout <= 0 {
+		opts.Timeout = 3 * time.Second
+	}
+	if opts.Slabs == nil {
+		opts.Slabs = iobuf.DefaultSlabs
+	}
+	return &Prober{dialer: dialer, opts: opts}
+}
+
+// Probe executes the full TLS PQC, draft-Kyber, middlebox differential,
+// SNI vs no-SNI, certificate capture, and classical hygiene matrix against target.
+func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.TLSTranscript, error) {
+	addr := net.JoinHostPort(target.IP, fmt.Sprintf("%d", target.Port))
+	if target.IP == "" && target.FQDN != "" {
+		addr = net.JoinHostPort(target.FQDN, fmt.Sprintf("%d", target.Port))
+	}
+	sni := target.SNI
+	if sni == "" {
+		sni = target.FQDN
+	}
+
+	tx := &model.TLSTranscript{
+		StartTLSProtocol: target.StartTLS,
+	}
+
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+
+	var resp11EC, resp350B, resp11ED, resp11EB, respDraft, respPureMLKEM, respMTC, respHRRDef, respExt50 *ServerResponse
+	var err11EC, err350B, err11ED, errExt50 error
+	var startTLSSucceeded bool
+
+	runWire := func(tpl *ClientHelloTemplate, useSNI string, shareFn func(*iobuf.KeySlot) []byte, out **ServerResponse, outErr *error) {
+		defer wg.Done()
+		r, stlsOK, err := p.probeTemplate(ctx, addr, target.StartTLS, useSNI, tpl, shareFn)
+		mu.Lock()
+		*out = r
+		if outErr != nil {
+			*outErr = err
+		}
+		if stlsOK {
+			startTLSSucceeded = true
+		}
+		mu.Unlock()
+	}
+
+	wg.Add(9)
+	go runWire(TemplateX25519MLKEM768, sni, func(k *iobuf.KeySlot) []byte { return k.X25519MLKEM768Share[:] }, &resp11EC, &err11EC)
+	go runWire(TemplateClassical350B, sni, func(k *iobuf.KeySlot) []byte { return k.X25519Pub[:] }, &resp350B, &err350B)
+	go runWire(TemplateSecP384r1MLKEM1024, sni, func(k *iobuf.KeySlot) []byte { return k.SecP384r1MLKEM1024Share[:] }, &resp11ED, &err11ED)
+	go runWire(TemplateSecP256r1MLKEM768, sni, func(k *iobuf.KeySlot) []byte { return k.SecP256r1MLKEM768Share[:] }, &resp11EB, nil)
+	go runWire(TemplateDraftKyber, sni, func(k *iobuf.KeySlot) []byte { return k.X25519MLKEM768Share[:] }, &respDraft, nil)
+	go runWire(TemplatePureMLKEM768, sni, func(k *iobuf.KeySlot) []byte { return k.MLKEM768EK[:] }, &respPureMLKEM, nil)
+	go runWire(TemplateMTC, sni, func(k *iobuf.KeySlot) []byte { return k.X25519MLKEM768Share[:] }, &respMTC, nil)
+	go runWire(TemplateHRRDeferredPQC, sni, func(k *iobuf.KeySlot) []byte { return k.X25519Pub[:] }, &respHRRDef, nil)
+	go runWire(TemplateMLDSAExt50, sni, func(k *iobuf.KeySlot) []byte { return k.X25519Pub[:] }, &respExt50, &errExt50)
+
+	var certWithSNI []model.CertInfo
+	var ocspStapled bool
+	var alpnProto string
+	var sctCount int
+	var certErr error
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		certs, stapled, alpn, scts, err := p.captureCertificates(ctx, addr, target.StartTLS, sni)
+		mu.Lock()
+		certWithSNI = certs
+		ocspStapled = stapled
+		alpnProto = alpn
+		sctCount = scts
+		certErr = err
+		mu.Unlock()
+	}()
+
+	var certNoSNI []model.CertInfo
+	if !p.opts.SkipSNICheck && sni != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			certs, _, _, _, _ := p.captureCertificates(ctx, addr, target.StartTLS, "")
+			mu.Lock()
+			certNoSNI = certs
+			mu.Unlock()
+		}()
+	}
+
+	wg.Wait()
+	tx.StartTLSSucceeded = startTLSSucceeded
+
+	primary := resp11EC
+	if primary == nil || primary.CipherSuite == 0 {
+		primary = resp350B
+	}
+	if primary != nil && primary.CipherSuite != 0 {
+		tx.NegotiatedVersion = VersionName(primary.NegotiatedVersion)
+		tx.NegotiatedCipherID = primary.CipherSuite
+		tx.NegotiatedCipher = LookupCipherSuite(primary.CipherSuite).Name
+		tx.NegotiatedGroupID = primary.KeyShareGroup
+		tx.NegotiatedGroup = GroupName(primary.KeyShareGroup)
+		tx.ServerExtensions = append([]uint16(nil), primary.Extensions...)
+		tx.HelloRetryRequired = primary.IsHelloRetryRequest
+		tx.CompressionEnabled = primary.CompressionMethod != 0
+		tx.SecureRenegotiation = primary.SecureRenegotiation
+		tx.EarlyDataAccepted = primary.EarlyDataAccepted
+		tx.MTCSupported = primary.MTCSupported || (respMTC != nil && respMTC.MTCSupported)
+		if primary.ALPN != "" {
+			tx.ALPN = primary.ALPN
+		}
+		if primary.OCSPStapled {
+			tx.OCSPStapling = true
+		}
+	}
+
+	if len(certWithSNI) > 0 {
+		tx.Certificates = certWithSNI
+		tx.SNILeafSHA256 = certWithSNI[0].SHA256
+	} else if primary != nil && len(primary.Certificates) > 0 {
+		tx.Certificates = primary.Certificates
+		tx.SNILeafSHA256 = primary.Certificates[0].SHA256
+	} else if certErr != nil {
+		tx.Errors = append(tx.Errors, certErr.Error())
+	}
+
+	if ocspStapled {
+		tx.OCSPStapling = true
+		tx.OCSPStatus = "stapled"
+	}
+	if alpnProto != "" && tx.ALPN == "" {
+		tx.ALPN = alpnProto
+	}
+	if len(tx.Certificates) > 0 && sctCount > 0 && tx.Certificates[0].SCTCount == 0 {
+		tx.Certificates[0].SCTCount = sctCount
+	}
+
+	if len(certNoSNI) > 0 {
+		tx.NoSNILeafSHA256 = certNoSNI[0].SHA256
+		if tx.SNILeafSHA256 != "" && tx.NoSNILeafSHA256 != tx.SNILeafSHA256 {
+			tx.DefaultVhostLeak = true
+		}
+	}
+
+	seenPQC := make(map[uint16]bool)
+	recordGroup := func(r *ServerResponse) {
+		if r == nil || r.AlertReceived || r.CipherSuite == 0 {
+			return
+		}
+		g := r.KeyShareGroup
+		if g == 0 || !IsPQCGroup(g) || seenPQC[g] {
+			return
+		}
+		seenPQC[g] = true
+		if g == GroupMLKEM512 || g == GroupMLKEM768 || g == GroupMLKEM1024 {
+			tx.PureMLKEMGroups = append(tx.PureMLKEMGroups, GroupName(g))
+		} else {
+			tx.PQCSupportedGroups = append(tx.PQCSupportedGroups, GroupName(g))
+		}
+	}
+	recordGroup(resp11EC)
+	recordGroup(resp11EB)
+	recordGroup(resp11ED)
+	recordGroup(respPureMLKEM)
+
+	if respDraft != nil && !respDraft.AlertReceived && IsDraftKyberGroup(respDraft.KeyShareGroup) {
+		tx.DraftKyberSupported = true
+		if len(tx.PQCSupportedGroups) == 0 {
+			tx.ObsoleteDraftKyberOnly = true
+		}
+	}
+
+	tx.MiddleboxProbe350BOK = err350B == nil && resp350B != nil && resp350B.CipherSuite != 0
+	tx.MiddleboxProbe1450BOK = err11EC == nil && resp11EC != nil && resp11EC.CipherSuite != 0
+	tx.MiddleboxProbe1850BOK = err11ED == nil && resp11ED != nil && resp11ED.CipherSuite != 0
+	if !p.opts.SkipMiddlebox && tx.MiddleboxProbe350BOK && (!tx.MiddleboxProbe1450BOK || !tx.MiddleboxProbe1850BOK) {
+		if (err11EC != nil && (resp11EC == nil || !resp11EC.AlertReceived)) ||
+			(err11ED != nil && (resp11ED == nil || !resp11ED.AlertReceived)) {
+			tx.MiddleboxPQCClientDrop = true
+		}
+	}
+
+	if DetectHRRPQCDowngrade(resp11EC, respHRRDef) {
+		tx.HRRPQCDowngrade = true
+	}
+	if !p.opts.SkipMiddlebox && DetectMLDSAExt50Drop(resp350B, respExt50, errExt50) {
+		tx.MLDSAExt50MiddleboxDrop = true
+	}
+	if len(tx.Certificates) == 1 && !tx.Certificates[0].IsSelfSigned {
+		tx.IncompleteCertChainWire = true
+	}
+	if primary != nil {
+		if rawDC, ok := primary.ExtensionData[ExtDelegatedCredential]; ok && len(rawDC) > 0 {
+			var leafCert *x509.Certificate
+			if len(tx.Certificates) > 0 && len(tx.Certificates[0].RawDER) > 0 {
+				leafCert, _ = x509.ParseCertificate(tx.Certificates[0].RawDER)
+			}
+			if dcInfo, err := ParseDelegatedCredential(rawDC, leafCert); err == nil {
+				tx.DelegatedCredentialAlg = dcInfo.ExpectedAlgName
+				tx.DelegatedCredentialValidS = dcInfo.ValidTimeSeconds
+				tx.DelegatedCredentialClassic = dcInfo.ClassicalUnderPQCLeaf
+			}
+		}
+	}
+
+	if !p.opts.SkipClassical {
+		p.runClassicalSweeps(ctx, addr, target.StartTLS, sni, tx)
+	}
+
+	return tx, nil
+}
+
+func (p *Prober) probeTemplate(ctx context.Context, addr, startTLSProto, sni string, tpl *ClientHelloTemplate, shareFn func(*iobuf.KeySlot) []byte) (*ServerResponse, bool, error) {
+	conn, stlsOK, err := p.dialWithStartTLS(ctx, addr, startTLSProto, sni)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = p.dialer.CloseConn(conn, p.opts.Gentle) }()
+
+	slab := p.opts.Slabs.Get4K()
+	defer slab.Release(false)
+
+	var random [32]byte
+	_, _ = rand.Read(random[:])
+
+	var keyShare []byte
+	if tpl.HasKeyShare {
+		if p.opts.KeyRing != nil {
+			keyShare = shareFn(p.opts.KeyRing.Next())
+		} else {
+			keyShare = make([]byte, tpl.KeyShareSize)
+			_, _ = rand.Read(keyShare)
+		}
+	}
+
+	n, err := tpl.PatchClientHello(slab.Bytes(), random, sni, keyShare)
+	if err != nil {
+		return nil, stlsOK, err
+	}
+
+	deadline := time.Now().Add(p.opts.Timeout)
+	_ = conn.SetWriteDeadline(deadline)
+	if _, err := conn.Write(slab.Slice(n)); err != nil {
+		return nil, stlsOK, err
+	}
+
+	resp, err := ReadServerHandshake(conn, deadline)
+	return resp, stlsOK, err
+}
+
+func (p *Prober) dialWithStartTLS(ctx context.Context, addr, startTLSProto, sni string) (net.Conn, bool, error) {
+	probeCtx, cancel := context.WithTimeout(ctx, p.opts.Timeout)
+	defer cancel()
+
+	conn, err := p.dialer.DialContext(probeCtx, "tcp", addr)
+	if err != nil {
+		return nil, false, err
+	}
+	if startTLSProto != "" {
+		upgraded, err := starttls.Upgrade(conn, startTLSProto, sni, p.opts.Timeout)
+		if err != nil {
+			_ = p.dialer.CloseConn(conn, p.opts.Gentle)
+			return nil, false, err
+		}
+		return upgraded, true, nil
+	}
+	return conn, false, nil
+}
+
+// captureCertificates runs a non-authenticating TLS handshake and aborts inside
+// VerifyPeerCertificate (before sending ClientFinished / application data) for TLS <=1.2
+// or right after server handshake completion for TLS 1.3 so encrypted chains are captured cleanly.
+func (p *Prober) captureCertificates(ctx context.Context, addr, startTLSProto, sni string) (certs []model.CertInfo, ocsp bool, alpn string, sctCount int, err error) {
+	conn, _, err := p.dialWithStartTLS(ctx, addr, startTLSProto, sni)
+	if err != nil {
+		return nil, false, "", 0, err
+	}
+	defer func() { _ = p.dialer.CloseConn(conn, p.opts.Gentle) }()
+
+	_ = conn.SetDeadline(time.Now().Add(p.opts.Timeout))
+	var captured [][]byte
+	cfg := &tls.Config{
+		ServerName:         sni,
+		InsecureSkipVerify: true,
+		MinVersion:         tls.VersionTLS10,
+		MaxVersion:         tls.VersionTLS13,
+		NextProtos:         []string{"h2", "http/1.1"},
+		CurvePreferences:   []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256, tls.CurveP384},
+		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+			captured = rawCerts
+			return errAbortAfterCert
+		},
+	}
+
+	tconn := tls.Client(conn, cfg)
+	var hsErr error
+	fips140.WithoutEnforcement(func() {
+		hsErr = tconn.HandshakeContext(ctx)
+	})
+	st := tconn.ConnectionState()
+	ocsp = len(st.OCSPResponse) > 0
+	alpn = st.NegotiatedProtocol
+	sctCount = len(st.SignedCertificateTimestamps)
+
+	if len(captured) > 0 {
+		for idx, raw := range captured {
+			if info, ok := ParseX509Info(raw, idx); ok {
+				certs = append(certs, info)
+			}
+		}
+		return certs, ocsp, alpn, sctCount, nil
+	}
+	if hsErr != nil && !errors.Is(hsErr, errAbortAfterCert) {
+		return nil, ocsp, alpn, sctCount, hsErr
+	}
+	return certs, ocsp, alpn, sctCount, nil
+}
+
+func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sni string, tx *model.TLSTranscript) {
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+
+	versions := []struct {
+		ver  uint16
+		name string
+	}{
+		{VersionSSLv3, "SSL 3.0"},
+		{VersionTLS10, "TLS 1.0"},
+		{VersionTLS11, "TLS 1.1"},
+		{VersionTLS12, "TLS 1.2"},
+		{VersionTLS13, "TLS 1.3"},
+	}
+
+	supportedMap := make(map[string]bool)
+	versionResps := make(map[string]*ServerResponse)
+	versionErrs := make(map[string]error)
+
+	// SSLv2 check
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if p.probeSSLv2(ctx, addr, startTLSProto, sni) {
+			mu.Lock()
+			supportedMap["SSL 2.0"] = true
+			mu.Unlock()
+		}
+	}()
+
+	// Version probes (TLS 1.0–1.3, SSLv3)
+	for _, v := range versions {
+		v := v
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tpl := BuildTemplate(TemplateConfig{
+				Name:              "ver_" + v.name,
+				MaxVersion:        v.ver,
+				CipherSuites:      allClassicalAnd13Ciphers(),
+				SupportedVersions: []uint16{v.ver},
+				SupportedGroups:   []uint16{GroupX25519, GroupSecp256r1, GroupFFDHE2048},
+				SignatureSchemes:  defaultSigSchemes,
+				IncludeRenegInfo:  true,
+				IncludePSKModes:   v.ver == VersionTLS13,
+				IncludeKeyShare:   v.ver == VersionTLS13,
+				KeyShareGroup:     GroupX25519,
+				KeyShareSize:      32,
+			})
+			r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tpl, func(k *iobuf.KeySlot) []byte { return k.X25519Pub[:] })
+			mu.Lock()
+			versionResps[v.name] = r
+			versionErrs[v.name] = err
+			if err == nil && r != nil && !r.AlertReceived && r.CipherSuite != 0 && r.NegotiatedVersion == v.ver {
+				supportedMap[v.name] = true
+				if r.FFDHEBits > 0 && (tx.FFDHEMinBits == 0 || r.FFDHEBits < tx.FFDHEMinBits) {
+					tx.FFDHEMinBits = r.FFDHEBits
+				}
+			}
+			mu.Unlock()
+		}()
+	}
+
+	// Weak cipher suite probes (NULL, EXPORT, ANON, RC4, 3DES, CBC, static RSA)
+	weakChecks := []uint16{
+		0x0000, 0x0001, 0x0003, 0x0018, 0x003A, // NULL, EXPORT, ANON
+		0x0004, 0x0005, 0xC011, // RC4
+		0x000A, 0xC012, // 3DES
+		0x002F, 0x0035, 0x009C, 0x009D, // static RSA
+		0xC013, 0xC014, 0xC027, 0xC028, // CBC
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		tpl := BuildTemplate(TemplateConfig{
+			Name:             "weak_suites",
+			MaxVersion:       VersionTLS12,
+			CipherSuites:     weakChecks,
+			SupportedGroups:  []uint16{GroupSecp256r1, GroupFFDHE2048},
+			SignatureSchemes: defaultSigSchemes,
+		})
+		r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tpl, nil)
+		if err == nil && r != nil && !r.AlertReceived && r.CipherSuite != 0 {
+			meta := LookupCipherSuite(r.CipherSuite)
+			if meta.Weak {
+				mu.Lock()
+				tx.WeakSuites = append(tx.WeakSuites, meta.Name)
+				mu.Unlock()
+			}
+		}
+	}()
+
+	// TLS_FALLBACK_SCSV check (send TLS 1.2 + SCSV to a TLS 1.3 capable server -> expects alert 86 inappropriate_fallback)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		tpl := BuildTemplate(TemplateConfig{
+			Name:             "fallback_scsv",
+			MaxVersion:       VersionTLS12,
+			CipherSuites:     append(append([]uint16(nil), defaultTLS13Ciphers...), TLSFallbackSCSV),
+			SupportedGroups:  []uint16{GroupX25519, GroupSecp256r1},
+			SignatureSchemes: defaultSigSchemes,
+		})
+		r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tpl, nil)
+		if err == nil && r != nil && r.AlertReceived && r.AlertDesc == 86 {
+			mu.Lock()
+			tx.FallbackSCSVSupported = true
+			mu.Unlock()
+		}
+	}()
+
+	// Server cipher preference check (order A,B vs B,A on TLS 1.2/1.3)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		c1 := uint16(0x1301)
+		c2 := uint16(0x1302)
+		tplA := BuildTemplate(TemplateConfig{
+			Name: "pref_a", MaxVersion: VersionTLS13,
+			CipherSuites: []uint16{c1, c2, 0xC02F, 0xC030}, SupportedVersions: []uint16{VersionTLS13, VersionTLS12},
+			SupportedGroups: []uint16{GroupX25519}, SignatureSchemes: defaultSigSchemes,
+			IncludePSKModes: true, IncludeKeyShare: true, KeyShareGroup: GroupX25519, KeyShareSize: 32,
+		})
+		tplB := BuildTemplate(TemplateConfig{
+			Name: "pref_b", MaxVersion: VersionTLS13,
+			CipherSuites: []uint16{c2, c1, 0xC030, 0xC02F}, SupportedVersions: []uint16{VersionTLS13, VersionTLS12},
+			SupportedGroups: []uint16{GroupX25519}, SignatureSchemes: defaultSigSchemes,
+			IncludePSKModes: true, IncludeKeyShare: true, KeyShareGroup: GroupX25519, KeyShareSize: 32,
+		})
+		rA, _, errA := p.probeTemplate(ctx, addr, startTLSProto, sni, tplA, func(k *iobuf.KeySlot) []byte { return k.X25519Pub[:] })
+		rB, _, errB := p.probeTemplate(ctx, addr, startTLSProto, sni, tplB, func(k *iobuf.KeySlot) []byte { return k.X25519Pub[:] })
+		if errA == nil && errB == nil && rA != nil && rB != nil && rA.CipherSuite != 0 && rA.CipherSuite == rB.CipherSuite {
+			mu.Lock()
+			tx.ServerCipherPreference = true
+			mu.Unlock()
+		}
+	}()
+
+	wg.Wait()
+
+	for _, order := range []string{"SSL 2.0", "SSL 3.0", "TLS 1.0", "TLS 1.1", "TLS 1.2", "TLS 1.3"} {
+		if supportedMap[order] {
+			tx.SupportedVersions = append(tx.SupportedVersions, order)
+		}
+	}
+
+	supportsTLS13 := supportedMap["TLS 1.3"] || tx.NegotiatedVersion == "TLS 1.3"
+	tls13Failed := !supportsTLS13 && versionErrs["TLS 1.3"] != nil
+	for _, vName := range []string{"TLS 1.2", "TLS 1.1", "TLS 1.0"} {
+		if r := versionResps[vName]; r != nil {
+			missing, active := CheckDowngradeSentinel(supportsTLS13, tls13Failed, r)
+			if missing {
+				tx.MissingDowngradeSentinel = true
+			}
+			if active {
+				tx.ActiveTLS13Downgrade = true
+			}
+		}
+	}
+}
+
+func (p *Prober) probeSSLv2(ctx context.Context, addr, startTLSProto, sni string) bool {
+	conn, _, err := p.dialWithStartTLS(ctx, addr, startTLSProto, sni)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = p.dialer.CloseConn(conn, p.opts.Gentle) }()
+
+	// Classic SSLv2 ClientHello (RC4_128_WITH_MD5 + DES_192_EDE3_CBC_WITH_MD5)
+	ssl2Hello := []byte{
+		0x80, 0x1c, // 2-byte record header, length 28
+		0x01,       // CLIENT-HELLO
+		0x00, 0x02, // SSL 2.0
+		0x00, 0x06, // cipher specs len = 6
+		0x00, 0x00, // session id len = 0
+		0x00, 0x10, // challenge len = 16
+		0x01, 0x00, 0x80, // SSL_CK_RC4_128_WITH_MD5
+		0x07, 0x00, 0xc0, // SSL_CK_DES_192_EDE3_CBC_WITH_MD5
+		1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+	}
+	_ = conn.SetDeadline(time.Now().Add(p.opts.Timeout))
+	if _, err := conn.Write(ssl2Hello); err != nil {
+		return false
+	}
+	var hdr [3]byte
+	if _, err := io.ReadFull(conn, hdr[:]); err != nil {
+		return false
+	}
+	// SSLv2 SERVER-HELLO has high bit set in byte 0 and msg_type == 0x04 at byte 2.
+	if (hdr[0]&0x80) != 0 && hdr[2] == 0x04 {
+		recLen := int(binary.BigEndian.Uint16(hdr[:2]) & 0x7fff)
+		return recLen > 10
+	}
+	return false
+}
+
+func allClassicalAnd13Ciphers() []uint16 {
+	return []uint16{
+		0x1302, 0x1303, 0x1301,
+		0xC02C, 0xC030, 0xC02B, 0xC02F,
+		0xCCA8, 0xCCA9,
+		0x009E, 0x009F,
+		0xC013, 0xC014, 0x002F, 0x0035, 0x000A,
+	}
+}

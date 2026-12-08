@@ -1,0 +1,84 @@
+version: 2
+
+project_name: qaudit
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: qaudit
+    main: ./cmd/qaudit
+    binary: qaudit
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+      - -pgo=cmd/qaudit/default.pgo
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+    # Explicitly exclude ja4plus_noncommercial from default Apache-2.0 release binaries.
+    tags:
+      - netgo
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ignore:
+      - goos: windows
+        goarch: arm64
+
+  - id: qauditd
+    main: ./cmd/qauditd
+    binary: qauditd
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+      - -pgo=cmd/qaudit/default.pgo
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+    tags:
+      - netgo
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    files:
+      - LICENSE
+      - README.md
+      - SECURITY.md
+      - THIRD_PARTY_NOTICES.md
+
+checksum:
+  name_template: "checksums.txt"
+  algorithm: sha256
+
+sboms:
+  - id: cyclonedx
+    artifacts: archive
+    documents:
+      - "{{ .ArtifactName }}.cdx.json"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"

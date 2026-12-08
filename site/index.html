@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#080b12">
+  <title>qaudit | Post-Quantum &amp; WebPKI Cryptographic Observatory</title>
+  <meta name="description" content="High-throughput, FIPS 140-3 compatible Post-Quantum Cryptography, WebPKI, and non-authenticating cryptographic vulnerability auditor written in Go 1.27.5.">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="preload" as="image" href="./assets/hero-pqc-observatory.jpg" fetchpriority="high">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#hero">
+        <svg class="brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true">
+          <polygon points="32,6 54,19 54,45 32,58 10,45 10,19" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" />
+          <polygon points="32,17 45,24.5 45,39.5 32,47 19,39.5 19,24.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" opacity="0.72" />
+          <circle cx="32" cy="32" r="5" fill="currentColor" />
+        </svg>
+        <span class="brand-name">qaudit</span>
+      </a>
+
+      <nav class="primary-nav" aria-label="Primary navigation">
+        <ul class="nav-list">
+          <li><a href="#workbench">Workbench</a></li>
+          <li><a href="#wire-probes">Wire probes</a></li>
+          <li><a href="#horizon">Horizon</a></li>
+          <li><a href="#forge">Forge &amp; MCP</a></li>
+          <li><a href="#usage">Usage</a></li>
+          <li><a href="https://github.com/gofastercloud/qaudit/tree/main/docs" target="_blank" rel="noopener noreferrer">Docs</a></li>
+          <li><a href="https://github.com/gofastercloud/qaudit" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        </ul>
+      </nav>
+
+      <button type="button" class="nav-menu-trigger" popovertarget="mobile-nav-drawer" aria-label="Open navigation menu">
+        Menu
+      </button>
+    </div>
+
+    <nav id="mobile-nav-drawer" class="mobile-nav-drawer" popover="auto" aria-label="Mobile navigation">
+      <div class="mobile-nav-header">
+        <span class="brand-name">qaudit</span>
+        <button type="button" class="drawer-close" popovertarget="mobile-nav-drawer" popovertargetaction="hide">Close</button>
+      </div>
+      <ul class="mobile-nav-list">
+        <li><a href="#workbench">Workbench</a></li>
+        <li><a href="#wire-probes">Wire probes</a></li>
+        <li><a href="#horizon">Horizon</a></li>
+        <li><a href="#forge">Forge &amp; MCP</a></li>
+        <li><a href="#usage">Usage</a></li>
+        <li><a href="https://github.com/gofastercloud/qaudit/tree/main/docs" target="_blank" rel="noopener noreferrer">Docs</a></li>
+        <li><a href="https://github.com/gofastercloud/qaudit" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="main-content">
+    <!-- 1. Hero Observatory Showcase -->
+    <section id="hero" class="hero-stage" aria-labelledby="hero-title">
+      <figure class="hero-backdrop">
+        <img
+          src="./assets/hero-pqc-observatory.jpg"
+          alt="Obsidian cryptographic observatory housing a luminous post-quantum lattice crystal inside precision gimbal rings"
+          width="1344"
+          height="756"
+          fetchpriority="high"
+        >
+      </figure>
+      <div class="hero-content">
+        <h1 id="hero-title">Observe post-quantum wire reality before attackers do</h1>
+        <p class="hero-copy">
+          Non-authenticating PQC, WebPKI, and KEV auditing at &lt;=220ms p50 with zero-alloc wire probes under Go 1.27.5 GOFIPS140.
+        </p>
+        <div class="hero-actions">
+          <a class="btn-primary" href="#workbench">Launch interactive workbench</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Interactive Live CLI Command & Output Workbench -->
+    <section id="workbench" class="section-band" aria-labelledby="workbench-title">
+      <div class="section-shell">
+        <header class="section-header">
+          <h2 id="workbench-title">Configure multi-protocol audits and inspect live output</h2>
+          <p class="section-summary">
+            Every target runs strictly unauthenticated over hardened non-MPTCP sockets with pre-rotated X25519 and ML-KEM key shares, emitting CycloneDX 1.7 CBOM, OASIS SARIF 2.1.0, or OpenVEX artifacts.
+          </p>
+        </header>
+
+        <dl class="engine-sla-grid" aria-label="Core engine performance and hardening guarantees">
+          <div class="sla-item">
+            <dt>Hot wire latency</dt>
+            <dd class="tabular">&lt;=220ms p50</dd>
+          </div>
+          <div class="sla-item">
+            <dt>Hot path memory</dt>
+            <dd class="tabular">0 allocs/op ClientHello / BART / MMDB</dd>
+          </div>
+          <div class="sla-item">
+            <dt>FIPS runtime</dt>
+            <dd>Go 1.27.5 GOFIPS140=only</dd>
+          </div>
+          <div class="sla-item">
+            <dt>Socket hardening</dt>
+            <dd>SetMultipathTCP(false)</dd>
+          </div>
+        </dl>
+
+        <div class="workbench-grid">
+          <form class="workbench-controls" id="workbench-form" aria-label="qaudit CLI command builder">
+            <fieldset class="control-group">
+              <legend>Transport or protocol target</legend>
+              <div class="option-grid" id="protocol-options">
+                <label class="control-chip">
+                  <input type="radio" name="protocol" value="tls://" checked>
+                  <span>tls://</span>
+                </label>
+                <label class="control-chip">
+                  <input type="radio" name="protocol" value="quic://">
+                  <span>quic://</span>
+                </label>
+                <label class="control-chip">
+                  <input type="radio" name="protocol" value="ssh://">
+                  <span>ssh://</span>
+                </label>
+                <label class="control-chip">
+                  <input type="radio" name="protocol" value="ikev2://">
+                  <span>ikev2://</span>
+                </label>
+                <label class="control-chip">
+                  <input type="radio" name="protocol" value="https://">
+                  <span>https://</span>
+                </label>
+                <label class="control-chip">
+                  <input type="radio" name="protocol" value="mssql://">
+                  <span>mssql://</span>
+                </label>
+                <label class="control-chip">
+                  <input type="radio" name="protocol" value="mongodb://">
+                  <span>mongodb://</span>
+                </label>
+                <label class="control-chip">
+                  <input type="radio" name="protocol" value="ovpn://">
+                  <span>ovpn://</span>
+                </label>
+                <label class="control-chip">
+                  <input type="radio" name="protocol" value="starttls">
+                  <span>--starttls</span>
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="control-group">
+              <legend>Five Eyes &amp; WebPKI policy packs</legend>
+              <div class="option-grid" id="policy-options">
+                <label class="control-chip">
+                  <input type="checkbox" name="policy" value="cabf-2026" checked>
+                  <span>cabf-2026</span>
+                </label>
+                <label class="control-chip">
+                  <input type="checkbox" name="policy" value="chrome-164" checked>
+                  <span>chrome-164</span>
+                </label>
+                <label class="control-chip">
+                  <input type="checkbox" name="policy" value="nist-ir-8547" checked>
+                  <span>nist-ir-8547</span>
+                </label>
+                <label class="control-chip">
+                  <input type="checkbox" name="policy" value="nsa-cnsa-2.0">
+                  <span>nsa-cnsa-2.0</span>
+                </label>
+                <label class="control-chip">
+                  <input type="checkbox" name="policy" value="asd-ism-2030">
+                  <span>asd-ism-2030</span>
+                </label>
+                <label class="control-chip">
+                  <input type="checkbox" name="policy" value="uk-ncsc-2035">
+                  <span>uk-ncsc-2035</span>
+                </label>
+                <label class="control-chip">
+                  <input type="checkbox" name="policy" value="canada-itsm-40-001">
+                  <span>canada-itsm-40-001</span>
+                </label>
+                <label class="control-chip">
+                  <input type="checkbox" name="policy" value="nzism-pqc">
+                  <span>nzism-pqc</span>
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="control-group">
+              <legend>Delta &amp; transport probes</legend>
+              <div class="option-grid" id="flag-options">
+                <label class="control-chip">
+                  <input type="checkbox" name="deltaflag" value="--send-proxy-v2">
+                  <span>--send-proxy-v2</span>
+                </label>
+                <label class="control-chip">
+                  <input type="checkbox" name="deltaflag" value="--quic-chaos-probe">
+                  <span>--quic-chaos-probe</span>
+                </label>
+                <label class="control-chip">
+                  <input type="checkbox" name="deltaflag" value="--aia-chase">
+                  <span>--aia-chase</span>
+                </label>
+                <label class="control-chip">
+                  <input type="checkbox" name="deltaflag" value="--gentle">
+                  <span>--gentle</span>
+                </label>
+                <label class="control-chip">
+                  <input type="checkbox" name="deltaflag" value="--offline">
+                  <span>--offline</span>
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="control-group">
+              <legend>Output format</legend>
+              <div class="segmented-bar" id="format-options">
+                <label class="segment-option">
+                  <input type="radio" name="format" value="table" checked>
+                  <span>table</span>
+                </label>
+                <label class="segment-option">
+                  <input type="radio" name="format" value="cbom17">
+                  <span>cbom17</span>
+                </label>
+                <label class="segment-option">
+                  <input type="radio" name="format" value="sarif">
+                  <span>sarif</span>
+                </label>
+                <label class="segment-option">
+                  <input type="radio" name="format" value="openvex">
+                  <span>openvex</span>
+                </label>
+                <label class="segment-option">
+                  <input type="radio" name="format" value="ndjson">
+                  <span>ndjson</span>
+                </label>
+              </div>
+            </fieldset>
+          </form>
+
+          <div class="workbench-terminal">
+            <div class="command-bar">
+              <div class="command-display" role="region" aria-label="Generated qaudit CLI command" tabindex="0">
+                <code id="cli-command-preview"></code>
+              </div>
+              <button type="button" class="btn-copy" id="copy-cli-btn">Copy command</button>
+            </div>
+            <div class="output-stage">
+              <div class="output-meta">
+                <span id="output-format-caption">CLI Table &amp; Compliance Summary</span>
+                <span id="output-attribution-note" class="tabular"></span>
+              </div>
+              <pre id="cli-output-preview" role="region" aria-labelledby="output-format-caption" tabindex="0"><code id="cli-output-code"></code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Interactive 2-Wave RTT Collapse & Wire Dissector -->
+    <section id="wire-probes" class="section-band section-alt" aria-labelledby="wire-title">
+      <div class="section-shell">
+        <header class="section-header">
+          <h2 id="wire-title">Collapse seven probes into two round trips</h2>
+          <p class="section-summary">
+            Instead of serial handshakes, <code>pkg/engine/scanner.go</code> executes local BART/MMDB and DNSSEC intelligence in Wave 0, primary raw wire probes in Wave 1, and conditional delta or middlebox probes in Wave 2.
+          </p>
+        </header>
+
+        <div class="wave-visual-grid">
+          <figure class="wave-artwork-frame">
+            <img
+              src="./assets/architecture-wave.jpg"
+              alt="Dual photonic wave streams flowing through a hexagonal obsidian resonator over a circuit substrate"
+              width="1344"
+              height="756"
+              loading="lazy"
+            >
+            <figcaption>Photonic 2-Wave parallel probing across TLS, QUIC v1/v2, SSH, IKEv2, and DNSSEC.</figcaption>
+          </figure>
+
+          <div class="wave-svg-panel">
+            <svg class="wave-diagram" viewBox="0 0 680 340" role="img" aria-labelledby="wave-svg-title wave-svg-desc">
+              <title id="wave-svg-title">2-Wave RTT Collapse Pipeline</title>
+              <desc id="wave-svg-desc">Three horizontal execution stages: Wave 0 local intelligence, Wave 1 parallel primary wire probes, and Wave 2 conditional delta probes.</desc>
+              <defs>
+                <linearGradient id="beam-cyan" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.25" />
+                  <stop offset="50%" stop-color="#67e8f9" stop-opacity="0.95" />
+                  <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.35" />
+                </linearGradient>
+                <linearGradient id="beam-amber" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.25" />
+                  <stop offset="50%" stop-color="#fbbf24" stop-opacity="0.95" />
+                  <stop offset="100%" stop-color="#10b981" stop-opacity="0.4" />
+                </linearGradient>
+              </defs>
+
+              <!-- Time Axis -->
+              <line x1="28" y1="304" x2="652" y2="304" stroke="#334155" stroke-width="1.5" />
+              <text x="32" y="324" fill="#94a3b8" font-size="11" font-family="JetBrains Mono, monospace">t = 0 ms</text>
+              <text x="275" y="324" fill="#94a3b8" font-size="11" font-family="JetBrains Mono, monospace">RTT 1 (~65 ms)</text>
+              <text x="530" y="324" fill="#38bdf8" font-size="11" font-family="JetBrains Mono, monospace">RTT 2 (&lt;=220 ms p50)</text>
+
+              <!-- Wave 0 -->
+              <rect x="24" y="24" width="176" height="252" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />
+              <text x="40" y="50" fill="#38bdf8" font-size="12" font-weight="600" font-family="Space Grotesk, sans-serif">Wave 0: Local &amp; DNS</text>
+              <rect x="38" y="68" width="148" height="44" rx="6" fill="#131e33" stroke="#2563eb" stroke-opacity="0.6" />
+              <text x="48" y="88" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">BART + MMDB</text>
+              <text x="48" y="103" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">0 allocs/op geo/ASN</text>
+
+              <rect x="38" y="124" width="148" height="44" rx="6" fill="#131e33" stroke="#2563eb" stroke-opacity="0.6" />
+              <text x="48" y="144" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">DNSSEC / CAA / TLSA</text>
+              <text x="48" y="159" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">HTTPS/SVCB + RPKI VRP</text>
+
+              <rect x="38" y="180" width="148" height="44" rx="6" fill="#131e33" stroke="#2563eb" stroke-opacity="0.6" />
+              <text x="48" y="200" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">SlabPool + KeyRing</text>
+              <text x="48" y="215" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">Pre-rotated ML-KEM</text>
+
+              <!-- Connectors Wave 0 -> 1 -->
+              <path d="M200 90 C222 90, 222 90, 244 90" stroke="url(#beam-cyan)" stroke-width="2" fill="none" />
+              <path d="M200 146 C222 146, 222 146, 244 146" stroke="url(#beam-cyan)" stroke-width="2" fill="none" />
+              <path d="M200 202 C222 202, 222 202, 244 202" stroke="url(#beam-cyan)" stroke-width="2" fill="none" />
+
+              <!-- Wave 1 -->
+              <rect x="244" y="24" width="194" height="252" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />
+              <text x="260" y="50" fill="#67e8f9" font-size="12" font-weight="600" font-family="Space Grotesk, sans-serif">Wave 1: Primary Wire</text>
+              <rect x="258" y="68" width="166" height="44" rx="6" fill="#111d30" stroke="#38bdf8" stroke-opacity="0.7" />
+              <text x="268" y="88" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">TLS 1.3 0x11EC / 11ED</text>
+              <text x="268" y="103" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">Template ClientHello</text>
+
+              <rect x="258" y="124" width="166" height="44" rx="6" fill="#111d30" stroke="#38bdf8" stroke-opacity="0.7" />
+              <text x="268" y="144" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">QUIC v1 + v2 Parallel</text>
+              <text x="268" y="159" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">0x00000001 / 0x6b3343cf</text>
+
+              <rect x="258" y="180" width="166" height="44" rx="6" fill="#111d30" stroke="#38bdf8" stroke-opacity="0.7" />
+              <text x="268" y="200" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">SSH / IKEv2 / Framing</text>
+              <text x="268" y="215" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">PROXY v2 coalesced</text>
+
+              <!-- Connectors Wave 1 -> 2 -->
+              <path d="M438 90 C460 90, 460 90, 482 90" stroke="url(#beam-amber)" stroke-width="2" fill="none" />
+              <path d="M438 146 C460 146, 460 146, 482 146" stroke="url(#beam-amber)" stroke-width="2" fill="none" />
+              <path d="M438 202 C460 202, 460 202, 482 202" stroke="url(#beam-amber)" stroke-width="2" fill="none" />
+
+              <!-- Wave 2 -->
+              <rect x="482" y="24" width="174" height="252" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />
+              <text x="498" y="50" fill="#fbbf24" font-size="12" font-weight="600" font-family="Space Grotesk, sans-serif">Wave 2: Delta Probes</text>
+              <rect x="496" y="68" width="146" height="44" rx="6" fill="#171923" stroke="#f59e0b" stroke-opacity="0.65" />
+              <text x="506" y="88" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">CVE-2026-2673 HRR</text>
+              <text x="506" y="103" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">ML-DSA ext 0x0032</text>
+
+              <rect x="496" y="124" width="146" height="44" rx="6" fill="#171923" stroke="#f59e0b" stroke-opacity="0.65" />
+              <text x="506" y="144" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">DOWNGRD\x01 + PMTUD</text>
+              <text x="506" y="159" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">QUIC ChaosProbe</text>
+
+              <rect x="496" y="180" width="146" height="44" rx="6" fill="#171923" stroke="#10b981" stroke-opacity="0.65" />
+              <text x="506" y="200" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">SSH EXT_INFO (7)</text>
+              <text x="506" y="215" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">Zero ssh-userauth</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="wire-dissector" id="wire-dissector">
+          <div class="tablist-scroller">
+            <div class="wire-tablist" role="tablist" aria-label="Wire probe dissectors">
+              <button type="button" role="tab" id="tab-x25519mlkem" aria-selected="true" data-probe="x25519mlkem">RFC 10024 X25519MLKEM768 (0x11EC)</button>
+              <button type="button" role="tab" id="tab-cve2673" aria-selected="false" data-probe="cve2673">OpenSSL CVE-2026-2673 HRR</button>
+              <button type="button" role="tab" id="tab-mldsa0032" aria-selected="false" data-probe="mldsa0032">DPI ML-DSA ext 0x0032 (go#82536)</button>
+              <button type="button" role="tab" id="tab-downgrd" aria-selected="false" data-probe="downgrd">RFC 8446 DOWNGRD\x01 Sentinel</button>
+              <button type="button" role="tab" id="tab-quicv2" aria-selected="false" data-probe="quicv2">RFC 9369 QUIC v2 + ChaosProbe</button>
+              <button type="button" role="tab" id="tab-sshextinfo" aria-selected="false" data-probe="sshextinfo">RFC 8308 Pre-Auth SSH_MSG_EXT_INFO</button>
+              <button type="button" role="tab" id="tab-proxyv2" aria-selected="false" data-probe="proxyv2">28B/52B Zero-Alloc PROXY v2</button>
+            </div>
+          </div>
+
+          <div class="wire-panel-container">
+            <div id="wire-panel-active" role="tabpanel" aria-labelledby="tab-x25519mlkem" tabindex="0" class="wire-panel">
+              <div class="wire-panel-header">
+                <div>
+                  <h3 id="wire-probe-heading"></h3>
+                  <p id="wire-probe-summary"></p>
+                </div>
+                <button type="button" class="btn-secondary" id="open-packet-dialog-btn">Inspect wire bytes</button>
+              </div>
+              <div class="wire-bytes-grid" id="wire-bytes-grid"></div>
+              <dl class="wire-facts" id="wire-facts"></dl>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Interactive 2026-2035 Compliance & Migration Horizon -->
+    <section id="horizon" class="section-band" aria-labelledby="horizon-title">
+      <div class="section-shell">
+        <header class="section-header">
+          <h2 id="horizon-title">Track every cryptographic deadline through 2035</h2>
+          <p class="section-summary">
+            Scrub from 2026 WebPKI validity cliffs to 2035 PQC mandates across CA/B Forum, Chrome Root Program, US NIST/CNSA 2.0, Australia ASD ISM, UK NCSC, Canada CCCS, and New Zealand NZISM.
+          </p>
+        </header>
+
+        <div class="horizon-stage">
+          <figure class="horizon-artwork">
+            <img
+              src="./assets/compliance-horizon.jpg"
+              alt="Architectural monoliths with sequential amber, gold, cyan, and emerald glass timelines representing cryptographic migration epochs"
+              width="1344"
+              height="756"
+              loading="lazy"
+            >
+          </figure>
+
+          <div class="epoch-scrubber-bar">
+            <div class="epoch-slider-wrap">
+              <label for="epoch-range">Migration epoch scrubber</label>
+              <input id="epoch-range" type="range" min="0" max="6" step="1" value="0" aria-describedby="epoch-active-label">
+              <output id="epoch-active-label" for="epoch-range">All epochs (2026 - 2035)</output>
+            </div>
+
+            <div class="segmented-bar" id="epoch-buttons" role="group" aria-label="Select compliance epoch">
+              <label class="segment-option">
+                <input type="radio" name="epoch" value="all" checked>
+                <span>All</span>
+              </label>
+              <label class="segment-option">
+                <input type="radio" name="epoch" value="2026">
+                <span>2026</span>
+              </label>
+              <label class="segment-option">
+                <input type="radio" name="epoch" value="2027">
+                <span>2027</span>
+              </label>
+              <label class="segment-option">
+                <input type="radio" name="epoch" value="2029">
+                <span>2029</span>
+              </label>
+              <label class="segment-option">
+                <input type="radio" name="epoch" value="2030">
+                <span>2030</span>
+              </label>
+              <label class="segment-option">
+                <input type="radio" name="epoch" value="2031">
+                <span>2031</span>
+              </label>
+              <label class="segment-option">
+                <input type="radio" name="epoch" value="2035">
+                <span>2035</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="horizon-cards-grid" id="horizon-cards-grid" aria-live="polite"></div>
+
+          <div class="sla-clock-panel">
+            <h3>Regulatory vulnerability SLA clocks (<code>pkg/policy/sla</code>)</h3>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Framework</th>
+                    <th>Control</th>
+                    <th>Trigger condition</th>
+                    <th>Mitigation</th>
+                    <th>Permanent fix</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>CISA BOD 26-04</td>
+                    <td><code>BOD-26-04</code></td>
+                    <td>Internet-facing + CISA KEV + SSVC Automatable=yes &amp; TechnicalImpact=total (prepends 2-24h Forensic Hold when volatile triage is required)</td>
+                    <td class="tabular">Forensic hold 2-24h</td>
+                    <td class="tabular">72h</td>
+                  </tr>
+                  <tr>
+                    <td>ASD ISM-2026-12</td>
+                    <td><code>ISM-2185</code></td>
+                    <td>Known working exploit (KEV or SSVC Exploitation in active/poc) on internet-facing IP</td>
+                    <td class="tabular">4h</td>
+                    <td class="tabular">24h</td>
+                  </tr>
+                  <tr>
+                    <td>ASD ISM-2026-12</td>
+                    <td><code>ISM-2185</code></td>
+                    <td>Known working exploit on non-internet-facing internal IP</td>
+                    <td class="tabular">24h</td>
+                    <td class="tabular">48h</td>
+                  </tr>
+                  <tr>
+                    <td>ASD ISM-2026-12</td>
+                    <td><code>ISM-2186</code></td>
+                    <td>No known working exploit, CVSS &gt;= 9.0</td>
+                    <td class="tabular">None</td>
+                    <td class="tabular">7d</td>
+                  </tr>
+                  <tr>
+                    <td>ASD ISM-2026-12</td>
+                    <td><code>ISM-2186</code></td>
+                    <td>No known working exploit, CVSS &lt; 9.0</td>
+                    <td class="tabular">None</td>
+                    <td class="tabular">14d</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 68-Persona qaudit-forge Ground-Truth Range Explorer & MCP/Sidecar Hub -->
+    <section id="forge" class="section-band section-alt" aria-labelledby="forge-title">
+      <div class="section-shell">
+        <header class="section-header">
+          <h2 id="forge-title">Verify against 68 adversarial ground-truth personas</h2>
+          <p class="section-summary">
+            <code>qaudit-forge</code> boots 68 deterministic network listeners (.1 to .64 core and perf bank, .65 to .68 delta edge-cases) under Ed25519-signed <code>TruthManifest</code> assertions to guarantee 100% recall and 0% false positives.
+          </p>
+        </header>
+
+        <div class="forge-top-split">
+          <figure class="forge-artwork">
+            <img
+              src="./assets/forge-range.jpg"
+              alt="Isometric cyber-range with isolated glass geodesic domes linked by cyan and amber optical network vectors"
+              width="1344"
+              height="756"
+              loading="lazy"
+            >
+          </figure>
+
+          <div class="runtime-switcher">
+            <h3>Isolated microVM &amp; loopback execution modes</h3>
+            <div class="segmented-bar" id="runtime-mode-options">
+              <label class="segment-option">
+                <input type="radio" name="runtimemode" value="firecracker" checked>
+                <span>Firecracker v1.18</span>
+              </label>
+              <label class="segment-option">
+                <input type="radio" name="runtimemode" value="vfkit">
+                <span>macOS vfkit</span>
+              </label>
+              <label class="segment-option">
+                <input type="radio" name="runtimemode" value="loopback">
+                <span>Loopback / CI</span>
+              </label>
+            </div>
+            <p id="runtime-mode-desc"></p>
+            <pre role="region" aria-label="qaudit-forge runtime command" tabindex="0"><code id="runtime-mode-cmd"></code></pre>
+          </div>
+        </div>
+
+        <div class="persona-explorer">
+          <div class="persona-toolbar">
+            <search>
+              <form id="persona-search-form" role="search">
+                <label class="visually-hidden" for="persona-search-input">Search 68 forge personas</label>
+                <input
+                  id="persona-search-input"
+                  type="search"
+                  placeholder="Filter by persona name, IP (.1-.68), protocol, rule, or CVE..."
+                  autocomplete="off"
+                >
+              </form>
+            </search>
+
+            <div class="segmented-bar" id="persona-group-filter" role="group" aria-label="Filter persona group">
+              <label class="segment-option">
+                <input type="radio" name="pgroup" value="all" checked>
+                <span>All 68</span>
+              </label>
+              <label class="segment-option">
+                <input type="radio" name="pgroup" value="core">
+                <span>Core (.1-.9)</span>
+              </label>
+              <label class="segment-option">
+                <input type="radio" name="pgroup" value="perf">
+                <span>Perf bank (.10-.64)</span>
+              </label>
+              <label class="segment-option">
+                <input type="radio" name="pgroup" value="delta">
+                <span>Delta (.65-.68)</span>
+              </label>
+            </div>
+          </div>
+
+          <p class="persona-count" id="persona-count-status" aria-live="polite"></p>
+          <div class="persona-grid" id="persona-grid"></div>
+        </div>
+
+        <div class="mcp-integrations-hub">
+          <div class="mcp-card">
+            <div class="mcp-header">
+              <div>
+                <h3>MCP 2026-07-28 &amp; SSRF / OWASP MCP06 guardrails</h3>
+                <p>
+                  <code>qaudit mcp --stdio</code> and <code>--mcp-http</code> expose stateless <code>server/discover</code>, RFC 9728 OAuth metadata at <code>/.well-known/oauth-protected-resource</code>, and 8 read-only tools pinned against DNS rebinding via <code>ScopePolicy.ResolveAndPin</code>.
+                </p>
+              </div>
+              <button type="button" class="btn-secondary" popovertarget="mcp-guardrails-popover">SSRF &amp; HITL policy</button>
+            </div>
+
+            <div id="mcp-guardrails-popover" class="info-popover" popover="auto">
+              <h4>MCP06 &amp; SSRF Guardrails</h4>
+              <ul>
+                <li><strong>ResolveAndPin:</strong> Resolves hostnames once and rejects if any returned IP is loopback, RFC 1918, CGNAT, ULA, or cloud metadata (<code>169.254.169.254</code>, <code>fd00:ec2::254</code>) unless explicitly allowlisted.</li>
+                <li><strong>Untrusted Wire Isolation:</strong> Remote banners and X.509 names are wrapped in <code>&lt;untrusted_wire_data&gt;</code> tags to prevent prompt injection.</li>
+                <li><strong>Human-in-the-Loop Sweeps:</strong> Multi-target sweeps exceeding 64 endpoints require HMAC-signed confirmation before transitioning via <code>tasks/update</code>.</li>
+              </ul>
+            </div>
+
+            <div class="mcp-tools-grid" aria-label="8 read-only MCP tools">
+              <div class="mcp-tool"><code>qaudit_scan_target</code><span>Single-endpoint audit + resource URIs</span></div>
+              <div class="mcp-tool"><code>qaudit_sweep_estate</code><span>Async task sweep with HITL &gt;64 guard</span></div>
+              <div class="mcp-tool"><code>qaudit_ct_discover</code><span>Static CT tile &amp; RFC 6962 discovery</span></div>
+              <div class="mcp-tool"><code>qaudit_enrich_ip</code><span>Local BART + MMDB + RPKI VRP lookup</span></div>
+              <div class="mcp-tool"><code>qaudit_check_ari</code><span>RFC 9773 ACME renewal info check</span></div>
+              <div class="mcp-tool"><code>qaudit_diff_cbom</code><span>CycloneDX drift + Mosca HNDL delta</span></div>
+              <div class="mcp-tool"><code>qaudit_explain_rule</code><span>Normative clause &amp; remediation lookup</span></div>
+              <div class="mcp-tool"><code>qaudit_db_status</code><span>QDB, KEV, EPSS, and trust store state</span></div>
+            </div>
+          </div>
+
+          <div class="integrations-card">
+            <h3>Security ecosystem adapters</h3>
+            <div class="tablist-scroller">
+              <div class="wire-tablist" role="tablist" aria-label="Integration usage snippets">
+                <button type="button" role="tab" id="int-tab-nmap" aria-selected="true" data-integration="nmap">Nmap NSE</button>
+                <button type="button" role="tab" id="int-tab-burp" aria-selected="false" data-integration="burp">Burp Montoya</button>
+                <button type="button" role="tab" id="int-tab-msf" aria-selected="false" data-integration="msf">Metasploit JSON-RPC</button>
+                <button type="button" role="tab" id="int-tab-ffi" aria-selected="false" data-integration="ffi">libqaudit.so C-ABI</button>
+              </div>
+            </div>
+            <div role="tabpanel" id="integration-panel" aria-labelledby="int-tab-nmap" tabindex="0">
+              <p id="integration-desc"></p>
+              <pre role="region" aria-labelledby="integration-desc" tabindex="0"><code id="integration-code"></code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Usage Guide, Installation & Documentation -->
+    <section id="usage" class="section-band" aria-labelledby="usage-title">
+      <div class="section-shell">
+        <header class="section-header">
+          <h2 id="usage-title">Install, tune, and run in production</h2>
+          <p class="section-summary">
+            Requires Go 1.27.5 or newer. Build static CGO=0 binaries, run strict FIPS 140-3 verification, and deploy <code>qauditd</code> with non-MPTCP listeners and offline QDB updates.
+          </p>
+        </header>
+
+        <div class="usage-grid">
+          <article class="usage-block">
+            <div class="usage-block-head">
+              <h3>Build &amp; verify with Go 1.27.5</h3>
+              <button type="button" class="btn-copy-sm" data-copy-target="code-install">Copy</button>
+            </div>
+            <pre role="region" aria-label="Build and verify commands" tabindex="0"><code id="code-install">git clone https://github.com/gofastercloud/qaudit.git
+cd qaudit
+make build          # Static CLI (build/qaudit) &amp; daemon (build/qauditd)
+make build-pgo      # Profile-guided optimization build
+make test-fips      # GOFIPS140=latest GODEBUG=fips140=only
+./build/qaudit preflight</code></pre>
+          </article>
+
+          <article class="usage-block">
+            <div class="usage-block-head">
+              <h3>Run qauditd daemon &amp; MCP HTTP</h3>
+              <button type="button" class="btn-copy-sm" data-copy-target="code-daemon">Copy</button>
+            </div>
+            <pre role="region" aria-label="qauditd daemon command" tabindex="0"><code id="code-daemon">qauditd --listen 127.0.0.1:8443 \
+  --db /var/lib/qaudit/scans.db \
+  --qdb /var/lib/qaudit/vulndb.qdb \
+  --vrp /var/lib/qaudit/rpki.json \
+  --rpc-unix /run/qaudit.sock \
+  --grpc-addr 127.0.0.1:9443 \
+  --mcp-http 127.0.0.1:8444 \
+  --mcp-bearer-token "$QAUDIT_MCP_TOKEN"</code></pre>
+          </article>
+
+          <article class="usage-block">
+            <div class="usage-block-head">
+              <h3>Update offline QDB, trust &amp; RPKI</h3>
+              <button type="button" class="btn-copy-sm" data-copy-target="code-db">Copy</button>
+            </div>
+            <pre role="region" aria-label="Database update command" tabindex="0"><code id="code-db">qaudit db update --vulns --trust --vrp
+# qauditd automatically syncs KEV + EPSS at 13:45 UTC daily
+# and retroactively runs store.ReevaluateKEV() on stored scans</code></pre>
+          </article>
+
+          <article class="usage-block">
+            <div class="usage-block-head">
+              <h3>Interop containers &amp; MicroVM range</h3>
+              <button type="button" class="btn-copy-sm" data-copy-target="code-range">Copy</button>
+            </div>
+            <pre role="region" aria-label="Container and MicroVM verification" tabindex="0"><code id="code-range"># OpenSSL 3.5+, BoringSSL, OpenSSH 10+, strongSwan RFC 9370
+docker compose -f test/interop/compose.yml up --abort-on-container-exit
+
+# Local, Container, or Firecracker v1.18 MicroVM range suite
+./test/integrations/run_range_integrations.sh --mode=local
+./build/qaudit-forge verify --perf-bank 55</code></pre>
+          </article>
+        </div>
+
+        <nav class="docs-link-strip" aria-label="Technical documentation">
+          <a href="https://github.com/gofastercloud/qaudit/blob/main/README.md" target="_blank" rel="noopener noreferrer">README.md</a>
+          <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">Architecture &amp; DAG</a>
+          <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/POLICY_MATRIX.md" target="_blank" rel="noopener noreferrer">Policy &amp; SLA Matrix</a>
+          <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/LINUX_TUNING.md" target="_blank" rel="noopener noreferrer">Linux Kernel Tuning</a>
+          <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/INTEGRATIONS.md" target="_blank" rel="noopener noreferrer">Integrations &amp; RPC</a>
+          <a href="https://github.com/gofastercloud/qaudit/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security &amp; Guardrails</a>
+          <a href="https://github.com/gofastercloud/qaudit/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">Third-Party Notices</a>
+        </nav>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="section-shell footer-inner">
+      <div class="footer-brand">
+        <strong>qaudit</strong>
+        <p>
+          Licensed under the <a href="https://github.com/gofastercloud/qaudit/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache License, Version 2.0</a>. Strictly non-authenticating, non-exploitative cryptographic audit instrumentation.
+        </p>
+      </div>
+
+      <dl class="attributions-list">
+        <div>
+          <dt>FoxIO JA4+ Isolation</dt>
+          <dd>
+            FoxIO JA4+ (JA4S/JA4X, FoxIO License 1.1 non-commercial) is disabled at compile time in default Apache-2.0 builds (<code>JA4PlusEnabled = false</code>) and isolated behind <code>-tags ja4plus_noncommercial</code>.
+          </dd>
+        </div>
+        <div>
+          <dt>IPinfo Geolocation &amp; ASN (CC-BY-SA 4.0)</dt>
+          <dd>
+            IP address data powered by IPinfo (<a href="https://ipinfo.io" target="_blank" rel="noopener noreferrer">https://ipinfo.io</a>).
+          </dd>
+        </div>
+        <div>
+          <dt>FIRST.org EPSS</dt>
+          <dd>
+            Exploitability data includes EPSS scores by FIRST.org: see <a href="https://www.first.org/epss" target="_blank" rel="noopener noreferrer">https://www.first.org/epss</a>.
+          </dd>
+        </div>
+        <div>
+          <dt>JARM, HASSH &amp; Nmap NSE Separation</dt>
+          <dd>
+            Salesforce JARM and HASSH are BSD-3-Clause. <code>integrations/nmap/qaudit.nse</code> is a standalone Apache-2.0 Lua script with zero Nmap code or headers bundled.
+          </dd>
+        </div>
+      </dl>
+    </div>
+  </footer>
+
+  <!-- Native Modal Detail Inspector for Wire Probes & Forge Personas -->
+  <dialog id="detail-dialog" closedby="any" aria-labelledby="dialog-title">
+    <div class="dialog-frame">
+      <header class="dialog-header">
+        <h1 id="dialog-title">Inspector</h1>
+        <form method="dialog">
+          <button type="submit" class="drawer-close" autofocus>Close</button>
+        </form>
+      </header>
+      <div id="dialog-body" class="dialog-body"></div>
+    </div>
+  </dialog>
+
+  <div id="live-announcer" class="visually-hidden" aria-live="polite"></div>
+</body>
+</html>

@@ -1,0 +1,51 @@
+# Multi-stage container runner for full native qaudit integration testing
+# (Go 1.27 + gcc C-ABI FFI + Nmap NSE + Lua 5.4 + OpenJDK 21 + Gradle + iproute2/nftables)
+
+FROM golang:1.27 AS builder
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+RUN mkdir -p /out && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/qaudit ./cmd/qaudit && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/qauditd ./cmd/qauditd && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/qaudit-forge ./cmd/qaudit-forge && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/msf_qaudit_compliance ./integrations/metasploit/qaudit_compliance.go && \
+    CGO_ENABLED=1 go build -trimpath -buildmode=c-shared -o /out/libqaudit.so ./cmd/libqaudit
+
+FROM golang:1.27 AS runner
+
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        gcc \
+        gradle \
+        iproute2 \
+        libc6-dev \
+        lua5.4 \
+        netcat-openbsd \
+        nftables \
+        nmap \
+        openjdk-21-jdk \
+        socat && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /out/qaudit /usr/local/bin/qaudit
+COPY --from=builder /out/qauditd /usr/local/bin/qauditd
+COPY --from=builder /out/qaudit-forge /usr/local/bin/qaudit-forge
+COPY --from=builder /out/msf_qaudit_compliance /usr/local/bin/msf_qaudit_compliance
+COPY --from=builder /out/libqaudit.so /usr/local/lib/libqaudit.so
+COPY --from=builder /out/libqaudit.h /usr/local/include/libqaudit.h
+RUN ldconfig
+
+WORKDIR /workspace
+COPY . /workspace
+
+# Pre-warm Burp Montoya Java compilation in the runner image when Maven Central is reachable.
+RUN cd /workspace/integrations/burpsuite && gradle --no-daemon compileJava || true
+
+CMD ["go", "test", "-v", "./test/integrations/..."]

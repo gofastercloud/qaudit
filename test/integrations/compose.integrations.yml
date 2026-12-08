@@ -1,0 +1,101 @@
+services:
+  forge-range:
+    build:
+      context: ../..
+      dockerfile: test/integrations/Dockerfile.runner
+      target: runner
+    container_name: qaudit-int-forge-range
+    hostname: forge-range
+    command:
+      - /usr/local/bin/qaudit-forge
+      - serve
+      - --bind
+      - 0.0.0.0
+      - --perf-bank
+      - "4"
+      - --manifest
+      - /shared/manifest.truth.json
+    volumes:
+      - shared-run:/shared
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /shared/manifest.truth.json"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    networks:
+      - integration-range
+
+  qauditd:
+    build:
+      context: ../..
+      dockerfile: test/integrations/Dockerfile.runner
+      target: runner
+    container_name: qaudit-int-qauditd
+    hostname: qauditd
+    depends_on:
+      forge-range:
+        condition: service_healthy
+    command:
+      - /usr/local/bin/qauditd
+      - --listen
+      - :8443
+      - --rpc-unix
+      - /shared/qaudit.sock
+      - --grpc-addr
+      - :9090
+      - --mcp-http
+      - mount
+      - --allow-unauthenticated
+      - --offline
+      - --db
+      - /shared/qauditd.db
+    volumes:
+      - shared-run:/shared
+    ports:
+      - "18443:8443"
+      - "19090:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8443/healthz >/dev/null && test -S /shared/qaudit.sock"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    networks:
+      - integration-range
+
+  integration-runner:
+    build:
+      context: ../..
+      dockerfile: test/integrations/Dockerfile.runner
+      target: runner
+    container_name: qaudit-int-runner
+    depends_on:
+      forge-range:
+        condition: service_healthy
+      qauditd:
+        condition: service_healthy
+    environment:
+      QAUDITD_URL: http://qauditd:8443
+      QAUDIT_SOCK: /shared/qaudit.sock
+      QAUDIT_GRPC_ADDR: qauditd:9090
+      QAUDIT_FORGE_HOST: forge-range
+      QAUDIT_FORGE_MANIFEST: /shared/manifest.truth.json
+    volumes:
+      - ../..:/workspace
+      - shared-run:/shared
+    working_dir: /workspace
+    command:
+      - /bin/bash
+      - -ec
+      - |
+        luac -p integrations/nmap/qaudit.nse
+        go test -v ./test/integrations/...
+        cd integrations/burpsuite && gradle --no-daemon compileJava
+    networks:
+      - integration-range
+
+volumes:
+  shared-run:
+
+networks:
+  integration-range:
+    driver: bridge

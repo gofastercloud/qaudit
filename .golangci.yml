@@ -1,0 +1,93 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  enable:
+    - depguard
+    - govet
+    - errcheck
+    - staticcheck
+    - unused
+    - ineffassign
+
+  settings:
+    depguard:
+      rules:
+        pkg-public-boundary:
+          files:
+            - "**/pkg/**/*.go"
+          deny:
+            - pkg: "github.com/gofastercloud/qaudit/cmd"
+              desc: "pkg/ must never import cmd/"
+            - pkg: "github.com/gofastercloud/qaudit/internal"
+              desc: "pkg/ must never import internal/"
+            - pkg: "github.com/spf13/cobra"
+              desc: "pkg/ must remain CLI-framework agnostic"
+            - pkg: "github.com/modelcontextprotocol/go-sdk"
+              desc: "pkg/ must remain MCP-SDK agnostic"
+        pkg-model-leaf:
+          files:
+            - "**/pkg/model/**/*.go"
+          deny:
+            - pkg: "github.com/gofastercloud/qaudit/pkg"
+              desc: "pkg/model is the domain leaf and must not import other qaudit packages"
+        pkg-iobuf-leaf:
+          files:
+            - "**/pkg/iobuf/**/*.go"
+          deny:
+            - pkg: "github.com/gofastercloud/qaudit/pkg"
+              desc: "pkg/iobuf is a zero-alloc primitive leaf and must not import other qaudit packages"
+        pkg-transport-dag:
+          files:
+            - "**/pkg/transport/**/*.go"
+          deny:
+            - pkg: "github.com/gofastercloud/qaudit/pkg/engine"
+              desc: "pkg/transport must not depend on pkg/engine"
+            - pkg: "github.com/gofastercloud/qaudit/pkg/probers"
+              desc: "pkg/transport must not depend on pkg/probers"
+            - pkg: "github.com/gofastercloud/qaudit/pkg/policy"
+              desc: "pkg/transport must not depend on pkg/policy"
+            - pkg: "github.com/gofastercloud/qaudit/pkg/governance"
+              desc: "pkg/transport must not depend on pkg/governance"
+        pkg-probers-dag:
+          files:
+            - "**/pkg/probers/**/*.go"
+          deny:
+            - pkg: "github.com/gofastercloud/qaudit/pkg/engine"
+              desc: "pkg/probers must not depend on pkg/engine"
+            - pkg: "github.com/gofastercloud/qaudit/pkg/policy"
+              desc: "pkg/probers must not depend on pkg/policy"
+            - pkg: "github.com/gofastercloud/qaudit/pkg/governance"
+              desc: "pkg/probers must not depend on pkg/governance"
+        pkg-policy-dag:
+          files:
+            - "**/pkg/policy/**/*.go"
+          deny:
+            - pkg: "github.com/gofastercloud/qaudit/pkg/engine"
+              desc: "pkg/policy must not depend on pkg/engine"
+            - pkg: "github.com/gofastercloud/qaudit/pkg/probers"
+              desc: "pkg/policy must not depend on pkg/probers"
+            - pkg: "github.com/gofastercloud/qaudit/pkg/transport"
+              desc: "pkg/policy must not depend on pkg/transport"
+        pkg-vuln-dag:
+          files:
+            - "**/pkg/vuln/**/*.go"
+          deny:
+            - pkg: "github.com/gofastercloud/qaudit/pkg/engine"
+              desc: "pkg/vuln must not depend on pkg/engine"
+            - pkg: "github.com/gofastercloud/qaudit/pkg/probers"
+              desc: "pkg/vuln must not depend on pkg/probers"
+            - pkg: "github.com/gofastercloud/qaudit/pkg/transport"
+              desc: "pkg/vuln must not depend on pkg/transport"
+        pkg-governance-dag:
+          files:
+            - "**/pkg/governance/**/*.go"
+          deny:
+            - pkg: "github.com/gofastercloud/qaudit/pkg/engine"
+              desc: "pkg/governance must not depend on pkg/engine"
+            - pkg: "github.com/gofastercloud/qaudit/pkg/probers"
+              desc: "pkg/governance must not depend on pkg/probers"
+            - pkg: "github.com/gofastercloud/qaudit/pkg/transport"
+              desc: "pkg/governance must not depend on pkg/transport"

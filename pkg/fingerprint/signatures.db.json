@@ -1,0 +1,209 @@
+[
+  {
+    "id": "openssl-3.5-pqc",
+    "product": "OpenSSL",
+    "version_range": "3.5+",
+    "protocol": "tls",
+    "pqc_groups": ["X25519MLKEM768", "SecP384r1MLKEM1024"],
+    "jarm_prefixes": ["29d29d00029d29d21c", "2ad2ad0002ad2ad21c"],
+    "confidence": 0.90
+  },
+  {
+    "id": "openssl-3.0-3.4",
+    "product": "OpenSSL",
+    "version_range": "3.0-3.4",
+    "protocol": "tls",
+    "jarm_prefixes": ["29d29d00029d29d21c", "29d3fd00029d29d21c"],
+    "alert_desc": [50, 47],
+    "confidence": 0.80
+  },
+  {
+    "id": "openssl-1.1.1",
+    "product": "OpenSSL",
+    "version_range": "1.1.1",
+    "protocol": "tls",
+    "jarm_prefixes": ["2ad2ad0002ad2ad22c", "29d29d20d29d29d21c"],
+    "confidence": 0.82
+  },
+  {
+    "id": "openssl-1.0.2",
+    "product": "OpenSSL",
+    "version_range": "1.0.2",
+    "protocol": "tls",
+    "jarm_prefixes": ["27d40d40d29d40d1dc", "07d14d16d21d21d07c"],
+    "confidence": 0.85
+  },
+  {
+    "id": "boringssl",
+    "product": "BoringSSL",
+    "version_range": "2024+",
+    "protocol": "tls",
+    "pqc_groups": ["X25519MLKEM768"],
+    "jarm_prefixes": ["29d29d00029d29d000", "28d28d00028d28d000"],
+    "confidence": 0.84
+  },
+  {
+    "id": "aws-lc-s2n",
+    "product": "AWS-LC/s2n-tls",
+    "version_range": "1.5+",
+    "protocol": "tls",
+    "pqc_groups": ["X25519MLKEM768", "SecP256r1MLKEM768"],
+    "jarm_prefixes": ["2ad2ad16d2ad2ad000", "29d29d16d29d29d000"],
+    "confidence": 0.86
+  },
+  {
+    "id": "go-tls-1.24+",
+    "product": "Go crypto/tls",
+    "version_range": "1.24+",
+    "protocol": "tls",
+    "pqc_groups": ["X25519MLKEM768"],
+    "cipher_preference_only": false,
+    "jarm_prefixes": ["29d21b20d29d29d21c", "29d29d00029d29d21d", "13d13d13d"],
+    "ext_order": [43, 51],
+    "confidence": 0.88
+  },
+  {
+    "id": "go-tls-le-1.23",
+    "product": "Go crypto/tls",
+    "version_range": "<=1.23",
+    "protocol": "tls",
+    "draft_kyber_only": true,
+    "jarm_prefixes": ["29d21b20d29d29d21c", "29d29d00029d29d21c"],
+    "confidence": 0.82
+  },
+  {
+    "id": "rustls",
+    "product": "Rustls",
+    "version_range": "0.23+",
+    "protocol": "tls",
+    "pqc_groups": ["X25519MLKEM768"],
+    "jarm_prefixes": ["29d29d00000000021c", "2ad2ad00000000021d"],
+    "confidence": 0.85
+  },
+  {
+    "id": "wolfssl",
+    "product": "WolfSSL",
+    "version_range": "5.7+",
+    "protocol": "tls",
+    "jarm_prefixes": ["29d29d00029d29d0dc"],
+    "confidence": 0.80
+  },
+  {
+    "id": "gnutls",
+    "product": "GnuTLS",
+    "version_range": "3.8+",
+    "protocol": "tls",
+    "jarm_prefixes": ["2ad2ad0002ad2ad000"],
+    "confidence": 0.80
+  },
+  {
+    "id": "nss",
+    "product": "Mozilla NSS",
+    "version_range": "3.100+",
+    "protocol": "tls",
+    "jarm_prefixes": ["29d29d00029d29d22c"],
+    "confidence": 0.80
+  },
+  {
+    "id": "ms-schannel",
+    "product": "Microsoft Schannel",
+    "version_range": "Windows Server 2022/2025",
+    "protocol": "tls",
+    "jarm_prefixes": ["2ad2ad0002ad2ad21c", "1dd40d40d00040d1dc"],
+    "confidence": 0.85
+  },
+  {
+    "id": "java-jsse",
+    "product": "Java JSSE",
+    "version_range": "JDK 17/21/24",
+    "protocol": "tls",
+    "jarm_prefixes": ["29d29d00029d29d07c", "2ad2ad0002ad2ad07c"],
+    "confidence": 0.82
+  },
+  {
+    "id": "openssh-10.6+",
+    "product": "OpenSSH",
+    "version_range": "10.6+",
+    "protocol": "ssh",
+    "banner_contains": ["OpenSSH_10.6", "OpenSSH_10.7", "OpenSSH_10.8"],
+    "pqc_kex": ["mlkem768x25519-sha256"],
+    "pqc_host_keys": ["ssh-mldsa44-ed25519"],
+    "confidence": 0.96
+  },
+  {
+    "id": "openssh-10.0+",
+    "product": "OpenSSH",
+    "version_range": "10.0-10.5",
+    "protocol": "ssh",
+    "banner_contains": ["OpenSSH_10."],
+    "pqc_kex": ["mlkem768x25519-sha256"],
+    "confidence": 0.94
+  },
+  {
+    "id": "openssh-9.9",
+    "product": "OpenSSH",
+    "version_range": "9.9",
+    "protocol": "ssh",
+    "banner_contains": ["OpenSSH_9.9"],
+    "pqc_kex": ["mlkem768x25519-sha256"],
+    "confidence": 0.93
+  },
+  {
+    "id": "openssh-9.0-9.8",
+    "product": "OpenSSH",
+    "version_range": "9.0-9.8",
+    "protocol": "ssh",
+    "banner_contains": ["OpenSSH_9."],
+    "pqc_kex": ["sntrup761x25519-sha512@openssh.com"],
+    "confidence": 0.92
+  },
+  {
+    "id": "openssh-lt-9.0",
+    "product": "OpenSSH",
+    "version_range": "<9.0",
+    "protocol": "ssh",
+    "banner_contains": ["OpenSSH_8.", "OpenSSH_7.", "OpenSSH_6."],
+    "confidence": 0.92
+  },
+  {
+    "id": "cisco-ios-xe",
+    "product": "Cisco IOS XE",
+    "version_range": "17.x",
+    "protocol": "ssh",
+    "banner_contains": ["Cisco-"],
+    "pqc_kex": ["mlkem1024nistp384-sha384"],
+    "confidence": 0.92
+  },
+  {
+    "id": "dropbear",
+    "product": "Dropbear",
+    "version_range": "2024+",
+    "protocol": "ssh",
+    "banner_contains": ["dropbear"],
+    "confidence": 0.95
+  },
+  {
+    "id": "libssh",
+    "product": "libssh",
+    "version_range": "0.10+",
+    "protocol": "ssh",
+    "banner_contains": ["libssh_"],
+    "confidence": 0.94
+  },
+  {
+    "id": "libssh2",
+    "product": "libssh2",
+    "version_range": "1.11+",
+    "protocol": "ssh",
+    "banner_contains": ["libssh2_"],
+    "confidence": 0.94
+  },
+  {
+    "id": "go-x-crypto-ssh",
+    "product": "Go x/crypto/ssh",
+    "version_range": "0.x",
+    "protocol": "ssh",
+    "banner_contains": ["SSH-2.0-Go"],
+    "confidence": 0.95
+  }
+]

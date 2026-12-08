@@ -1,0 +1,189 @@
+package arch_test
+
+import (
+	"bufio"
+	"go/ast"
+	"go/build/constraint"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+const modulePrefix = "github.com/gofastercloud/qaudit/"
+
+var forbiddenPkgImports = []string{
+	modulePrefix + "cmd",
+	modulePrefix + "internal",
+	"github.com/spf13/cobra",
+	"github.com/modelcontextprotocol/go-sdk",
+}
+
+var removedGo127DebugTokens = []string{
+	"asynctimerchan",
+	"tlsunsafeekm",
+	"tlsrsakex",
+	"tls3des",
+	"tls10server",
+	"x509keypairleaf",
+}
+
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("unable to determine caller path")
+	}
+	return filepath.Clean(filepath.Join(filepath.Dir(thisFile), ".."))
+}
+
+func TestPkgBoundaryImports(t *testing.T) {
+	root := repoRoot(t)
+	pkgDir := filepath.Join(root, "pkg")
+	fset := token.NewFileSet()
+
+	var parsedFiles int
+	err := filepath.WalkDir(pkgDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+
+		file, parseErr := parser.ParseFile(fset, path, nil, parser.ParseComments)
+		if parseErr != nil {
+			t.Errorf("failed to parse %s: %v", rel, parseErr)
+			return nil
+		}
+		parsedFiles++
+
+		nonCommercialOnly := hasBuildTag(file, "ja4plus_noncommercial")
+
+		for _, imp := range file.Imports {
+			importPath := strings.Trim(imp.Path.Value, `"`)
+			for _, forbidden := range forbiddenPkgImports {
+				if importPath == forbidden || strings.HasPrefix(importPath, forbidden+"/") {
+					t.Errorf("%s imports forbidden package %q (pkg/ must remain independent of %s)", rel, importPath, forbidden)
+				}
+			}
+
+			// Enforce non-commercial JA4+ isolation in default builds.
+			if !nonCommercialOnly {
+				lower := strings.ToLower(importPath)
+				if strings.Contains(lower, "foxio") || strings.Contains(lower, "ja4plus") || strings.Contains(lower, "ja4+") {
+					t.Errorf("%s imports non-commercial JA4+ package %q without //go:build ja4plus_noncommercial", rel, importPath)
+				}
+			}
+		}
+
+		// Ensure ja4plus.go remains gated behind ja4plus_noncommercial.
+		if strings.HasSuffix(rel, filepath.Join("pkg", "fingerprint", "ja4plus.go")) && !nonCommercialOnly {
+			t.Errorf("%s must carry //go:build ja4plus_noncommercial", rel)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walking %s: %v", pkgDir, err)
+	}
+	if parsedFiles == 0 {
+		t.Fatalf("expected Go source files under %s, found 0", pkgDir)
+	}
+}
+
+func TestNoRemovedGo127DebugDirectives(t *testing.T) {
+	root := repoRoot(t)
+	fset := token.NewFileSet()
+
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			name := d.Name()
+			if name == ".git" || name == "build" || name == "vendor" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+
+		// Parse AST comments and also scan raw lines so build-excluded files are checked uniformly.
+		file, parseErr := parser.ParseFile(fset, path, nil, parser.ParseComments)
+		if parseErr != nil {
+			t.Errorf("failed to parse %s: %v", rel, parseErr)
+		} else {
+			for _, cg := range file.Comments {
+				for _, c := range cg.List {
+					checkGoDebugLine(t, rel, c.Text)
+				}
+			}
+		}
+
+		f, openErr := os.Open(path)
+		if openErr != nil {
+			return openErr
+		}
+		defer f.Close()
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			checkGoDebugLine(t, rel, sc.Text())
+		}
+		return sc.Err()
+	})
+	if err != nil {
+		t.Fatalf("walking %s: %v", root, err)
+	}
+}
+
+func checkGoDebugLine(t *testing.T, rel, line string) {
+	t.Helper()
+	trimmed := strings.TrimSpace(line)
+	if !strings.HasPrefix(trimmed, "//go:debug") {
+		return
+	}
+	lower := strings.ToLower(trimmed)
+	for _, tok := range removedGo127DebugTokens {
+		if strings.Contains(lower, tok) {
+			t.Errorf("%s contains removed Go 1.27 //go:debug directive token %q in %q", rel, tok, trimmed)
+		}
+	}
+}
+
+func hasBuildTag(file *ast.File, tag string) bool {
+	for _, cg := range file.Comments {
+		for _, c := range cg.List {
+			if constraint.IsGoBuild(c.Text) {
+				expr, err := constraint.Parse(c.Text)
+				if err != nil {
+					continue
+				}
+				// Evaluate with only `tag` enabled vs disabled.
+				withTag := expr.Eval(func(t string) bool { return t == tag })
+				withoutTag := expr.Eval(func(t string) bool { return false })
+				if withTag && !withoutTag {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}

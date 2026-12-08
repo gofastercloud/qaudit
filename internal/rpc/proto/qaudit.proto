@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package qaudit.v1;
+
+option go_package = "github.com/gofastercloud/qaudit/internal/rpc;rpc";
+
+service QAuditService {
+  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc Scan(ScanRequest) returns (ScanResponse);
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  string status = 1;
+  string version = 2;
+  bool fips_enforced = 3;
+}
+
+message ScanRequest {
+  repeated string targets = 1;
+  repeated uint32 ports = 2;
+  repeated string policies = 3;
+  bool offline = 4;
+  bool gentle = 5;
+  string proxy_proto = 6;
+}
+
+message ScanResponse {
+  string results_json = 1;
+  int32 total_findings = 2;
+}
