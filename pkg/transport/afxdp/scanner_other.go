@@ -2,11 +2,7 @@
 
 package afxdp
 
-import (
-	"errors"
-	"net"
-	"net/netip"
-)
+import "errors"
 
 var ErrUnsupportedPlatform = errors.New("afxdp: only supported on Linux")
 
@@ -20,8 +16,3 @@ func OpenScanner(_ string, _ uint16, _, _ uint64) (*Scanner, error) {
 
 // Close is a no-op on non-Linux platforms.
 func (s *Scanner) Close() error { return nil }
-
-// BuildIPv4TCPSYNPacket stub for cross-platform compilation.
-func BuildIPv4TCPSYNPacket(_, _ net.HardwareAddr, _, _ netip.Addr, _, _ uint16, _, _ uint64) []byte {
-	return nil
-}
