@@ -339,12 +339,24 @@ type DiscoveredDomain struct {
 	Alerts           []string  `json:"alerts,omitempty"`
 }
 
+// PQCReadinessSummary summarizes Mosca/HNDL migration priority, PQC downgrade
+// surface, and 47-day/crypto-agility readiness for a scanned target.
+type PQCReadinessSummary struct {
+	HNDLPriority       string   `json:"hndl_priority,omitempty"`
+	HNDLScore          int      `json:"hndl_score"`
+	HNDLRationale      []string `json:"hndl_rationale,omitempty"`
+	DowngradeSurface   []string `json:"downgrade_surface,omitempty"`
+	CryptoAgilityScore int      `json:"crypto_agility_score"`
+	CryptoAgilityTier  string   `json:"crypto_agility_tier,omitempty"`
+}
+
 // ScanSummary summarizes findings counts for fast reporting and exit-code decisions.
 type ScanSummary struct {
-	TotalFindings int              `json:"total_findings"`
-	BySeverity    map[Severity]int `json:"by_severity"`
-	MaxSeverity   Severity         `json:"max_severity"`
-	DurationMs    int64            `json:"duration_ms"`
+	TotalFindings int                  `json:"total_findings"`
+	BySeverity    map[Severity]int     `json:"by_severity"`
+	MaxSeverity   Severity             `json:"max_severity"`
+	DurationMs    int64                `json:"duration_ms"`
+	PQCReadiness  *PQCReadinessSummary `json:"pqc_readiness,omitempty"`
 }
 
 // ScanResult is the top-level output produced by engine.Scanner for one target.
