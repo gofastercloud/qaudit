@@ -187,3 +187,68 @@ func hasBuildTag(file *ast.File, tag string) bool {
 	}
 	return false
 }
+
+func TestNoDeletedSprawlPackageImports(t *testing.T) {
+	root := repoRoot(t)
+
+	deletedDirs := []string{"pkg/policy", "pkg/intel"}
+	for _, relDir := range deletedDirs {
+		absDir := filepath.Join(root, relDir)
+		if _, err := os.Stat(absDir); !os.IsNotExist(err) {
+			t.Errorf("deleted sprawl directory %s still exists on disk (stat err: %v)", relDir, err)
+		}
+	}
+
+	deletedPkgs := []string{
+		modulePrefix + "pkg/policy",
+		modulePrefix + "pkg/intel",
+	}
+
+	scanRoots := []string{"cmd", "internal", "pkg", "integrations", "test"}
+	fset := token.NewFileSet()
+	var parsedFiles int
+
+	for _, dir := range scanRoots {
+		absRoot := filepath.Join(root, dir)
+		if _, err := os.Stat(absRoot); os.IsNotExist(err) {
+			continue
+		}
+		err := filepath.WalkDir(absRoot, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if !strings.HasSuffix(d.Name(), ".go") {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			file, parseErr := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+			if parseErr != nil {
+				t.Errorf("failed to parse %s: %v", rel, parseErr)
+				return nil
+			}
+			parsedFiles++
+			for _, imp := range file.Imports {
+				importPath := strings.Trim(imp.Path.Value, `"`)
+				for _, deleted := range deletedPkgs {
+					if importPath == deleted || strings.HasPrefix(importPath, deleted+"/") {
+						t.Errorf("%s imports deleted sprawl package %q", rel, importPath)
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walking %s: %v", absRoot, err)
+		}
+	}
+
+	if parsedFiles == 0 {
+		t.Fatalf("expected Go source files across %v, found 0", scanRoots)
+	}
+}
