@@ -41,6 +41,9 @@ jobs:
           go vet ./...
           go test -timeout 4m -count=1 ./...
 
+      - name: Install syft for CycloneDX SBOM generation
+        uses: anchore/sbom-action/download-syft@v0
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v6
         with:
