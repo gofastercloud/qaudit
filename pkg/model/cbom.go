@@ -2,11 +2,13 @@ package model
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
+
+	cdx "github.com/CycloneDX/cyclonedx-go"
 )
 
 // IPInfoAttribution is the mandatory CC-BY-SA 4.0 attribution notice when IPinfo data is used.
@@ -15,178 +17,85 @@ const IPInfoAttribution = "IP address data powered by IPinfo (https://ipinfo.io)
 // FIRSTEPSSAttribution is the mandatory FIRST.org notice when EPSS scores are emitted.
 const FIRSTEPSSAttribution = "Exploitability data includes EPSS scores by FIRST.org — see https://www.first.org/epss"
 
-// CycloneDXBOM represents an OWASP CycloneDX v1.6/v1.7 JSON document (CBOM + VEX).
-type CycloneDXBOM struct {
-	BOMFormat       string                   `json:"bomFormat"`
-	SpecVersion     string                   `json:"specVersion"`
-	SerialNumber    string                   `json:"serialNumber"`
-	Version         int                      `json:"version"`
-	Metadata        CycloneDXMetadata        `json:"metadata"`
-	Components      []CycloneDXComponent     `json:"components"`
-	Vulnerabilities []CycloneDXVulnerability `json:"vulnerabilities,omitempty"`
-}
-
-// CycloneDXVulnerability encodes CycloneDX 1.6/1.7 VEX vulnerability records.
-type CycloneDXVulnerability struct {
-	BOMRef     string                      `json:"bom-ref,omitempty"`
-	ID         string                      `json:"id"`
-	Source     *CycloneDXVulnSource        `json:"source,omitempty"`
-	Ratings    []CycloneDXVulnRating       `json:"ratings,omitempty"`
-	CWEs       []int                       `json:"cwes,omitempty"`
-	Advisories []CycloneDXAdvisory         `json:"advisories,omitempty"`
-	Analysis   *CycloneDXVulnAnalysis      `json:"analysis,omitempty"`
-	Affects    []CycloneDXVulnAffects      `json:"affects,omitempty"`
-	Properties []CycloneDXProperty         `json:"properties,omitempty"`
-}
-
-type CycloneDXVulnSource struct {
-	Name string `json:"name,omitempty"`
-	URL  string `json:"url,omitempty"`
-}
-
-type CycloneDXVulnRating struct {
-	Score  float32 `json:"score,omitempty"`
-	Method string  `json:"method,omitempty"`
-}
-
-type CycloneDXAdvisory struct {
-	Title string `json:"title,omitempty"`
-	URL   string `json:"url,omitempty"`
-}
-
-type CycloneDXVulnAnalysis struct {
-	State         string `json:"state"`
-	Justification string `json:"justification,omitempty"`
-	Detail        string `json:"detail,omitempty"`
-}
-
-type CycloneDXVulnAffects struct {
-	Ref string `json:"ref"`
-}
-
-// CycloneDXMetadata holds BOM generation timestamp, tools, and properties.
-type CycloneDXMetadata struct {
-	Timestamp  string              `json:"timestamp"`
-	Tools      CycloneDXTools      `json:"tools"`
-	Properties []CycloneDXProperty `json:"properties,omitempty"`
-}
-
-// CycloneDXTools conforms to CycloneDX 1.6 metadata.tools.components.
-type CycloneDXTools struct {
-	Components []CycloneDXToolComponent `json:"components"`
-}
-
-// CycloneDXToolComponent identifies qaudit in CycloneDX metadata.
-type CycloneDXToolComponent struct {
-	Type    string `json:"type"`
-	Author  string `json:"author,omitempty"`
-	Name    string `json:"name"`
-	Version string `json:"version"`
-}
-
-// CycloneDXProperty represents a key/value metadata or component property.
-type CycloneDXProperty struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
-}
-
-// CycloneDXComponent represents a cryptographic-asset component in CycloneDX 1.6.
-type CycloneDXComponent struct {
-	Type             string                    `json:"type"`
-	BOMRef           string                    `json:"bom-ref"`
-	Name             string                    `json:"name"`
-	Version          string                    `json:"version,omitempty"`
-	CryptoProperties *CycloneDXCryptoProperties `json:"cryptoProperties,omitempty"`
-	Properties       []CycloneDXProperty       `json:"properties,omitempty"`
-}
-
-// CycloneDXCryptoProperties encodes CycloneDX 1.6 cryptographic-asset metadata.
-type CycloneDXCryptoProperties struct {
-	AssetType             string                       `json:"assetType"`
-	AlgorithmProperties   *CycloneDXAlgorithmProps     `json:"algorithmProperties,omitempty"`
-	CertificateProperties *CycloneDXCertificateProps   `json:"certificateProperties,omitempty"`
-	ProtocolProperties    *CycloneDXProtocolProps      `json:"protocolProperties,omitempty"`
-	RelatedCryptoMaterial *CycloneDXRelatedMaterial    `json:"relatedCryptoMaterialProperties,omitempty"`
-	OID                   string                       `json:"oid,omitempty"`
-}
-
-// CycloneDXAlgorithmProps describes cryptographic algorithm parameters.
-type CycloneDXAlgorithmProps struct {
-	Primitive              string   `json:"primitive,omitempty"`
-	ParameterSetIdentifier string   `json:"parameterSetIdentifier,omitempty"`
-	ExecutionEnvironment   string   `json:"executionEnvironment,omitempty"`
-	CryptoFunctions        []string `json:"cryptoFunctions,omitempty"`
-	ClassicalSecurityLevel int      `json:"classicalSecurityLevel,omitempty"`
-	NISTQuantumSecurityLevel int    `json:"nistQuantumSecurityLevel,omitempty"`
-}
-
-// CycloneDXCertificateProps describes X.509 certificate properties.
-type CycloneDXCertificateProps struct {
-	SubjectName        string `json:"subjectName,omitempty"`
-	IssuerName         string `json:"issuerName,omitempty"`
-	NotValidBefore     string `json:"notValidBefore,omitempty"`
-	NotValidAfter      string `json:"notValidAfter,omitempty"`
-	SignatureAlgorithmRef string `json:"signatureAlgorithmRef,omitempty"`
-	SubjectPublicKeyRef   string `json:"subjectPublicKeyRef,omitempty"`
-	CertificateFormat  string `json:"certificateFormat,omitempty"`
-	CertificateExtension string `json:"certificateExtension,omitempty"`
-}
-
-// CycloneDXProtocolProps describes negotiated TLS/QUIC/SSH/IKEv2 protocol details.
-type CycloneDXProtocolProps struct {
-	Type         string                   `json:"type"`
-	Version      string                   `json:"version,omitempty"`
-	CipherSuites []CycloneDXCipherSuite   `json:"cipherSuites,omitempty"`
-}
-
-// CycloneDXCipherSuite models a protocol cipher suite in CycloneDX 1.6.
-type CycloneDXCipherSuite struct {
-	Name        string   `json:"name"`
-	Algorithms  []string `json:"algorithms,omitempty"`
-	Identifiers []string `json:"identifiers,omitempty"`
-}
-
-// CycloneDXRelatedMaterial describes keys and public/ephemeral material.
-type CycloneDXRelatedMaterial struct {
-	Type           string `json:"type"`
-	ID             string `json:"id,omitempty"`
-	Size           int    `json:"size,omitempty"`
-	AlgorithmRef   string `json:"algorithmRef,omitempty"`
-}
-
-// BuildCycloneDX converts one or more ScanResults into an OWASP CycloneDX v1.6 CBOM.
-func BuildCycloneDX(toolVersion string, results ...ScanResult) CycloneDXBOM {
+// BuildCycloneDX converts one or more ScanResults into a strict CycloneDX v1.7.2 CBOM.
+func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 	if toolVersion == "" {
 		toolVersion = "0.1.0-dev"
 	}
-	bom := CycloneDXBOM{
-		BOMFormat:    "CycloneDX",
-		SpecVersion:  "1.6",
-		SerialNumber: "urn:uuid:" + newUUIDv4(),
-		Version:      1,
-		Metadata: CycloneDXMetadata{
-			Timestamp: time.Now().UTC().Format(time.RFC3339),
-			Tools: CycloneDXTools{
-				Components: []CycloneDXToolComponent{
-					{
-						Type:    "application",
-						Author:  "gofastercloud",
-						Name:    "qaudit",
-						Version: toolVersion,
-					},
+	bom := cdx.NewBOM()
+	bom.SpecVersion = cdx.SpecVersion1_7
+	bom.SerialNumber = "urn:uuid:" + newUUIDv4()
+	bom.Version = 1
+
+	metaProps := make([]cdx.Property, 0, 2)
+	bom.Metadata = &cdx.Metadata{
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+		Tools: &cdx.ToolsChoice{
+			Components: &[]cdx.Component{
+				{
+					Type:    cdx.ComponentTypeApplication,
+					Author:  "gofastercloud",
+					Name:    "qaudit",
+					Version: toolVersion,
 				},
 			},
 		},
-		Components: make([]CycloneDXComponent, 0, len(results)*4),
 	}
 
+	var comps []cdx.Component
 	seenRefs := make(map[string]struct{})
-	addComponent := func(c CycloneDXComponent) {
+	addComponent := func(c cdx.Component) {
 		if _, exists := seenRefs[c.BOMRef]; exists {
 			return
 		}
 		seenRefs[c.BOMRef] = struct{}{}
-		bom.Components = append(bom.Components, c)
+		comps = append(comps, c)
+	}
+
+	var deps []cdx.Dependency
+	seenDepRefs := make(map[string]int)
+	addDep := func(ref string, dependsOn []string, provides []string) {
+		if ref == "" || (len(dependsOn) == 0 && len(provides) == 0) {
+			return
+		}
+		if idx, exists := seenDepRefs[ref]; exists {
+			if len(dependsOn) > 0 {
+				var merged []string
+				if deps[idx].Dependencies != nil {
+					merged = append(merged, *deps[idx].Dependencies...)
+				}
+				for _, d := range dependsOn {
+					if !slices.Contains(merged, d) {
+						merged = append(merged, d)
+					}
+				}
+				deps[idx].Dependencies = &merged
+			}
+			if len(provides) > 0 {
+				var merged []string
+				if deps[idx].Provides != nil {
+					merged = append(merged, *deps[idx].Provides...)
+				}
+				for _, p := range provides {
+					if !slices.Contains(merged, p) {
+						merged = append(merged, p)
+					}
+				}
+				deps[idx].Provides = &merged
+			}
+			return
+		}
+		d := cdx.Dependency{Ref: ref}
+		if len(dependsOn) > 0 {
+			cp := append([]string(nil), dependsOn...)
+			d.Dependencies = &cp
+		}
+		if len(provides) > 0 {
+			cp := append([]string(nil), provides...)
+			d.Provides = &cp
+		}
+		seenDepRefs[ref] = len(deps)
+		deps = append(deps, d)
 	}
 
 	ipInfoSeen := false
@@ -199,156 +108,314 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) CycloneDXBOM {
 		netProps := netIntelProperties(r.Network)
 
 		if t := r.Transcript.TLS; t != nil {
-			protoProps := &CycloneDXProtocolProps{
-				Type:    "tls",
-				Version: t.NegotiatedVersion,
+			protoRef := fmt.Sprintf("protocol:tls:%s", targetLabel)
+			var activeRefs []cdx.RelatedCryptographicAsset
+			var dependsOn []string
+			var provides []string
+
+			if t.NegotiatedGroup != "" {
+				grpRef := addAlgorithmTree(addComponent, addDep, t.NegotiatedGroup, cdx.CryptoPrimitiveKeyAgree)
+				activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "algorithm", Ref: grpRef})
+				dependsOn = appendUnique(dependsOn, grpRef)
 			}
+
+			var cipherSuites []cdx.CipherSuite
 			if t.NegotiatedCipher != "" {
-				protoProps.CipherSuites = []CycloneDXCipherSuite{
-					{
-						Name:        t.NegotiatedCipher,
-						Identifiers: []string{fmt.Sprintf("0x%04X", t.NegotiatedCipherID)},
-					},
+				cipherAlgName, cipherPrim := extractCipherAlgorithm(t.NegotiatedCipher)
+				cipherAlgRef := addAlgorithmComponent(addComponent, cipherAlgName, cipherPrim)
+				activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "algorithm", Ref: cipherAlgRef})
+				dependsOn = appendUnique(dependsOn, cipherAlgRef)
+				algs := []cdx.BOMReference{cdx.BOMReference(cipherAlgRef)}
+				ids := []string{fmt.Sprintf("0x%04X", t.NegotiatedCipherID)}
+				cipherSuites = append(cipherSuites, cdx.CipherSuite{
+					Name:        t.NegotiatedCipher,
+					Algorithms:  &algs,
+					Identifiers: &ids,
+				})
+			}
+
+			for _, g := range t.PQCSupportedGroups {
+				if g == "" {
+					continue
+				}
+				ref := addAlgorithmTree(addComponent, addDep, g, cdx.CryptoPrimitiveKEM)
+				if g != t.NegotiatedGroup {
+					provides = appendUnique(provides, ref)
 				}
 			}
-			tlsProps := append([]CycloneDXProperty{}, netProps...)
+			for _, g := range t.PureMLKEMGroups {
+				if g == "" {
+					continue
+				}
+				ref := addAlgorithmTree(addComponent, addDep, g, cdx.CryptoPrimitiveKEM)
+				if g != t.NegotiatedGroup {
+					provides = appendUnique(provides, ref)
+				}
+			}
+			for _, sig := range t.MLDSASignatureSchemes {
+				if sig == "" {
+					continue
+				}
+				ref := addAlgorithmComponent(addComponent, sig, cdx.CryptoPrimitiveSignature)
+				provides = appendUnique(provides, ref)
+			}
+
+			for i, cert := range t.Certificates {
+				certRef := addCertComponents(addComponent, targetLabel, cert)
+				if i == 0 || cert.Index == 0 {
+					activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "certificate", Ref: certRef})
+					dependsOn = appendUnique(dependsOn, certRef)
+				}
+			}
+
+			protoProps := &cdx.CryptoProtocolProperties{
+				Type:    cdx.CryptoProtocolTypeTLS,
+				Version: t.NegotiatedVersion,
+			}
+			if len(cipherSuites) > 0 {
+				protoProps.CipherSuites = &cipherSuites
+			}
+			if len(activeRefs) > 0 {
+				protoProps.RelatedCryptographicAssets = &activeRefs
+			}
+
+			tlsProps := append([]cdx.Property{}, netProps...)
 			tlsProps = append(tlsProps,
-				CycloneDXProperty{Name: "qaudit:pqc:negotiated_group", Value: t.NegotiatedGroup},
-				CycloneDXProperty{Name: "qaudit:pqc:obsolete_draft_kyber_only", Value: fmt.Sprintf("%t", t.ObsoleteDraftKyberOnly)},
-				CycloneDXProperty{Name: "qaudit:pqc:middlebox_clienthello_drop", Value: fmt.Sprintf("%t", t.MiddleboxPQCClientDrop)},
+				cdx.Property{Name: "qaudit:pqc:negotiated_group", Value: t.NegotiatedGroup},
+				cdx.Property{Name: "qaudit:pqc:obsolete_draft_kyber_only", Value: fmt.Sprintf("%t", t.ObsoleteDraftKyberOnly)},
+				cdx.Property{Name: "qaudit:pqc:middlebox_clienthello_drop", Value: fmt.Sprintf("%t", t.MiddleboxPQCClientDrop)},
 			)
+			if len(t.SupportedVersions) > 0 {
+				tlsProps = append(tlsProps, cdx.Property{
+					Name:  "qaudit:tls:supported_versions",
+					Value: strings.Join(t.SupportedVersions, ","),
+				})
+			}
 			if len(t.PQCSupportedGroups) > 0 {
-				tlsProps = append(tlsProps, CycloneDXProperty{
+				tlsProps = append(tlsProps, cdx.Property{
 					Name:  "qaudit:pqc:supported_groups",
 					Value: strings.Join(t.PQCSupportedGroups, ","),
 				})
 			}
-			addComponent(CycloneDXComponent{
-				Type:   "cryptographic-asset",
-				BOMRef: fmt.Sprintf("protocol:tls:%s", targetLabel),
+
+			addComponent(cdx.Component{
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				BOMRef: protoRef,
 				Name:   fmt.Sprintf("TLS endpoint %s", targetLabel),
-				CryptoProperties: &CycloneDXCryptoProperties{
-					AssetType:          "protocol",
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType:          cdx.CryptoAssetTypeProtocol,
 					ProtocolProperties: protoProps,
 				},
-				Properties: tlsProps,
+				Properties: &tlsProps,
 			})
-
-			if t.NegotiatedGroup != "" {
-				addAlgorithmComponent(addComponent, t.NegotiatedGroup, "key-agreement", pqcQuantumLevel(t.NegotiatedGroup))
-			}
-			for _, g := range t.PQCSupportedGroups {
-				addAlgorithmComponent(addComponent, g, "kem", pqcQuantumLevel(g))
-			}
-			for _, sig := range t.MLDSASignatureSchemes {
-				addAlgorithmComponent(addComponent, sig, "signature", pqcQuantumLevel(sig))
-			}
-			for _, cert := range t.Certificates {
-				addCertComponents(addComponent, targetLabel, cert)
-			}
+			addDep(protoRef, dependsOn, provides)
 		}
 
 		if q := r.Transcript.QUIC; q != nil {
-			addComponent(CycloneDXComponent{
-				Type:   "cryptographic-asset",
-				BOMRef: fmt.Sprintf("protocol:quic:%s", targetLabel),
-				Name:   fmt.Sprintf("QUIC endpoint %s", targetLabel),
-				CryptoProperties: &CycloneDXCryptoProperties{
-					AssetType: "protocol",
-					ProtocolProperties: &CycloneDXProtocolProps{
-						Type:    "quic",
-						Version: q.Version,
-					},
-				},
-				Properties: append(append([]CycloneDXProperty{}, netProps...),
-					CycloneDXProperty{Name: "qaudit:pqc:negotiated_group", Value: q.NegotiatedGroup},
-				),
-			})
-			for _, cert := range q.Certificates {
-				addCertComponents(addComponent, targetLabel, cert)
+			protoRef := fmt.Sprintf("protocol:quic:%s", targetLabel)
+			var activeRefs []cdx.RelatedCryptographicAsset
+			var dependsOn []string
+			var provides []string
+
+			if q.NegotiatedGroup != "" {
+				grpRef := addAlgorithmTree(addComponent, addDep, q.NegotiatedGroup, cdx.CryptoPrimitiveKeyAgree)
+				activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "algorithm", Ref: grpRef})
+				dependsOn = appendUnique(dependsOn, grpRef)
 			}
+			var cipherSuites []cdx.CipherSuite
+			if q.NegotiatedCipher != "" {
+				cipherAlgName, cipherPrim := extractCipherAlgorithm(q.NegotiatedCipher)
+				cipherAlgRef := addAlgorithmComponent(addComponent, cipherAlgName, cipherPrim)
+				activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "algorithm", Ref: cipherAlgRef})
+				dependsOn = appendUnique(dependsOn, cipherAlgRef)
+				algs := []cdx.BOMReference{cdx.BOMReference(cipherAlgRef)}
+				cipherSuites = append(cipherSuites, cdx.CipherSuite{
+					Name:       q.NegotiatedCipher,
+					Algorithms: &algs,
+				})
+			}
+			for _, g := range q.PQCSupportedGroups {
+				if g == "" {
+					continue
+				}
+				ref := addAlgorithmTree(addComponent, addDep, g, cdx.CryptoPrimitiveKEM)
+				if g != q.NegotiatedGroup {
+					provides = appendUnique(provides, ref)
+				}
+			}
+			for i, cert := range q.Certificates {
+				certRef := addCertComponents(addComponent, targetLabel, cert)
+				if i == 0 || cert.Index == 0 {
+					activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "certificate", Ref: certRef})
+					dependsOn = appendUnique(dependsOn, certRef)
+				}
+			}
+
+			protoProps := &cdx.CryptoProtocolProperties{
+				Type:    cdx.CryptoProtocolTypeQUIC,
+				Version: q.Version,
+			}
+			if len(cipherSuites) > 0 {
+				protoProps.CipherSuites = &cipherSuites
+			}
+			if len(activeRefs) > 0 {
+				protoProps.RelatedCryptographicAssets = &activeRefs
+			}
+
+			qProps := append(append([]cdx.Property{}, netProps...),
+				cdx.Property{Name: "qaudit:pqc:negotiated_group", Value: q.NegotiatedGroup},
+			)
+			addComponent(cdx.Component{
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				BOMRef: protoRef,
+				Name:   fmt.Sprintf("QUIC endpoint %s", targetLabel),
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType:          cdx.CryptoAssetTypeProtocol,
+					ProtocolProperties: protoProps,
+				},
+				Properties: &qProps,
+			})
+			addDep(protoRef, dependsOn, provides)
 		}
 
 		if d := r.Transcript.DTLS; d != nil {
-			addComponent(CycloneDXComponent{
-				Type:   "cryptographic-asset",
-				BOMRef: fmt.Sprintf("protocol:dtls:%s", targetLabel),
-				Name:   fmt.Sprintf("DTLS endpoint %s", targetLabel),
-				CryptoProperties: &CycloneDXCryptoProperties{
-					AssetType: "protocol",
-					ProtocolProperties: &CycloneDXProtocolProps{
-						Type:    "dtls",
-						Version: d.NegotiatedVersion,
-					},
-				},
-				Properties: netProps,
-			})
-			for _, cert := range d.Certificates {
-				addCertComponents(addComponent, targetLabel, cert)
+			protoRef := fmt.Sprintf("protocol:dtls:%s", targetLabel)
+			var activeRefs []cdx.RelatedCryptographicAsset
+			var dependsOn []string
+			var cipherSuites []cdx.CipherSuite
+
+			if d.NegotiatedCipher != "" {
+				cipherAlgName, cipherPrim := extractCipherAlgorithm(d.NegotiatedCipher)
+				cipherAlgRef := addAlgorithmComponent(addComponent, cipherAlgName, cipherPrim)
+				activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "algorithm", Ref: cipherAlgRef})
+				dependsOn = appendUnique(dependsOn, cipherAlgRef)
+				algs := []cdx.BOMReference{cdx.BOMReference(cipherAlgRef)}
+				cipherSuites = append(cipherSuites, cdx.CipherSuite{
+					Name:       d.NegotiatedCipher,
+					Algorithms: &algs,
+				})
 			}
+			for i, cert := range d.Certificates {
+				certRef := addCertComponents(addComponent, targetLabel, cert)
+				if i == 0 || cert.Index == 0 {
+					activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "certificate", Ref: certRef})
+					dependsOn = appendUnique(dependsOn, certRef)
+				}
+			}
+
+			protoProps := &cdx.CryptoProtocolProperties{
+				Type:    cdx.CryptoProtocolTypeDTLS,
+				Version: d.NegotiatedVersion,
+			}
+			if len(cipherSuites) > 0 {
+				protoProps.CipherSuites = &cipherSuites
+			}
+			if len(activeRefs) > 0 {
+				protoProps.RelatedCryptographicAssets = &activeRefs
+			}
+
+			var dtlsProps *[]cdx.Property
+			if len(netProps) > 0 {
+				cp := append([]cdx.Property(nil), netProps...)
+				dtlsProps = &cp
+			}
+			addComponent(cdx.Component{
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				BOMRef: protoRef,
+				Name:   fmt.Sprintf("DTLS endpoint %s", targetLabel),
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType:          cdx.CryptoAssetTypeProtocol,
+					ProtocolProperties: protoProps,
+				},
+				Properties: dtlsProps,
+			})
+			addDep(protoRef, dependsOn, nil)
 		}
 
 		if s := r.Transcript.SSH; s != nil {
-			sshProps := append([]CycloneDXProperty{}, netProps...)
+			protoRef := fmt.Sprintf("protocol:ssh:%s", targetLabel)
+			var provides []string
+			for _, kex := range s.PQCKex {
+				if kex == "" {
+					continue
+				}
+				ref := addAlgorithmTree(addComponent, addDep, kex, cdx.CryptoPrimitiveKeyAgree)
+				provides = appendUnique(provides, ref)
+			}
+
+			sshProps := append([]cdx.Property{}, netProps...)
 			sshProps = append(sshProps,
-				CycloneDXProperty{Name: "qaudit:ssh:terrapin", Value: string(s.Terrapin)},
-				CycloneDXProperty{Name: "qaudit:ssh:strict_kex", Value: fmt.Sprintf("%t", s.StrictKexSupported)},
+				cdx.Property{Name: "qaudit:ssh:terrapin", Value: string(s.Terrapin)},
+				cdx.Property{Name: "qaudit:ssh:strict_kex", Value: fmt.Sprintf("%t", s.StrictKexSupported)},
 			)
 			if len(s.PQCKex) > 0 {
-				sshProps = append(sshProps, CycloneDXProperty{
+				sshProps = append(sshProps, cdx.Property{
 					Name:  "qaudit:pqc:ssh_kex",
 					Value: strings.Join(s.PQCKex, ","),
 				})
 			}
-			addComponent(CycloneDXComponent{
-				Type:   "cryptographic-asset",
-				BOMRef: fmt.Sprintf("protocol:ssh:%s", targetLabel),
+			addComponent(cdx.Component{
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				BOMRef: protoRef,
 				Name:   fmt.Sprintf("SSH endpoint %s", targetLabel),
-				CryptoProperties: &CycloneDXCryptoProperties{
-					AssetType: "protocol",
-					ProtocolProperties: &CycloneDXProtocolProps{
-						Type:    "ssh",
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType: cdx.CryptoAssetTypeProtocol,
+					ProtocolProperties: &cdx.CryptoProtocolProperties{
+						Type:    cdx.CryptoProtocolTypeSSH,
 						Version: s.Banner,
 					},
 				},
-				Properties: sshProps,
+				Properties: &sshProps,
 			})
-			for _, kex := range s.PQCKex {
-				addAlgorithmComponent(addComponent, kex, "key-agreement", pqcQuantumLevel(kex))
-			}
+			addDep(protoRef, nil, provides)
 		}
 
 		if ike := r.Transcript.IKEv2; ike != nil {
-			ikeProps := append([]CycloneDXProperty{}, netProps...)
+			protoRef := fmt.Sprintf("protocol:ikev2:%s", targetLabel)
+			var provides []string
+			for _, kem := range ike.ADDKEMLKEMSupported {
+				if kem == "" {
+					continue
+				}
+				ref := addAlgorithmTree(addComponent, addDep, kem, cdx.CryptoPrimitiveKEM)
+				provides = appendUnique(provides, ref)
+			}
+			ikeProps := append([]cdx.Property{}, netProps...)
 			if len(ike.ADDKEMLKEMSupported) > 0 {
-				ikeProps = append(ikeProps, CycloneDXProperty{
+				ikeProps = append(ikeProps, cdx.Property{
 					Name:  "qaudit:pqc:ikev2_addke",
 					Value: strings.Join(ike.ADDKEMLKEMSupported, ","),
 				})
 			}
-			addComponent(CycloneDXComponent{
-				Type:   "cryptographic-asset",
-				BOMRef: fmt.Sprintf("protocol:ikev2:%s", targetLabel),
+			var ikePropsPtr *[]cdx.Property
+			if len(ikeProps) > 0 {
+				ikePropsPtr = &ikeProps
+			}
+			addComponent(cdx.Component{
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				BOMRef: protoRef,
 				Name:   fmt.Sprintf("IKEv2 endpoint %s", targetLabel),
-				CryptoProperties: &CycloneDXCryptoProperties{
-					AssetType: "protocol",
-					ProtocolProperties: &CycloneDXProtocolProps{
-						Type:    "ikev2",
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType: cdx.CryptoAssetTypeProtocol,
+					ProtocolProperties: &cdx.CryptoProtocolProperties{
+						Type:    cdx.CryptoProtocolTypeIKE,
 						Version: "2.0",
 					},
 				},
-				Properties: ikeProps,
+				Properties: ikePropsPtr,
 			})
+			addDep(protoRef, nil, provides)
 		}
 	}
 
 	if ipInfoSeen {
-		bom.Metadata.Properties = append(bom.Metadata.Properties, CycloneDXProperty{
+		metaProps = append(metaProps, cdx.Property{
 			Name:  "qaudit:attribution:ipinfo",
 			Value: IPInfoAttribution,
 		})
 	}
 
+	var vulns []cdx.Vulnerability
 	epssSeen := false
 	for _, r := range results {
 		targetLabel := formatTargetLabel(r.Target)
@@ -362,190 +429,391 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) CycloneDXBOM {
 			} else if v.MatchedCPE != "" {
 				affectRef = v.MatchedCPE
 			}
-			addComponent(CycloneDXComponent{
-				Type:   "cryptographic-asset",
+			addComponent(cdx.Component{
+				Type:   cdx.ComponentTypeCryptographicAsset,
 				BOMRef: affectRef,
 				Name:   v.ComponentName,
 			})
 
-			vuln := CycloneDXVulnerability{
-				BOMRef: fmt.Sprintf("vuln:%s:%s:%d", targetLabel, v.CVEID, idx),
-				ID:     v.CVEID,
-				Analysis: &CycloneDXVulnAnalysis{
-					State:         v.VEXState,
-					Justification: v.VEXJustification,
+			af := []cdx.Affects{{Ref: affectRef}}
+			vuln := cdx.Vulnerability{
+				BOMRef:  fmt.Sprintf("vuln:%s:%s:%d", targetLabel, v.CVEID, idx),
+				ID:      v.CVEID,
+				Affects: &af,
+				Analysis: &cdx.VulnerabilityAnalysis{
+					State:         cdx.ImpactAnalysisState(v.VEXState),
+					Justification: cdx.ImpactAnalysisJustification(v.VEXJustification),
 					Detail:        v.VEXDetail,
 				},
-				Affects: []CycloneDXVulnAffects{{Ref: affectRef}},
 			}
 			if v.SourceName != "" || v.SourceURL != "" {
-				vuln.Source = &CycloneDXVulnSource{Name: v.SourceName, URL: v.SourceURL}
+				vuln.Source = &cdx.Source{Name: v.SourceName, URL: v.SourceURL}
 			}
+			var ratings []cdx.VulnerabilityRating
 			if v.CVSSv4 > 0 {
-				vuln.Ratings = append(vuln.Ratings, CycloneDXVulnRating{Score: v.CVSSv4, Method: "CVSSv4"})
+				sc := float64(v.CVSSv4)
+				ratings = append(ratings, cdx.VulnerabilityRating{Score: &sc, Method: cdx.ScoringMethodCVSSv4})
 			}
 			if v.CVSSv3 > 0 {
-				vuln.Ratings = append(vuln.Ratings, CycloneDXVulnRating{Score: v.CVSSv3, Method: "CVSSv31"})
+				sc := float64(v.CVSSv3)
+				ratings = append(ratings, cdx.VulnerabilityRating{Score: &sc, Method: cdx.ScoringMethodCVSSv31})
 			}
-			for _, a := range v.Aliases {
-				vuln.Advisories = append(vuln.Advisories, CycloneDXAdvisory{Title: a})
+			if len(ratings) > 0 {
+				vuln.Ratings = &ratings
 			}
+			if len(v.Aliases) > 0 {
+				advs := make([]cdx.Advisory, len(v.Aliases))
+				for i, a := range v.Aliases {
+					advs[i] = cdx.Advisory{Title: a}
+				}
+				vuln.Advisories = &advs
+			}
+			var cwes []int
 			for _, cwe := range v.CWEs {
 				var num int
 				if _, err := fmt.Sscanf(cwe, "CWE-%d", &num); err == nil && num > 0 {
-					vuln.CWEs = append(vuln.CWEs, num)
+					cwes = append(cwes, num)
 				}
 			}
+			if len(cwes) > 0 {
+				vuln.CWEs = &cwes
+			}
+			var vProps []cdx.Property
 			if v.KEV != nil {
-				vuln.Properties = append(vuln.Properties,
-					CycloneDXProperty{Name: "qaudit:kev:dateAdded", Value: v.KEV.DateAdded},
-					CycloneDXProperty{Name: "qaudit:kev:dueDate", Value: v.KEV.DueDate},
-					CycloneDXProperty{Name: "qaudit:kev:ransomware", Value: v.KEV.KnownRansomwareCampaignUse},
-					CycloneDXProperty{Name: "qaudit:kev:forensicTriage", Value: fmt.Sprintf("%t", v.KEV.ForensicTriageRequired)},
+				vProps = append(vProps,
+					cdx.Property{Name: "qaudit:kev:dateAdded", Value: v.KEV.DateAdded},
+					cdx.Property{Name: "qaudit:kev:dueDate", Value: v.KEV.DueDate},
+					cdx.Property{Name: "qaudit:kev:ransomware", Value: v.KEV.KnownRansomwareCampaignUse},
+					cdx.Property{Name: "qaudit:kev:forensicTriage", Value: fmt.Sprintf("%t", v.KEV.ForensicTriageRequired)},
 				)
 			}
 			if v.EPSS != nil {
-				vuln.Properties = append(vuln.Properties,
-					CycloneDXProperty{Name: "qaudit:epss:score", Value: fmt.Sprintf("%.5f", v.EPSS.Score)},
-					CycloneDXProperty{Name: "qaudit:epss:percentile", Value: fmt.Sprintf("%.5f", v.EPSS.Percentile)},
-					CycloneDXProperty{Name: "qaudit:epss:model", Value: v.EPSS.ModelVersion},
+				vProps = append(vProps,
+					cdx.Property{Name: "qaudit:epss:score", Value: fmt.Sprintf("%.5f", v.EPSS.Score)},
+					cdx.Property{Name: "qaudit:epss:percentile", Value: fmt.Sprintf("%.5f", v.EPSS.Percentile)},
+					cdx.Property{Name: "qaudit:epss:model", Value: v.EPSS.ModelVersion},
 				)
 			}
 			if v.SSVC != nil {
-				vuln.Properties = append(vuln.Properties, CycloneDXProperty{
+				vProps = append(vProps, cdx.Property{
 					Name:  "qaudit:ssvc:vector",
 					Value: fmt.Sprintf("E:%s/A:%s/T:%s", v.SSVC.Exploitation, v.SSVC.Automatable, v.SSVC.TechnicalImpact),
 				})
 			}
-			for _, s := range v.ApplicableSLAs {
-				switch s.Framework {
-				case "CISA-BOD-26-04":
-					vuln.Properties = append(vuln.Properties, CycloneDXProperty{
-						Name:  "qaudit:sla:bod2604",
-						Value: fmt.Sprintf("%s (forensic_hold=%t)", s.PermanentFixWindow, s.ForensicHoldPrePatch),
-					})
-				case "ASD-ISM-2026-12":
-					vuln.Properties = append(vuln.Properties, CycloneDXProperty{
-						Name:  "qaudit:sla:asd_ism_2026",
-						Value: fmt.Sprintf("%s: mitigate=%s fix=%s", s.ControlID, s.MitigationWindow, s.PermanentFixWindow),
-					})
-				}
+			if len(vProps) > 0 {
+				vuln.Properties = &vProps
 			}
-			bom.Vulnerabilities = append(bom.Vulnerabilities, vuln)
+			vulns = append(vulns, vuln)
 		}
 	}
 	if epssSeen {
-		bom.Metadata.Properties = append(bom.Metadata.Properties, CycloneDXProperty{
+		metaProps = append(metaProps, cdx.Property{
 			Name:  "qaudit:attribution:epss",
 			Value: FIRSTEPSSAttribution,
 		})
 	}
-
+	if len(metaProps) > 0 {
+		bom.Metadata.Properties = &metaProps
+	}
+	if comps == nil {
+		comps = []cdx.Component{}
+	}
+	bom.Components = &comps
+	if len(deps) > 0 {
+		bom.Dependencies = &deps
+	}
+	if len(vulns) > 0 {
+		bom.Vulnerabilities = &vulns
+	}
 	return bom
 }
 
-// WriteCycloneDX encodes a CycloneDX v1.6 CBOM to w as pretty-printed JSON.
+// WriteCycloneDX encodes a strict CycloneDX v1.7.2 CBOM to w as pretty-printed JSON.
 func WriteCycloneDX(w io.Writer, toolVersion string, results ...ScanResult) error {
 	bom := BuildCycloneDX(toolVersion, results...)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
+	enc := cdx.NewBOMEncoder(w, cdx.BOMFileFormatJSON)
+	enc.SetPretty(true)
 	return enc.Encode(bom)
 }
 
-func addAlgorithmComponent(add func(CycloneDXComponent), name, primitive string, qLevel int) {
-	if name == "" {
-		return
+type hybridSpec struct {
+	classical string
+	pqc       string
+	qLevel    int
+}
+
+var rfc10024Hybrids = map[string]hybridSpec{
+	"X25519MLKEM768":    {classical: "X25519", pqc: "ML-KEM-768", qLevel: 3},
+	"SECP256R1MLKEM768": {classical: "secp256r1", pqc: "ML-KEM-768", qLevel: 3},
+	"SECP384R1MLKEM1024": {classical: "secp384r1", pqc: "ML-KEM-1024", qLevel: 5},
+}
+
+func addAlgorithmTree(
+	add func(cdx.Component),
+	addDep func(ref string, dependsOn []string, provides []string),
+	name string,
+	defaultPrimitive cdx.CryptoPrimitive,
+) string {
+	upper := strings.ToUpper(strings.TrimSpace(name))
+	if spec, ok := rfc10024Hybrids[upper]; ok {
+		combRef := addAlgorithmComponent(add, name, cdx.CryptoPrimitiveCombiner)
+		classicalRef := addAlgorithmComponent(add, spec.classical, cdx.CryptoPrimitiveKeyAgree)
+		pqcRef := addAlgorithmComponent(add, spec.pqc, cdx.CryptoPrimitiveKEM)
+		addDep(combRef, []string{classicalRef, pqcRef}, nil)
+		return combRef
 	}
-	add(CycloneDXComponent{
-		Type:   "cryptographic-asset",
-		BOMRef: "alg:" + name,
+	return addAlgorithmComponent(add, name, defaultPrimitive)
+}
+
+func addAlgorithmComponent(add func(cdx.Component), name string, primitive cdx.CryptoPrimitive) string {
+	if name == "" {
+		return ""
+	}
+	ref := "alg:" + name
+	qLevel := pqcQuantumLevel(name)
+	add(cdx.Component{
+		Type:   cdx.ComponentTypeCryptographicAsset,
+		BOMRef: ref,
 		Name:   name,
-		CryptoProperties: &CycloneDXCryptoProperties{
-			AssetType: "algorithm",
-			AlgorithmProperties: &CycloneDXAlgorithmProps{
+		CryptoProperties: &cdx.CryptoProperties{
+			AssetType: cdx.CryptoAssetTypeAlgorithm,
+			AlgorithmProperties: &cdx.CryptoAlgorithmProperties{
 				Primitive:                primitive,
 				ParameterSetIdentifier:   name,
-				NISTQuantumSecurityLevel: qLevel,
+				AlgorithmFamily:          InferAlgorithmFamily(name),
+				EllipticCurve:            ClosedEllipticCurveEnum(name),
+				NistQuantumSecurityLevel: &qLevel,
 			},
 		},
 	})
+	return ref
 }
 
-func addCertComponents(add func(CycloneDXComponent), targetLabel string, cert CertInfo) {
+func addCertComponents(add func(cdx.Component), targetLabel string, cert CertInfo) string {
 	keyRef := fmt.Sprintf("key:%s:%s:%d", cert.KeyAlgorithm, cert.SPKISHA256, cert.KeyBits)
-	algRef := fmt.Sprintf("alg:%s", cert.SignatureAlgorithm)
-	if cert.SignatureAlgorithm != "" {
-		addAlgorithmComponent(add, cert.SignatureAlgorithm, "signature", pqcQuantumLevel(cert.SignatureAlgorithm))
+	var keyAssets []cdx.RelatedCryptographicAsset
+	if cert.KeyAlgorithm != "" {
+		keyAlgRef := addAlgorithmComponent(add, cert.KeyAlgorithm, inferKeyPrimitive(cert.KeyAlgorithm))
+		keyAssets = append(keyAssets, cdx.RelatedCryptographicAsset{Type: "algorithm", Ref: keyAlgRef})
 	}
-	add(CycloneDXComponent{
-		Type:   "cryptographic-asset",
+	rmProps := &cdx.RelatedCryptoMaterialProperties{
+		Type: cdx.RelatedCryptoMaterialTypePublicKey,
+		ID:   cert.SPKISHA256,
+	}
+	if cert.KeyBits > 0 {
+		sz := cert.KeyBits
+		rmProps.Size = &sz
+	}
+	if cert.SPKISHA256 != "" {
+		rmProps.Fingerprint = &cdx.Hash{Algorithm: cdx.HashAlgoSHA256, Value: cert.SPKISHA256}
+	}
+	if len(keyAssets) > 0 {
+		rmProps.RelatedCryptographicAssets = &keyAssets
+	}
+	keyName := cert.KeyAlgorithm + " public key"
+	if cert.Curve != "" {
+		keyName = fmt.Sprintf("%s public key (%s)", cert.KeyAlgorithm, cert.Curve)
+	}
+	add(cdx.Component{
+		Type:   cdx.ComponentTypeCryptographicAsset,
 		BOMRef: keyRef,
-		Name:   fmt.Sprintf("%s public key (%s)", cert.KeyAlgorithm, cert.Curve),
-		CryptoProperties: &CycloneDXCryptoProperties{
-			AssetType: "related-crypto-material",
-			RelatedCryptoMaterial: &CycloneDXRelatedMaterial{
-				Type:         "public-key",
-				ID:           cert.SPKISHA256,
-				Size:         cert.KeyBits,
-				AlgorithmRef: "alg:" + cert.KeyAlgorithm,
-			},
+		Name:   keyName,
+		CryptoProperties: &cdx.CryptoProperties{
+			AssetType:                       cdx.CryptoAssetTypeRelatedCryptoMaterial,
+			RelatedCryptoMaterialProperties: rmProps,
 		},
 	})
-	add(CycloneDXComponent{
-		Type:   "cryptographic-asset",
-		BOMRef: fmt.Sprintf("cert:%s:%s:%d", targetLabel, cert.SHA256, cert.Index),
+
+	certRef := fmt.Sprintf("cert:%s:%s:%d", targetLabel, cert.SHA256, cert.Index)
+	certAssets := []cdx.RelatedCryptographicAsset{
+		{Type: "public-key", Ref: keyRef},
+	}
+	if cert.SignatureAlgorithm != "" {
+		sigAlgRef := addAlgorithmComponent(add, cert.SignatureAlgorithm, cdx.CryptoPrimitiveSignature)
+		certAssets = append(certAssets, cdx.RelatedCryptographicAsset{Type: "algorithm", Ref: sigAlgRef})
+	}
+	var exts []cdx.CertificateExtension
+	if cert.IsCA {
+		exts = append(exts, cdx.CertificateExtension{
+			Common: &cdx.CommonCertificateExtension{Name: cdx.CertExtBasicConstraints, Value: "CA:TRUE"},
+		})
+	}
+	if len(cert.SANs) > 0 {
+		exts = append(exts, cdx.CertificateExtension{
+			Common: &cdx.CommonCertificateExtension{Name: cdx.CertExtSubjectAlternativeName, Value: strings.Join(cert.SANs, ",")},
+		})
+	}
+	cp := &cdx.CertificateProperties{
+		SerialNumber:               cert.SerialNumber,
+		SubjectName:                cert.Subject,
+		IssuerName:                 cert.Issuer,
+		NotValidBefore:             cert.NotBefore.UTC().Format(time.RFC3339),
+		NotValidAfter:              cert.NotAfter.UTC().Format(time.RFC3339),
+		CertificateFormat:          "X.509",
+		CertificateFileExtension:   "der",
+		RelatedCryptographicAssets: &certAssets,
+	}
+	if cert.SHA256 != "" {
+		cp.Fingerprint = &cdx.Hash{Algorithm: cdx.HashAlgoSHA256, Value: cert.SHA256}
+	}
+	if len(exts) > 0 {
+		cp.CertificateExtensions = &exts
+	}
+	add(cdx.Component{
+		Type:   cdx.ComponentTypeCryptographicAsset,
+		BOMRef: certRef,
 		Name:   cert.Subject,
-		CryptoProperties: &CycloneDXCryptoProperties{
-			AssetType: "certificate",
-			CertificateProperties: &CycloneDXCertificateProps{
-				SubjectName:           cert.Subject,
-				IssuerName:            cert.Issuer,
-				NotValidBefore:        cert.NotBefore.UTC().Format(time.RFC3339),
-				NotValidAfter:         cert.NotAfter.UTC().Format(time.RFC3339),
-				SignatureAlgorithmRef: algRef,
-				SubjectPublicKeyRef:   keyRef,
-				CertificateFormat:     "X.509",
-				CertificateExtension:  "der",
-			},
+		CryptoProperties: &cdx.CryptoProperties{
+			AssetType:             cdx.CryptoAssetTypeCertificate,
+			CertificateProperties: cp,
 		},
 	})
+	return certRef
 }
 
-func netIntelProperties(n NetworkContext) []CycloneDXProperty {
-	var props []CycloneDXProperty
+func inferKeyPrimitive(keyAlg string) cdx.CryptoPrimitive {
+	u := strings.ToUpper(keyAlg)
+	switch {
+	case strings.Contains(u, "ML-KEM"), strings.Contains(u, "MLKEM"):
+		return cdx.CryptoPrimitiveKEM
+	case strings.Contains(u, "X25519"), strings.Contains(u, "X448"), strings.Contains(u, "ECDH"), strings.Contains(u, "DH"):
+		return cdx.CryptoPrimitiveKeyAgree
+	default:
+		return cdx.CryptoPrimitiveSignature
+	}
+}
+
+func extractCipherAlgorithm(cipherSuite string) (string, cdx.CryptoPrimitive) {
+	u := strings.ToUpper(cipherSuite)
+	switch {
+	case strings.Contains(u, "AES_256_GCM"), strings.Contains(u, "AES-256-GCM"):
+		return "AES-256-GCM", cdx.CryptoPrimitiveAE
+	case strings.Contains(u, "AES_128_GCM"), strings.Contains(u, "AES-128-GCM"):
+		return "AES-128-GCM", cdx.CryptoPrimitiveAE
+	case strings.Contains(u, "AES_128_CCM_8"), strings.Contains(u, "AES-128-CCM-8"):
+		return "AES-128-CCM-8", cdx.CryptoPrimitiveAE
+	case strings.Contains(u, "AES_128_CCM"), strings.Contains(u, "AES-128-CCM"):
+		return "AES-128-CCM", cdx.CryptoPrimitiveAE
+	case strings.Contains(u, "AES_256_CBC"), strings.Contains(u, "AES-256-CBC"):
+		return "AES-256-CBC", cdx.CryptoPrimitiveBlockCipher
+	case strings.Contains(u, "AES_128_CBC"), strings.Contains(u, "AES-128-CBC"):
+		return "AES-128-CBC", cdx.CryptoPrimitiveBlockCipher
+	case strings.Contains(u, "CHACHA20_POLY1305"), strings.Contains(u, "CHACHA20-POLY1305"):
+		return "ChaCha20-Poly1305", cdx.CryptoPrimitiveAE
+	case strings.Contains(u, "3DES"):
+		return "3DES", cdx.CryptoPrimitiveBlockCipher
+	case strings.Contains(u, "RC4"):
+		return "RC4", cdx.CryptoPrimitiveStreamCipher
+	default:
+		return cipherSuite, cdx.CryptoPrimitiveBlockCipher
+	}
+}
+
+// InferAlgorithmFamily maps an algorithm or parameter set identifier to a CycloneDX 1.7 algorithmFamily.
+func InferAlgorithmFamily(name string) string {
+	u := strings.ToUpper(name)
+	switch {
+	case strings.Contains(u, "X25519MLKEM"), strings.Contains(u, "SECP256R1MLKEM"), strings.Contains(u, "SECP384R1MLKEM"):
+		return "Hybrid-KEM"
+	case strings.Contains(u, "MLKEM"), strings.Contains(u, "ML-KEM"):
+		return "ML-KEM"
+	case strings.Contains(u, "MLDSA"), strings.Contains(u, "ML-DSA"):
+		return "ML-DSA"
+	case strings.Contains(u, "SLH"):
+		return "SLH-DSA"
+	case strings.Contains(u, "ECDSA"):
+		return "ECDSA"
+	case strings.Contains(u, "ED25519"), strings.Contains(u, "ED448"), strings.Contains(u, "EDDSA"):
+		return "EdDSA"
+	case strings.Contains(u, "X25519"), strings.Contains(u, "X448"), strings.Contains(u, "SECP"), strings.Contains(u, "P-256"), strings.Contains(u, "P-384"), strings.Contains(u, "P-521"), strings.Contains(u, "ECDH"):
+		return "ECDH"
+	case strings.Contains(u, "RSA"):
+		return "RSA"
+	case strings.Contains(u, "FFDHE"), strings.Contains(u, "DH"):
+		return "DH"
+	case strings.Contains(u, "AES"):
+		return "AES"
+	case strings.Contains(u, "CHACHA20"):
+		return "ChaCha20"
+	case strings.Contains(u, "SNTRUP"):
+		return "NTRU-Prime"
+	case strings.Contains(u, "KYBER"):
+		return "Kyber"
+	default:
+		return ""
+	}
+}
+
+// ClosedEllipticCurveEnum maps an algorithm or curve identifier to a CycloneDX 1.7 closed ellipticCurve enum.
+func ClosedEllipticCurveEnum(name string) string {
+	u := strings.ToUpper(name)
+	if strings.Contains(u, "MLKEM") || strings.Contains(u, "ML-KEM") {
+		return ""
+	}
+	switch {
+	case strings.Contains(u, "SECP256R1"), strings.Contains(u, "P-256"), strings.Contains(u, "P256"):
+		return "NIST P-256"
+	case strings.Contains(u, "SECP384R1"), strings.Contains(u, "P-384"), strings.Contains(u, "P384"):
+		return "NIST P-384"
+	case strings.Contains(u, "SECP521R1"), strings.Contains(u, "P-521"), strings.Contains(u, "P521"):
+		return "NIST P-521"
+	case strings.Contains(u, "X25519"), strings.Contains(u, "ED25519"), strings.Contains(u, "CURVE25519"):
+		return "Curve25519"
+	case strings.Contains(u, "X448"), strings.Contains(u, "ED448"), strings.Contains(u, "CURVE448"):
+		return "Curve448"
+	default:
+		return ""
+	}
+}
+
+func netIntelProperties(n NetworkContext) []cdx.Property {
+	var props []cdx.Property
 	if n.Vendor != "" {
-		props = append(props, CycloneDXProperty{Name: "qaudit:netintel:vendor", Value: n.Vendor})
+		props = append(props, cdx.Property{Name: "qaudit:netintel:vendor", Value: n.Vendor})
 	}
 	if n.Category != "" {
-		props = append(props, CycloneDXProperty{Name: "qaudit:netintel:category", Value: n.Category})
+		props = append(props, cdx.Property{Name: "qaudit:netintel:category", Value: n.Category})
 	}
 	if n.Region != "" {
-		props = append(props, CycloneDXProperty{Name: "qaudit:netintel:region", Value: n.Region})
+		props = append(props, cdx.Property{Name: "qaudit:netintel:region", Value: n.Region})
 	}
 	if n.ASN != 0 {
-		props = append(props, CycloneDXProperty{Name: "qaudit:netintel:asn", Value: fmt.Sprintf("AS%d", n.ASN)})
+		props = append(props, cdx.Property{Name: "qaudit:netintel:asn", Value: fmt.Sprintf("AS%d", n.ASN)})
 	}
 	if n.CountryCode != "" {
-		props = append(props, CycloneDXProperty{Name: "qaudit:netintel:country", Value: n.CountryCode})
+		props = append(props, cdx.Property{Name: "qaudit:netintel:country", Value: n.CountryCode})
 	}
 	if n.EdgePoP != "" {
-		props = append(props, CycloneDXProperty{Name: "qaudit:netintel:edge_pop", Value: n.EdgePoP})
+		props = append(props, cdx.Property{Name: "qaudit:netintel:edge_pop", Value: n.EdgePoP})
 	}
 	return props
 }
 
 func pqcQuantumLevel(name string) int {
 	upper := strings.ToUpper(name)
+	if strings.Contains(upper, "KYBER") {
+		return 0
+	}
 	switch {
-	case strings.Contains(upper, "1024"), strings.Contains(upper, "MLDSA87"), strings.Contains(upper, "ML-DSA-87"):
+	case strings.Contains(upper, "1024"), strings.Contains(upper, "MLDSA87"), strings.Contains(upper, "ML-DSA-87"),
+		strings.Contains(upper, "AES-256"), strings.Contains(upper, "AES_256"), strings.Contains(upper, "CHACHA20"):
 		return 5
-	case strings.Contains(upper, "768"), strings.Contains(upper, "MLDSA65"), strings.Contains(upper, "ML-DSA-65"), strings.Contains(upper, "SNTRUP761"):
+	case strings.Contains(upper, "768"), strings.Contains(upper, "MLDSA65"), strings.Contains(upper, "ML-DSA-65"),
+		strings.Contains(upper, "SNTRUP761"), strings.Contains(upper, "AES-192"), strings.Contains(upper, "AES_192"):
 		return 3
-	case strings.Contains(upper, "512"), strings.Contains(upper, "MLDSA44"), strings.Contains(upper, "ML-DSA-44"):
+	case strings.Contains(upper, "512"), strings.Contains(upper, "MLDSA44"), strings.Contains(upper, "ML-DSA-44"),
+		strings.Contains(upper, "AES-128"), strings.Contains(upper, "AES_128"):
 		return 1
 	default:
 		return 0
 	}
+}
+
+func appendUnique(slice []string, item string) []string {
+	if item == "" || slices.Contains(slice, item) {
+		return slice
+	}
+	return append(slice, item)
 }
 
 func formatTargetLabel(t Target) string {
