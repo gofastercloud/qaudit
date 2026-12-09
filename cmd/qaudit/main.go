@@ -145,6 +145,8 @@ type scanFlags struct {
 	sslblPath        string
 	gentle           bool
 	offline          bool
+	discover         bool
+	discoverTimeout  time.Duration
 	timeout          time.Duration
 	concurrency      int
 	proxyURL         string
@@ -162,12 +164,50 @@ func newScanCmd(streams ioStreams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "scan [flags] <target>...",
 		Short: "Probe TLS/QUIC/DTLS/SSH/IKEv2 endpoints and evaluate compliance & CVE/KEV posture",
+		Long: `Probe TLS, QUIC, DTLS, SSH, and IKEv2 endpoints for post-quantum readiness,
+cryptographic compliance, and known CVE/KEV exposure.
+
+By default, qaudit scans TCP/443 with policies cabf-2026,chrome-164,nist-ir-8547
+so CI pipelines and qaudit diff remain fast and deterministic.
+
+Service Discovery (--discover):
+  Pass --discover to opt in to lightweight, non-authenticating service discovery
+  across a curated port list:
+    - TCP: 443, 8443 (HTTPS / SSL-VPN), 22 (SSH), 5432 (PostgreSQL),
+           3306 (MySQL), 1433 (MSSQL), 1521, 2484 (Oracle), 27017 (MongoDB),
+           25, 587 (SMTP)
+    - UDP: 443 (QUIC / DTLS), 500, 4500 (IKEv2)
+  For broad port scanning beyond this curated list, use integrations/nmap/qaudit.nse.
+  When --discover is set without an explicit --policy flag, qaudit automatically
+  selects --policy auto so each discovered service is evaluated against appropriate
+  technical policies (for example, omitting WebPKI browser rules for SSH, VPNs,
+  databases, and mail servers). Combine with a jurisdiction pack such as
+  --policy auto,asd-ism-2030 when a specific regulatory baseline is required.
+
+Deliberate Exclusions:
+  WireGuard (UDP/51820) is intentionally excluded from --discover because
+  Noise_IKpsk2 is cryptographically silent to unauthenticated packets and
+  indistinguishable from a closed or firewalled UDP port.`,
+		Example: `  # Default deterministic HTTPS scan (port 443, WebPKI + NIST IR 8547)
+  qaudit scan example.com
+
+  # Opt-in service discovery with automatic service-scoped policy selection
+  qaudit scan --discover vpn.example.com
+
+  # Discovery with an explicit regulatory jurisdiction baseline
+  qaudit scan --discover --policy auto,asd-ism-2030 gateway.example.com
+
+  # Zero-extra-packet classification on an explicit SSH or database endpoint
+  qaudit scan --policy auto ssh://bastion.example.com:22`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if f.discover && !cmd.Flags().Changed("policy") {
+				f.policies = []string{"auto"}
+			}
 			return execScan(cmd.Context(), args, f, streams)
 		},
 	}
 	cmd.Flags().IntSliceVar(&f.ports, "ports", []int{443}, "Default target ports when omitted in target spec")
-	cmd.Flags().StringSliceVar(&f.policies, "policy", []string{"cabf-2026", "chrome-164", "nist-ir-8547"}, "Compliance policy profiles to evaluate")
+	cmd.Flags().StringSliceVar(&f.policies, "policy", []string{"cabf-2026", "chrome-164", "nist-ir-8547"}, "Compliance policy profiles to evaluate (supports 'auto' or 'auto,<jurisdiction>')")
 	cmd.Flags().StringVar(&f.format, "format", "table", "Output format: table|json|ndjson|cbom|cbom17|sarif|openvex")
 	cmd.Flags().StringVar(&f.tlp, "tlp", "", "TLP classification for CycloneDX 1.7 CBOM: CLEAR|GREEN|AMBER|RED")
 	cmd.Flags().StringVar(&f.qdbPath, "qdb", "", "Path to compiled vulndb.qdb")
@@ -175,6 +215,8 @@ func newScanCmd(streams ioStreams) *cobra.Command {
 	cmd.Flags().StringVar(&f.sslblPath, "sslbl", "", "Path to offline abuse.ch SSLBL sslblacklist.csv file")
 	cmd.Flags().BoolVar(&f.gentle, "gentle", false, "Throttle per-IP concurrency to GentleMaxConnsPerIP (2)")
 	cmd.Flags().BoolVar(&f.offline, "offline", false, "Disable live DNS and fallback enrichment queries")
+	cmd.Flags().BoolVar(&f.discover, "discover", false, "Opt in to lightweight service discovery across a curated port list (excludes UDP/51820 WireGuard)")
+	cmd.Flags().DurationVar(&f.discoverTimeout, "discover-timeout", engine.DefaultDiscoverTimeout, "Per-probe timeout for --discover")
 	cmd.Flags().DurationVar(&f.timeout, "timeout", 3*time.Second, "Per-probe network timeout")
 	cmd.Flags().IntVar(&f.concurrency, "concurrency", 32, "Maximum concurrent target scans")
 	cmd.Flags().StringVar(&f.proxyURL, "proxy", "", "SOCKS5 or HTTP CONNECT proxy URL")
@@ -222,12 +264,42 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 		ports = []uint16{443}
 	}
 
-	targets, err := engine.ExpandTargets(ctx, args, ports, nil)
-	if err != nil {
-		return newCLIError(exitConfigError, err)
-	}
-	if len(targets) == 0 {
-		return newCLIError(exitConfigError, errors.New("no targets expanded from input"))
+	var targets []model.Target
+	if f.discover {
+		discDialer, derr := transport.NewUltraFastDialer(transport.DialOptions{
+			Timeout:  f.discoverTimeout,
+			Gentle:   f.gentle,
+			ProxyURL: f.proxyURL,
+		})
+		if derr != nil {
+			return newCLIError(exitConfigError, derr)
+		}
+		for _, host := range args {
+			discovered, derr := engine.DiscoverServices(ctx, discDialer, host, engine.DiscoverOptions{
+				Timeout: f.discoverTimeout,
+				Gentle:  f.gentle,
+			})
+			if derr != nil {
+				return newCLIError(exitRuntimeError, fmt.Errorf("discover %s: %w", host, derr))
+			}
+			if len(discovered) == 0 {
+				fmt.Fprintf(streams.err, "warning: no services discovered on %s\n", host)
+				continue
+			}
+			targets = append(targets, discovered...)
+		}
+		if len(targets) == 0 {
+			return newCLIError(exitRuntimeError, errors.New("no services discovered on any target"))
+		}
+	} else {
+		var err error
+		targets, err = engine.ExpandTargets(ctx, args, ports, nil)
+		if err != nil {
+			return newCLIError(exitConfigError, err)
+		}
+		if len(targets) == 0 {
+			return newCLIError(exitConfigError, errors.New("no targets expanded from input"))
+		}
 	}
 	for i := range targets {
 		if f.sendProxyV2Local {
@@ -480,13 +552,20 @@ func writeScanResults(format string, tlp cdx.TLPClassification, results []model.
 
 func writeScanTable(w io.Writer, results []model.ScanResult) error {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "TARGET\tPROTO\tNEGOTIATED\tFINDINGS\tVULNS\tMAX_SEV")
+	fmt.Fprintln(tw, "TARGET\tPROTO\tSERVICE\tNEGOTIATED\tPOLICIES\tFINDINGS\tVULNS\tMAX_SEV")
 	for _, r := range results {
 		lbl := r.Target.FQDN
 		if lbl == "" {
 			lbl = r.Target.IP
 		}
 		lbl = fmt.Sprintf("%s:%d", lbl, r.Target.Port)
+		svc := "-"
+		if r.Service != nil {
+			svc = string(r.Service.Role)
+			if r.Service.Product != "" {
+				svc = fmt.Sprintf("%s (%s)", r.Service.Role, r.Service.Product)
+			}
+		}
 		neg := "-"
 		if t := r.Transcript.TLS; t != nil {
 			neg = strings.TrimSpace(t.NegotiatedVersion + " " + t.NegotiatedGroup)
@@ -498,8 +577,12 @@ func writeScanTable(w io.Writer, results []model.ScanResult) error {
 		if neg == "" {
 			neg = "-"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%s\n",
-			lbl, r.Target.Transport, neg, len(r.Findings), len(r.Vulnerabilities), r.Summary.MaxSeverity)
+		pols := "-"
+		if len(r.EvaluatedPolicies) > 0 {
+			pols = strings.Join(r.EvaluatedPolicies, ",")
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\n",
+			lbl, r.Target.Transport, svc, neg, pols, len(r.Findings), len(r.Vulnerabilities), r.Summary.MaxSeverity)
 	}
 	return tw.Flush()
 }

@@ -636,3 +636,39 @@ func TestMCPGeneratePolicyToolAndPromptSession(t *testing.T) {
 		t.Fatalf("unexpected prompt message content: %+v", promptRes.Messages[0].Content)
 	}
 }
+
+func TestMCPScanTargetDiscoverAndAutoPolicy(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// 1. SSRF block: AllowPrivate=false must block loopback BEFORE DiscoverServices runs.
+	blockedSrv := NewServer(Config{
+		Scope: &ScopePolicy{AllowPrivate: false},
+	})
+	_, _, err := blockedSrv.handleScanTarget(ctx, nil, ScanTargetInput{
+		Target:            "127.0.0.1",
+		Discover:          true,
+		DiscoverTimeoutMs: 100,
+		Offline:           true,
+	})
+	if err == nil {
+		t.Fatal("expected ScopePolicy SSRF error when AllowPrivate=false with discover=true")
+	}
+
+	// 2. AllowPrivate=true + discover=true + policies=["auto"] resolves and pins IP cleanly.
+	allowedSrv := NewServer(Config{
+		Scope: &ScopePolicy{AllowPrivate: true},
+	})
+	_, _, err = allowedSrv.handleScanTarget(ctx, nil, ScanTargetInput{
+		Target:            "127.0.0.1",
+		Policies:          []string{"auto"},
+		Discover:          true,
+		DiscoverTimeoutMs: 100,
+		Offline:           true,
+	})
+	// On test hosts without curated services on 127.0.0.1, DiscoverServices returns 0 targets cleanly;
+	// if any local service happens to listen, err is nil. Either way, it must not be an SSRF block.
+	if err != nil && !strings.Contains(err.Error(), "no services discovered") {
+		t.Fatalf("unexpected error with AllowPrivate=true and discover=true: %v", err)
+	}
+}
