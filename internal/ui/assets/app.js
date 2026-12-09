@@ -14,6 +14,7 @@ const state = {
   pendingAutoSelectJobId: null,
   aiSettings: null,
   aiSelectedProvider: "anthropic",
+  aiDiscoveredModels: {},
   chatOpen: false,
   chatHistory: new Map(),
   chatAbortController: null,
@@ -79,6 +80,13 @@ const els = {
   aiLocalFields: document.getElementById("ai-local-fields"),
   aiLocalStatus: document.getElementById("ai-local-status"),
   aiBinaryPath: document.getElementById("ai-binary-path"),
+  aiLocalHttpFields: document.getElementById("ai-local-http-fields"),
+  aiLocalHttpStatus: document.getElementById("ai-local-http-status"),
+  aiLocalHttpBaseUrl: document.getElementById("ai-local-http-base-url"),
+  aiLocalHttpModel: document.getElementById("ai-local-http-model"),
+  aiLocalHttpApiKey: document.getElementById("ai-local-http-api-key"),
+  aiLocalHttpClearBtn: document.getElementById("ai-local-http-clear-btn"),
+  aiLocalHttpSecretStatus: document.getElementById("ai-local-http-secret-status"),
   aiStorageBackend: document.getElementById("ai-storage-backend"),
   aiTestBtn: document.getElementById("ai-test-btn"),
   aiSaveBtn: document.getElementById("ai-save-btn"),
@@ -1570,6 +1578,9 @@ function formatSecretStatus(prov) {
   if (prov.secret_source === "cli") {
     return "Using local CLI session";
   }
+  if (prov.kind === "local_http") {
+    return "No API key (optional for local servers)";
+  }
   return "Not configured";
 }
 
@@ -1607,6 +1618,24 @@ function syncBedrockAuthModeUI(mode, prov) {
   }
 }
 
+function renderAIModelSuggestions(id, prov) {
+  els.aiModelSuggestions.textContent = "";
+  const seen = new Set();
+  const discovered = Array.isArray(state.aiDiscoveredModels[id]) ? state.aiDiscoveredModels[id] : [];
+  const suggested = Array.isArray(prov?.suggested_models) ? prov.suggested_models : [];
+  [...discovered, ...suggested].forEach((m) => {
+    if (!m || seen.has(m)) return;
+    seen.add(m);
+    const opt = document.createElement("option");
+    opt.value = m;
+    els.aiModelSuggestions.appendChild(opt);
+  });
+}
+
+function isLocalHTTPProvider(id, prov) {
+  return prov?.kind === "local_http" || id === "ollama" || id === "lmstudio";
+}
+
 function renderAISettingsForm() {
   const id = state.aiSelectedProvider;
   els.aiProviderSelect.value = id;
@@ -1617,18 +1646,13 @@ function renderAISettingsForm() {
   els.aiStorageBackend.textContent = backend;
 
   const prov = getProviderConfig(id);
-  els.aiModelSuggestions.textContent = "";
-  const suggestions = Array.isArray(prov?.suggested_models) ? prov.suggested_models : [];
-  suggestions.forEach((m) => {
-    const opt = document.createElement("option");
-    opt.value = m;
-    els.aiModelSuggestions.appendChild(opt);
-  });
+  renderAIModelSuggestions(id, prov);
 
   if (id === "bedrock") {
     els.aiCloudFields.hidden = true;
     els.aiBedrockFields.hidden = false;
     els.aiLocalFields.hidden = true;
+    els.aiLocalHttpFields.hidden = true;
 
     els.aiBedrockRegion.value = prov?.region || "us-east-1";
     els.aiBedrockModel.value = prov?.model || "";
@@ -1651,6 +1675,7 @@ function renderAISettingsForm() {
     els.aiCloudFields.hidden = true;
     els.aiBedrockFields.hidden = true;
     els.aiLocalFields.hidden = false;
+    els.aiLocalHttpFields.hidden = true;
 
     const available = Boolean(prov?.available);
     if (available) {
@@ -1665,9 +1690,28 @@ function renderAISettingsForm() {
     return;
   }
 
+  if (isLocalHTTPProvider(id, prov)) {
+    els.aiCloudFields.hidden = true;
+    els.aiBedrockFields.hidden = true;
+    els.aiLocalFields.hidden = true;
+    els.aiLocalHttpFields.hidden = false;
+
+    els.aiLocalHttpStatus.textContent = prov?.status_note || (prov?.default_base_url ? `Endpoint: ${prov.default_base_url}/v1` : "Local server");
+    els.aiLocalHttpStatus.classList.remove("is-unavailable");
+    els.aiLocalHttpBaseUrl.value = prov?.base_url || "";
+    els.aiLocalHttpBaseUrl.placeholder = prov?.default_base_url || "http://127.0.0.1:11434";
+    els.aiLocalHttpModel.value = prov?.model || "";
+    els.aiLocalHttpModel.placeholder = prov?.default_model || "Default model";
+    els.aiLocalHttpApiKey.value = "";
+    els.aiLocalHttpSecretStatus.textContent = formatSecretStatus(prov);
+    els.aiLocalHttpClearBtn.hidden = !hasStoredLocalSecret(prov);
+    return;
+  }
+
   els.aiCloudFields.hidden = false;
   els.aiBedrockFields.hidden = true;
   els.aiLocalFields.hidden = true;
+  els.aiLocalHttpFields.hidden = true;
 
   els.aiModelInput.value = prov?.model || "";
   els.aiModelInput.placeholder = prov?.default_model || "Default model";
@@ -1768,6 +1812,22 @@ async function handleAISettingsSave(ev) {
       payload.binary_path = binaryPath;
       hasProviderChanges = true;
     }
+  } else if (isLocalHTTPProvider(id, prov)) {
+    const baseUrl = els.aiLocalHttpBaseUrl.value.trim();
+    const model = els.aiLocalHttpModel.value.trim();
+    const apiKey = els.aiLocalHttpApiKey.value.trim();
+    if (baseUrl !== (prov?.base_url || "")) {
+      payload.base_url = baseUrl;
+      hasProviderChanges = true;
+    }
+    if (model !== (prov?.model || "")) {
+      payload.model = model;
+      hasProviderChanges = true;
+    }
+    if (apiKey) {
+      payload.api_key = apiKey;
+      hasProviderChanges = true;
+    }
   } else {
     const model = els.aiModelInput.value.trim();
     const apiKey = els.aiApiKeyInput.value.trim();
@@ -1828,6 +1888,12 @@ async function handleAITest() {
       setAITestStatus(data.message || data.error || `Test failed (HTTP ${res.status})`, "error");
       return;
     }
+    if (Array.isArray(data.discovered_models) && data.discovered_models.length > 0) {
+      state.aiDiscoveredModels[id] = data.discovered_models;
+      if (state.aiSelectedProvider === id) {
+        renderAIModelSuggestions(id, getProviderConfig(id));
+      }
+    }
     const latency = Number.isFinite(data.latency_ms) ? ` (${data.latency_ms} ms)` : "";
     const detail = data.message || data.model || "Connected";
     setAITestStatus(`Connected${latency}: ${detail}`, "ok");
@@ -1873,6 +1939,7 @@ function initAISettingsEvents() {
   els.aiClearSecretBtn.addEventListener("click", clearProviderSecret);
   els.aiBedrockClearBtn.addEventListener("click", clearProviderSecret);
   els.aiBedrockKeysClearBtn.addEventListener("click", clearProviderSecret);
+  els.aiLocalHttpClearBtn.addEventListener("click", clearProviderSecret);
   els.aiTestBtn.addEventListener("click", handleAITest);
   els.aiSettingsForm.addEventListener("submit", handleAISettingsSave);
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"hash/crc32"
 	"io"
 	"net/http"
@@ -587,4 +588,131 @@ func buildTestEventStreamFrame(eventType, payloadJSON string) []byte {
 	msgCRC := crc32.ChecksumIEEE(frame.Bytes())
 	_ = binary.Write(&frame, binary.BigEndian, msgCRC)
 	return frame.Bytes()
+}
+
+func TestLocalHTTPProvidersMockStreamingAndTest(t *testing.T) {
+	t.Setenv("OLLAMA_API_KEY", "")
+	t.Setenv("LMSTUDIO_API_KEY", "")
+
+	var sawAuthHeader []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawAuthHeader = append(sawAuthHeader, r.Header.Get("Authorization"))
+		switch r.URL.Path {
+		case "/v1/models":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"llama3.2"},{"id":"qwen2.5-coder:7b"}]}`))
+		case "/v1/chat/completions":
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"local \"}}]}\n\n")
+			_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
+			_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	mgr, err := NewManager(ManagerOptions{
+		ConfigDir:       t.TempDir(),
+		DisableKeychain: true,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+
+	// Reject invalid base_url scheme.
+	badURL := "ftp://127.0.0.1:11434"
+	if _, err := mgr.UpdateSettings(context.Background(), UpdateSettingsRequest{
+		Provider: ProviderOllama,
+		BaseURL:  &badURL,
+	}); err == nil {
+		t.Fatalf("expected error for invalid base_url scheme")
+	}
+
+	for _, id := range []ProviderID{ProviderOllama, ProviderLMStudio} {
+		sawAuthHeader = nil
+		baseWithSlash := srv.URL + "/"
+		view, err := mgr.UpdateSettings(context.Background(), UpdateSettingsRequest{
+			ActiveProvider: &id,
+			Provider:       id,
+			BaseURL:        &baseWithSlash,
+		})
+		if err != nil {
+			t.Fatalf("UpdateSettings(%s): %v", id, err)
+		}
+
+		var pv *ProviderView
+		for i := range view.Providers {
+			if view.Providers[i].ID == id {
+				pv = &view.Providers[i]
+				break
+			}
+		}
+		if pv == nil {
+			t.Fatalf("provider %s missing from SettingsView", id)
+		}
+		if !pv.Configured || !pv.Available {
+			t.Errorf("%s expected configured & available without API key", id)
+		}
+		if pv.BaseURL != srv.URL {
+			t.Errorf("%s BaseURL = %q, want %q (trimmed)", id, pv.BaseURL, srv.URL)
+		}
+
+		res := mgr.TestConnection(context.Background(), id)
+		if !res.OK {
+			t.Fatalf("TestConnection(%s) failed: %s", id, res.Message)
+		}
+		if len(res.DiscoveredModels) != 2 || res.DiscoveredModels[0] != "llama3.2" {
+			t.Errorf("%s DiscoveredModels = %v, want [llama3.2 qwen2.5-coder:7b]", id, res.DiscoveredModels)
+		}
+		if !strings.Contains(res.Message, "2 models available") {
+			t.Errorf("%s Message = %q, want model count", id, res.Message)
+		}
+
+		var out strings.Builder
+		_, _, err = mgr.StreamChat(context.Background(), ChatRequest{
+			Provider: id,
+			Messages: []Message{{Role: "user", Content: "check TLS"}},
+		}, func(delta string) error {
+			out.WriteString(delta)
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("StreamChat(%s) without key failed: %v", id, err)
+		}
+		if out.String() != "local ok" {
+			t.Errorf("StreamChat(%s) = %q, want %q", id, out.String(), "local ok")
+		}
+		for i, auth := range sawAuthHeader {
+			if auth != "" {
+				t.Errorf("%s request %d unexpectedly sent Authorization=%q when no API key configured", id, i, auth)
+			}
+		}
+
+		// Now configure optional API key and verify Authorization: Bearer is sent.
+		sawAuthHeader = nil
+		optKey := "local-token-123456"
+		if _, err := mgr.UpdateSettings(context.Background(), UpdateSettingsRequest{
+			Provider: id,
+			APIKey:   &optKey,
+		}); err != nil {
+			t.Fatalf("UpdateSettings(%s, api_key): %v", id, err)
+		}
+		if res := mgr.TestConnection(context.Background(), id); !res.OK {
+			t.Fatalf("TestConnection(%s) with key failed: %s", id, res.Message)
+		}
+		out.Reset()
+		if _, _, err := mgr.StreamChat(context.Background(), ChatRequest{
+			Provider: id,
+			Messages: []Message{{Role: "user", Content: "check TLS"}},
+		}, func(delta string) error {
+			out.WriteString(delta)
+			return nil
+		}); err != nil {
+			t.Fatalf("StreamChat(%s) with key failed: %v", id, err)
+		}
+		if len(sawAuthHeader) != 2 || sawAuthHeader[0] != "Bearer "+optKey || sawAuthHeader[1] != "Bearer "+optKey {
+			t.Errorf("%s Authorization headers with key = %v, want Bearer %s", id, sawAuthHeader, optKey)
+		}
+	}
 }
