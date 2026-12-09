@@ -373,5 +373,28 @@ func EvaluateNetworkPolicy(targetLabel string, netCtx model.NetworkContext, dnsR
 			Evidence:    strings.Join(dnsRes.DNSSECWeakAlgorithms, ", "),
 		})
 	}
+	if netCtx.DomainNewlyReg {
+		sev := model.SeverityMedium
+		detail := fmt.Sprintf("Registrable domain %s was registered %d days ago (< 30 days).", netCtx.RegistrableDomain, netCtx.DomainAgeDays)
+		if dnsRes != nil && len(dnsRes.CAA) == 0 && len(dnsRes.DNSSECAlgorithms) == 0 {
+			sev = model.SeverityHigh
+			detail += " Domain also lacks DNSSEC signing algorithms and CAA issuance constraints."
+		}
+		ev := fmt.Sprintf("domain=%s age_days=%d", netCtx.RegistrableDomain, netCtx.DomainAgeDays)
+		if netCtx.DomainRegisteredAt != nil {
+			ev += " registered_at=" + netCtx.DomainRegisteredAt.UTC().Format(time.RFC3339)
+		}
+		findings = append(findings, model.Finding{
+			RuleID:      "DOMAIN_NEWLY_REGISTERED_30D",
+			Policy:      "domain-intel",
+			Severity:    sev,
+			Title:       "Newly registered domain (< 30 days) serving TLS/cryptographic endpoint",
+			Description: detail,
+			Clause:      "RDAP Domain Age / WebPKI Shadow-IT & Lookalike Risk",
+			Remediation: "Verify domain ownership, authorize issuance via DNS CAA + DNSSEC, and confirm this endpoint is an approved cryptographic asset.",
+			Target:      targetLabel,
+			Evidence:    ev,
+		})
+	}
 	return findings
 }
