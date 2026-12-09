@@ -6,6 +6,7 @@ import (
 	"time"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
+	"github.com/gofastercloud/qaudit/pkg/model"
 	"github.com/gofastercloud/secgraph-contracts/pkg/contracts"
 	"github.com/gofastercloud/secgraph-contracts/pkg/validate"
 )
@@ -274,5 +275,91 @@ func TestDeriveCryptoPostureFactsAt_CSIPAUSNonCompliant(t *testing.T) {
 	}
 	if facts.CSIPAUSTLSCCM8Compliant == nil || *facts.CSIPAUSTLSCCM8Compliant {
 		t.Fatalf("expected CSIPAUSTLSCCM8Compliant = false, got %v", facts.CSIPAUSTLSCCM8Compliant)
+	}
+}
+
+func TestScanResultToCBOM172_CSIPAUSRoundTrip(t *testing.T) {
+	res := model.ScanResult{
+		Target: model.Target{
+			FQDN:      "csip.utility.example",
+			IP:        "203.0.113.10",
+			Port:      443,
+			Transport: model.TransportTLS,
+		},
+		Transcript: model.ProtocolTranscript{
+			TLS: &model.TLSTranscript{
+				SupportedVersions:       []string{"TLS 1.2"},
+				NegotiatedVersion:       "TLS 1.2",
+				NegotiatedCipher:        "TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8",
+				NegotiatedCipherID:      0xC0AE,
+				CSIPAUSTLSCCM8Supported: true,
+				Certificates: []model.CertInfo{
+					{
+						Index:                0,
+						SHA256:               "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+						SPKISHA256:           "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+						Subject:              "CN=csip.utility.example",
+						Issuer:               "CN=csip-ca",
+						SerialNumber:         "1001",
+						NotBefore:            time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
+						NotAfter:             time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
+						KeyAlgorithm:         "ECDSA",
+						KeyBits:              256,
+						SignatureAlgorithm:   "ECDSA-SHA256",
+						HardwareModuleType:   "1.3.6.1.4.1.55555.1.2",
+						HardwareModuleSerial: "INV-2025-0001",
+						IndefiniteValidity:   true,
+						LFDI:                 "3E4F45AB31EDFE5B67E343E5E4562E31984E23E5",
+						SFDI:                 "167261211391",
+					},
+				},
+			},
+		},
+	}
+
+	bom := model.BuildCycloneDX("test", res)
+	if bom == nil || bom.Components == nil {
+		t.Fatalf("expected non-nil BOM with components")
+	}
+
+	var foundExt, foundLFDI, foundSFDI, foundIndef, foundCCM8Prop bool
+	for _, c := range *bom.Components {
+		if c.Properties != nil {
+			for _, p := range *c.Properties {
+				switch p.Name {
+				case "qaudit:ieee2030_5:lfdi":
+					foundLFDI = p.Value == "3E4F45AB31EDFE5B67E343E5E4562E31984E23E5"
+				case "qaudit:ieee2030_5:sfdi":
+					foundSFDI = p.Value == "167261211391"
+				case "qaudit:cert:indefinite_validity":
+					foundIndef = p.Value == "true"
+				case "qaudit:csip_aus:tls_ccm8_supported":
+					foundCCM8Prop = p.Value == "true"
+				}
+			}
+		}
+		if c.CryptoProperties != nil && c.CryptoProperties.CertificateProperties != nil && c.CryptoProperties.CertificateProperties.CertificateExtensions != nil {
+			for _, ext := range *c.CryptoProperties.CertificateProperties.CertificateExtensions {
+				if ext.Custom != nil && ext.Custom.Name == "1.3.6.1.5.5.7.8.4" &&
+					ext.Custom.Value == "hwType=1.3.6.1.4.1.55555.1.2;hwSerialNum=INV-2025-0001" {
+					foundExt = true
+				}
+			}
+		}
+	}
+	if !foundExt || !foundLFDI || !foundSFDI || !foundIndef || !foundCCM8Prop {
+		t.Fatalf("missing expected CSIP-AUS CBOM fields: ext=%v lfdi=%v sfdi=%v indef=%v ccm8=%v",
+			foundExt, foundLFDI, foundSFDI, foundIndef, foundCCM8Prop)
+	}
+
+	facts, err := DeriveCryptoPostureFacts(bom)
+	if err != nil {
+		t.Fatalf("DeriveCryptoPostureFacts() error = %v", err)
+	}
+	if facts.CSIPAUSTLSCCM8Compliant == nil || !*facts.CSIPAUSTLSCCM8Compliant {
+		t.Fatalf("expected CSIPAUSTLSCCM8Compliant = true, got %v", facts.CSIPAUSTLSCCM8Compliant)
+	}
+	if facts.ExpiringCerts30D != 0 {
+		t.Fatalf("expected ExpiringCerts30D = 0, got %d", facts.ExpiringCerts30D)
 	}
 }
