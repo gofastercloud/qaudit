@@ -359,17 +359,41 @@ type ScanSummary struct {
 	PQCReadiness  *PQCReadinessSummary `json:"pqc_readiness,omitempty"`
 }
 
+// ServiceRole classifies the detected network service type of a target endpoint.
+type ServiceRole string
+
+const (
+	ServiceRoleWebPublic   ServiceRole = "web-public"
+	ServiceRoleVPNSSL      ServiceRole = "vpn-ssl"
+	ServiceRoleVPNIKEv2    ServiceRole = "vpn-ikev2"
+	ServiceRoleSSH         ServiceRole = "ssh"
+	ServiceRoleDatabase    ServiceRole = "database"
+	ServiceRoleMail        ServiceRole = "mail"
+	ServiceRoleInternalTLS ServiceRole = "internal-tls"
+	ServiceRoleUnknown     ServiceRole = "unknown"
+)
+
+// DetectedService records the zero-extra-packet service classification and supporting signals.
+type DetectedService struct {
+	Role       ServiceRole `json:"role"`
+	Product    string      `json:"product,omitempty"`
+	Confidence float64     `json:"confidence"`
+	Signals    []string    `json:"signals,omitempty"`
+}
+
 // ScanResult is the top-level output produced by engine.Scanner for one target.
 type ScanResult struct {
-	ScanID          string             `json:"scan_id"`
-	StartedAt       time.Time          `json:"started_at"`
-	CompletedAt     time.Time          `json:"completed_at"`
-	Target          Target             `json:"target"`
-	Network         NetworkContext     `json:"network"`
-	Transcript      ProtocolTranscript `json:"transcript"`
-	Fingerprint     FingerprintResult  `json:"fingerprint"`
-	Findings        []Finding          `json:"findings,omitempty"`
-	Vulnerabilities []VulnFinding      `json:"vulnerabilities,omitempty"`
-	VulnDBWarning   string             `json:"vuln_db_warning,omitempty"`
-	Summary         ScanSummary        `json:"summary"`
+	ScanID            string             `json:"scan_id"`
+	StartedAt         time.Time          `json:"started_at"`
+	CompletedAt       time.Time          `json:"completed_at"`
+	Target            Target             `json:"target"`
+	Network           NetworkContext     `json:"network"`
+	Transcript        ProtocolTranscript `json:"transcript"`
+	Fingerprint       FingerprintResult  `json:"fingerprint"`
+	Service           *DetectedService   `json:"service,omitempty"`
+	EvaluatedPolicies []string           `json:"evaluated_policies,omitempty"`
+	Findings          []Finding          `json:"findings,omitempty"`
+	Vulnerabilities   []VulnFinding      `json:"vulnerabilities,omitempty"`
+	VulnDBWarning     string             `json:"vuln_db_warning,omitempty"`
+	Summary           ScanSummary        `json:"summary"`
 }

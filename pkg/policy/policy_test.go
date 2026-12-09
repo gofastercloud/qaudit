@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
+	"reflect"
 	"runtime"
 	"testing"
 	"time"
@@ -153,6 +154,59 @@ func TestEvaluateNetworkPolicyNewlyRegisteredDomain(t *testing.T) {
 	}
 	if findings[0].Severity != model.SeverityHigh {
 		t.Fatalf("expected HIGH severity when missing DNSSEC and CAA, got %s", findings[0].Severity)
+	}
+}
+
+func TestResolvePolicies(t *testing.T) {
+	nonWebRoles := []model.ServiceRole{
+		model.ServiceRoleVPNSSL,
+		model.ServiceRoleVPNIKEv2,
+		model.ServiceRoleSSH,
+		model.ServiceRoleDatabase,
+		model.ServiceRoleMail,
+		model.ServiceRoleInternalTLS,
+		model.ServiceRoleUnknown,
+	}
+
+	// Non-auto regression: empty slice and explicit default slice must return exact baseline.
+	if got := ResolvePolicies(nil, &model.DetectedService{Role: model.ServiceRoleSSH}); !reflect.DeepEqual(got, []string{"cabf-2026", "chrome-164", "nist-ir-8547"}) {
+		t.Fatalf("empty requested without auto: got %v", got)
+	}
+	if got := ResolvePolicies([]string{"cabf-2026", "chrome-164", "nist-ir-8547"}, &model.DetectedService{Role: model.ServiceRoleSSH}); !reflect.DeepEqual(got, []string{"cabf-2026", "chrome-164", "nist-ir-8547"}) {
+		t.Fatalf("explicit non-auto baseline: got %v", got)
+	}
+
+	// "auto" with web-public includes cabf-2026 + chrome-164 + nist-ir-8547.
+	webSvc := &model.DetectedService{Role: model.ServiceRoleWebPublic}
+	if got := ResolvePolicies([]string{"auto"}, webSvc); !reflect.DeepEqual(got, []string{"cabf-2026", "chrome-164", "nist-ir-8547"}) {
+		t.Fatalf("auto web-public: got %v", got)
+	}
+
+	// "auto" with non-web roles omits cabf-2026 & chrome-164 and defaults to nist-ir-8547.
+	for _, role := range nonWebRoles {
+		got := ResolvePolicies([]string{"auto"}, &model.DetectedService{Role: role})
+		if !reflect.DeepEqual(got, []string{"nist-ir-8547"}) {
+			t.Errorf("auto %s: got %v, want [nist-ir-8547]", role, got)
+		}
+	}
+	if got := ResolvePolicies([]string{"auto"}, nil); !reflect.DeepEqual(got, []string{"nist-ir-8547"}) {
+		t.Errorf("auto nil service: got %v, want [nist-ir-8547]", got)
+	}
+
+	// Composable jurisdiction: auto,asd-ism-2030
+	if got := ResolvePolicies([]string{"auto,asd-ism-2030"}, webSvc); !reflect.DeepEqual(got, []string{"cabf-2026", "chrome-164", "asd-ism-2030"}) {
+		t.Fatalf("auto,asd-ism-2030 web-public: got %v", got)
+	}
+	if got := ResolvePolicies([]string{"auto", "asd-ism-2030"}, &model.DetectedService{Role: model.ServiceRoleVPNSSL}); !reflect.DeepEqual(got, []string{"asd-ism-2030"}) {
+		t.Fatalf("auto,asd-ism-2030 vpn-ssl: got %v", got)
+	}
+
+	// Multiple jurisdictions: auto,uk-ncsc-2035,nsa-cnsa-2.0
+	if got := ResolvePolicies([]string{"auto,uk-ncsc-2035,nsa-cnsa-2.0"}, webSvc); !reflect.DeepEqual(got, []string{"cabf-2026", "chrome-164", "uk-ncsc-2035", "nsa-cnsa-2.0"}) {
+		t.Fatalf("auto,uk-ncsc-2035,nsa-cnsa-2.0 web-public: got %v", got)
+	}
+	if got := ResolvePolicies([]string{"auto", "uk-ncsc-2035", "nsa-cnsa-2.0"}, &model.DetectedService{Role: model.ServiceRoleSSH}); !reflect.DeepEqual(got, []string{"uk-ncsc-2035", "nsa-cnsa-2.0"}) {
+		t.Fatalf("auto,uk-ncsc-2035,nsa-cnsa-2.0 ssh: got %v", got)
 	}
 }
 

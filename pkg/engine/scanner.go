@@ -323,8 +323,13 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 	res.Fingerprint.JA4Plus = fingerprint.ComputeJA4Plus(&res.Transcript)
 	res.Fingerprint.Attribution = s.fpMatcher.Attribute(&res.Fingerprint, &res.Transcript)
 
+	// Zero-extra-packet service classification & policy resolution
+	res.Service = ClassifyService(target, &res.Transcript, &res.Fingerprint)
+	resolvedPolicies := policy.ResolvePolicies(s.cfg.Policies, res.Service)
+	res.EvaluatedPolicies = resolvedPolicies
+
 	// Policy evaluation
-	res.Findings = s.policyEval.Evaluate(started, target, &res.Transcript, s.cfg.Policies)
+	res.Findings = s.policyEval.Evaluate(started, target, &res.Transcript, resolvedPolicies)
 	targetLabel := target.FQDN
 	if targetLabel == "" {
 		targetLabel = target.IP
