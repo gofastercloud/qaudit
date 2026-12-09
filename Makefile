@@ -9,7 +9,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "202
 BUILD_DIR := build
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: all build build-pgo test test-fips bench ffi forge msf clean
+.PHONY: all build build-pgo test test-fips verify bench ffi forge msf clean
 
 all: build
 
@@ -32,6 +32,8 @@ test:
 
 test-fips:
 	GOFIPS140=latest GODEBUG=fips140=only $(GO) test ./...
+
+verify: test test-fips
 
 bench:
 	$(GO) test -run=^$$ -bench=. -benchmem ./pkg/iobuf ./pkg/probers/tlsraw ./pkg/vuln/engine ./pkg/policy

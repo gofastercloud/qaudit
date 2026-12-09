@@ -1,6 +1,6 @@
 # FR & NFR Testing Scorecard and Verification Summary
 
-This document summarizes the automated test suite, FlightDeck verification gates, live `qaudit-forge` cyber-range scans, hot-path benchmarks, fuzzing coverage, FR/NFR status, and tracked follow-up gaps for **qaudit** (`github.com/gofastercloud/qaudit`).
+This document summarizes the automated test suite, `make verify` verification gates, live `qaudit-forge` cyber-range scans, hot-path benchmarks, fuzzing coverage, FR/NFR status, and tracked follow-up gaps for **qaudit** (`github.com/gofastercloud/qaudit`).
 
 ---
 
@@ -29,15 +29,15 @@ This document summarizes the automated test suite, FlightDeck verification gates
 
 ---
 
-## 2. FlightDeck Verification Run
+## 2. Verification Gate Run (`make verify`)
 
-FlightDeck is configured via [`.flightdeck.env`](../.flightdeck.env) and [`scripts/flightdeck_test.sh`](../scripts/flightdeck_test.sh):
+The full local and CI verification suite is run via [`Makefile`](../Makefile):
 
 ```bash
-FLIGHTDECK_TEST_CMD="./scripts/flightdeck_test.sh" /home/pi/.local/bin/flightdeck tests -once
+make verify
 ```
 
-- **Observed Result**: **`TESTS ● PASS • 1m21.4s`**
+- **Observed Result**: **`PASS`**
 - **Gates Executed**:
   1. `go vet ./...`
   2. `go test ./...` (all 35 test packages, including `test/forge` and `test/integrations`)
@@ -73,7 +73,7 @@ FLIGHTDECK_TEST_CMD="./scripts/flightdeck_test.sh" /home/pi/.local/bin/flightdec
 |---|---|---|---|
 | **Core Intelligence** | `FR-INTEL-01..06` | **Verified** | Target expansion (`pkg/engine/expand.go`), `bart` cloud/CDN trie (`pkg/intel/cloud.go`), zero-alloc `maxminddb/v2` cursor (`pkg/intel/mmdb.go`), Team Cymru/RDAP fallback (`pkg/intel/fallback.go`), `crt.sh`/CertSpotter/bbolt baseline (`pkg/intel/ct_discover.go`), dual-protocol CT tailer (`pkg/intel/ct_tailer.go`). Covered by `pkg/intel/intel_test.go`. |
 | **Protocol Probers** | `FR-PROTO-01..05` | **Verified** | Direct TLS 1.0–1.3 PQC & hygiene (`pkg/probers/tlsraw/`), QUIC/DTLS (`pkg/probers/quicdtls/`), SSH-1/2 + Terrapin (`pkg/probers/sshraw/`), IKEv1/IKEv2 PQC (`pkg/probers/ikev2/`), STARTTLS upgraders (`pkg/transport/starttls/`). Tested in unit tests + live Forge range. |
-| **Fingerprinting** | `FR-FP-01..02` | **Verified** | JARM, PQ-JARM, AlertVector, HASSH, embedded `signatures.db.json`, and JA4+ gated behind `//go:build ja4plus_noncommercial` (`pkg/fingerprint/`). Tag isolation verified by `pkg/arch_test.go` + FlightDeck JA4+ tag check. |
+| **Fingerprinting** | `FR-FP-01..02` | **Verified** | JARM, PQ-JARM, AlertVector, HASSH, embedded `signatures.db.json`, and JA4+ gated behind `//go:build ja4plus_noncommercial` (`pkg/fingerprint/`). Tag isolation verified by `pkg/arch_test.go` + `make test` JA4+ tag check. |
 | **Policy & Reports** | `FR-POL-01..02` | **Verified** | `cabf-2026`, `chrome-164`, `nist-ir-8547`, `nsa-cnsa-2.0`, `asd-ism-2026`, Five Eyes (`pkg/policy/`); CycloneDX 1.7/1.6 CBOM, SARIF 2.1.0, OpenVEX, `encoding/json/v2` NDJSON, and terminal tables (`pkg/model/`). |
 | **Phase 7 Vuln & SLA** | `FR-VULN-01..06` | **Verified** | Multi-feed QDB compiler (`NVD + cvelistV5/CISA-ADP + OSV/CSAF + KEV + EPSS`), dpkg/rpm/apk backport version comparator, 3-tier VEX attribution, wire-confirmed non-exploitative CVEs, CISA BOD 26-04 & ASD ISM SLA clocks (`pkg/vuln/`, `pkg/policy/sla/`). |
 | **Phase 8 PKI & Governance** | `FR-ADV-01..17` | **Verified** | RFC 10073 composite & pure ML-DSA/SLH-DSA/ML-KEM X.509, ECH/PQ-HPKE, bounded RFC 8879 cert compression, RPK, 4-store CCADB root simulation, Chrome v1.8 EKU, ACME ARI, resumption/STEK/mTLS/PMTUD, DB/VPN/time/DNS/SSH-cert/HTTP-downgrade framers, CycloneDX 1.7, MITM proxy detector, `qaudit diff` (`pkg/pki/`, `pkg/probers/appframing/`, `pkg/governance/`). |

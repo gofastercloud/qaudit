@@ -32,6 +32,9 @@ make test
 # Run under strict FIPS 140-3 enforcement
 make test-fips
 
+# Run the full verification suite (test + test-fips)
+make verify
+
 # Inspect local Linux host readiness
 ./build/qaudit preflight
 
@@ -40,12 +43,6 @@ make test-fips
 
 # Launch the self-hosted web interface and local API (or use `qaudit --ui`)
 ./build/qaudit ui
-```
-
-Or run the FlightDeck verification script directly:
-
-```bash
-./scripts/flightdeck_test.sh
 ```
 
 ## Documentation
