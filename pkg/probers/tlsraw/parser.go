@@ -48,6 +48,8 @@ type ServerResponse struct {
 	Certificates        []model.CertInfo
 	RawCertChain        [][]byte
 	SCTCount            int
+	CertRequestReceived bool
+	CertRequestAudit    *CertificateRequestAudit
 	AlertReceived       bool
 	AlertLevel          uint8
 	AlertDesc           uint8
@@ -175,6 +177,18 @@ func drainHandshakeMessages(buf *[]byte, resp *ServerResponse) (bool, error) {
 			parseCertificateMessage(msg, resp)
 		case HandshakeCertificateStatus:
 			parseCertificateStatus(msg, resp)
+		case HandshakeCertificateRequest:
+			var aud CertificateRequestAudit
+			var err error
+			if resp.NegotiatedVersion >= VersionTLS13 {
+				aud, err = ParseCertificateRequest(msg)
+			} else {
+				aud, err = ParseTLS12CertificateRequest(msg)
+			}
+			if err == nil {
+				resp.CertRequestReceived = true
+				resp.CertRequestAudit = &aud
+			}
 		case HandshakeServerHelloDone:
 			return true, nil
 		}

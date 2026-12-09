@@ -106,6 +106,8 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 		}
 
 		netProps := netIntelProperties(r.Network)
+		endpointProps := endpointProperties(r.Target)
+		baseProps := append(append([]cdx.Property{}, netProps...), endpointProps...)
 
 		if t := r.Transcript.TLS; t != nil {
 			protoRef := fmt.Sprintf("protocol:tls:%s", targetLabel)
@@ -172,7 +174,26 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 			}
 
 			for i, cert := range t.Certificates {
-				certRef := addCertComponents(addComponent, targetLabel, cert)
+				var leafExts []cdx.CertificateExtension
+				if i == 0 || cert.Index == 0 {
+					if len(t.MTLSAcceptableCADNs) > 0 {
+						leafExts = append(leafExts, cdx.CertificateExtension{
+							Custom: &cdx.CustomCertificateExtension{
+								Name:  "qaudit:tls:certificate_authorities",
+								Value: strings.Join(t.MTLSAcceptableCADNs, " | "),
+							},
+						})
+					}
+					if len(t.MTLSClientSigAlgs) > 0 {
+						leafExts = append(leafExts, cdx.CertificateExtension{
+							Custom: &cdx.CustomCertificateExtension{
+								Name:  "qaudit:tls:client_signature_algorithms",
+								Value: strings.Join(t.MTLSClientSigAlgs, ","),
+							},
+						})
+					}
+				}
+				certRef := addCertComponents(addComponent, targetLabel, cert, leafExts...)
 				if i == 0 || cert.Index == 0 {
 					activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "certificate", Ref: certRef})
 					dependsOn = appendUnique(dependsOn, certRef)
@@ -190,7 +211,7 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				protoProps.RelatedCryptographicAssets = &activeRefs
 			}
 
-			tlsProps := append([]cdx.Property{}, netProps...)
+			tlsProps := append([]cdx.Property{}, baseProps...)
 			tlsProps = append(tlsProps,
 				cdx.Property{Name: "qaudit:pqc:negotiated_group", Value: t.NegotiatedGroup},
 				cdx.Property{Name: "qaudit:pqc:obsolete_draft_kyber_only", Value: fmt.Sprintf("%t", t.ObsoleteDraftKyberOnly)},
@@ -213,6 +234,37 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 					Name:  "qaudit:csip_aus:tls_ccm8_supported",
 					Value: "true",
 				})
+			}
+			if t.MTLSClientCertRequested || t.MTLSClientCertRequired || t.MTLSPostHandshakeAuth ||
+				len(t.MTLSAcceptableCADNs) > 0 || len(t.MTLSClientSigAlgs) > 0 || t.MTLSInternalCADisclosed {
+				tlsProps = append(tlsProps,
+					cdx.Property{Name: "qaudit:tls:mtls_client_cert_requested", Value: fmt.Sprintf("%t", t.MTLSClientCertRequested)},
+					cdx.Property{Name: "qaudit:tls:mtls_client_cert_required", Value: fmt.Sprintf("%t", t.MTLSClientCertRequired)},
+				)
+				if t.MTLSPostHandshakeAuth {
+					tlsProps = append(tlsProps, cdx.Property{
+						Name:  "qaudit:tls:mtls_post_handshake_auth",
+						Value: "true",
+					})
+				}
+				if len(t.MTLSAcceptableCADNs) > 0 {
+					tlsProps = append(tlsProps, cdx.Property{
+						Name:  "qaudit:tls:mtls_acceptable_ca_dns",
+						Value: strings.Join(t.MTLSAcceptableCADNs, " | "),
+					})
+				}
+				if len(t.MTLSClientSigAlgs) > 0 {
+					tlsProps = append(tlsProps, cdx.Property{
+						Name:  "qaudit:tls:mtls_client_sig_algs",
+						Value: strings.Join(t.MTLSClientSigAlgs, ","),
+					})
+				}
+				if t.MTLSInternalCADisclosed {
+					tlsProps = append(tlsProps, cdx.Property{
+						Name:  "qaudit:tls:mtls_internal_ca_disclosed",
+						Value: "true",
+					})
+				}
 			}
 
 			addComponent(cdx.Component{
@@ -279,7 +331,7 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				protoProps.RelatedCryptographicAssets = &activeRefs
 			}
 
-			qProps := append(append([]cdx.Property{}, netProps...),
+			qProps := append(append([]cdx.Property{}, baseProps...),
 				cdx.Property{Name: "qaudit:pqc:negotiated_group", Value: q.NegotiatedGroup},
 			)
 			addComponent(cdx.Component{
@@ -332,8 +384,8 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 			}
 
 			var dtlsProps *[]cdx.Property
-			if len(netProps) > 0 {
-				cp := append([]cdx.Property(nil), netProps...)
+			if len(baseProps) > 0 {
+				cp := append([]cdx.Property(nil), baseProps...)
 				dtlsProps = &cp
 			}
 			addComponent(cdx.Component{
@@ -360,11 +412,17 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				provides = appendUnique(provides, ref)
 			}
 
-			sshProps := append([]cdx.Property{}, netProps...)
+			sshProps := append([]cdx.Property{}, baseProps...)
 			sshProps = append(sshProps,
 				cdx.Property{Name: "qaudit:ssh:terrapin", Value: string(s.Terrapin)},
 				cdx.Property{Name: "qaudit:ssh:strict_kex", Value: fmt.Sprintf("%t", s.StrictKexSupported)},
 			)
+			if s.SSH1Supported {
+				sshProps = append(sshProps, cdx.Property{
+					Name:  "qaudit:ssh:ssh1_supported",
+					Value: "true",
+				})
+			}
 			if len(s.PQCKex) > 0 {
 				sshProps = append(sshProps, cdx.Property{
 					Name:  "qaudit:pqc:ssh_kex",
@@ -397,7 +455,7 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				ref := addAlgorithmTree(addComponent, addDep, kem, cdx.CryptoPrimitiveKEM)
 				provides = appendUnique(provides, ref)
 			}
-			ikeProps := append([]cdx.Property{}, netProps...)
+			ikeProps := append([]cdx.Property{}, baseProps...)
 			if len(ike.ADDKEMLKEMSupported) > 0 {
 				ikeProps = append(ikeProps, cdx.Property{
 					Name:  "qaudit:pqc:ikev2_addke",
@@ -606,7 +664,7 @@ func addAlgorithmComponent(add func(cdx.Component), name string, primitive cdx.C
 	return ref
 }
 
-func addCertComponents(add func(cdx.Component), targetLabel string, cert CertInfo) string {
+func addCertComponents(add func(cdx.Component), targetLabel string, cert CertInfo, extraExts ...cdx.CertificateExtension) string {
 	keyRef := fmt.Sprintf("key:%s:%s:%d", cert.KeyAlgorithm, cert.SPKISHA256, cert.KeyBits)
 	var keyAssets []cdx.RelatedCryptographicAsset
 	if cert.KeyAlgorithm != "" {
@@ -684,6 +742,7 @@ func addCertComponents(add func(cdx.Component), targetLabel string, cert CertInf
 	if cert.IndefiniteValidity {
 		certProps = append(certProps, cdx.Property{Name: "qaudit:cert:indefinite_validity", Value: "true"})
 	}
+	exts = append(exts, extraExts...)
 	cp := &cdx.CertificateProperties{
 		SerialNumber:               cert.SerialNumber,
 		SubjectName:                cert.Subject,
@@ -808,6 +867,16 @@ func ClosedEllipticCurveEnum(name string) string {
 		return "Curve448"
 	default:
 		return ""
+	}
+}
+
+func endpointProperties(t Target) []cdx.Property {
+	role := strings.TrimSpace(t.Tags["service_role"])
+	if role == "" {
+		return nil
+	}
+	return []cdx.Property{
+		{Name: "qaudit:endpoint:service_role", Value: role},
 	}
 }
 

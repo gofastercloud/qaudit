@@ -66,11 +66,13 @@ const (
 	ExtEncryptThenMAC       uint16 = 0x0016
 	ExtExtendedMasterSecret uint16 = 0x0017
 	ExtSessionTicket        uint16 = 0x0023
-	ExtPreSharedKey         uint16 = 0x0029
-	ExtEarlyData            uint16 = 0x002A
-	ExtSupportedVersions    uint16 = 0x002B
-	ExtCookie               uint16 = 0x002C
-	ExtPSKKeyExchangeModes  uint16 = 0x002D
+	ExtPreSharedKey            uint16 = 0x0029
+	ExtEarlyData               uint16 = 0x002A
+	ExtSupportedVersions       uint16 = 0x002B
+	ExtCookie                  uint16 = 0x002C
+	ExtPSKKeyExchangeModes     uint16 = 0x002D
+	ExtCertificateAuthorities  uint16 = 0x002F
+	ExtPostHandshakeAuth       uint16 = 0x0031
 	ExtSignatureAlgorithmsCert uint16 = 0x0032
 	ExtDelegatedCredential  uint16 = 0x0022
 	ExtMTCTrustAnchors      uint16 = 0xCA34 // IETF PLANTS WG Merkle Tree Certificates / trust_anchors provisional codepoint
@@ -90,6 +92,7 @@ const (
 	HandshakeEncryptedExts     uint8 = 8
 	HandshakeCertificate       uint8 = 11
 	HandshakeServerKeyExchange uint8 = 12
+	HandshakeCertificateRequest uint8 = 13
 	HandshakeServerHelloDone   uint8 = 14
 	HandshakeCertificateStatus uint8 = 22
 )
@@ -261,12 +264,36 @@ func SignatureSchemeName(s uint16) string {
 		return "mldsa87"
 	case SigEd25519:
 		return "ed25519"
+	case 0x0808:
+		return "ed448"
 	case SigECDSASecp256r1SHA256:
 		return "ecdsa_secp256r1_sha256"
 	case SigECDSASecp384r1SHA384:
 		return "ecdsa_secp384r1_sha384"
+	case SigECDSASecp521r1SHA512:
+		return "ecdsa_secp521r1_sha512"
 	case SigRSAPSSSHA256:
 		return "rsa_pss_rsae_sha256"
+	case SigRSAPSSSHA384:
+		return "rsa_pss_rsae_sha384"
+	case SigRSAPSSSHA512:
+		return "rsa_pss_rsae_sha512"
+	case 0x0809:
+		return "rsa_pss_pss_sha256"
+	case 0x080A:
+		return "rsa_pss_pss_sha384"
+	case 0x080B:
+		return "rsa_pss_pss_sha512"
+	case 0x0401:
+		return "rsa_pkcs1_sha256"
+	case 0x0501:
+		return "rsa_pkcs1_sha384"
+	case 0x0601:
+		return "rsa_pkcs1_sha512"
+	case 0x0201:
+		return "rsa_pkcs1_sha1"
+	case 0x0203:
+		return "ecdsa_sha1"
 	default:
 		return fmt.Sprintf("0x%04X", s)
 	}
