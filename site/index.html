@@ -147,7 +147,7 @@
               <button type="button" class="btn-copy-sm" data-copy-target="qs-step-2" data-copy-label="Quickstart scan commands">Copy</button>
             </div>
             <p class="quickstart-step-desc">
-              Open the self-hosted local console with a live scan queue and PDF, Markdown, JSON, CBOM, and SARIF exports, or scan an endpoint directly from the CLI.
+              Open the self-hosted local console with a live FIFO scan queue, optional multi-provider AI scan chat (Anthropic, OpenAI, Gemini, AWS Bedrock, Antigravity, Claude Code, Codex), and PDF, Markdown, JSON, CBOM, and SARIF exports, or scan an endpoint directly from the CLI.
             </p>
             <pre role="region" aria-label="Web UI and CLI scan commands" tabindex="0"><code id="qs-step-2">./build/qaudit ui
 ./build/qaudit scan example.com --policy cabf-2026,chrome-164,nist-ir-8547</code></pre>
@@ -603,13 +603,13 @@
       </div>
     </section>
 
-    <!-- 6. 68-Persona qaudit-forge Ground-Truth Range Explorer & MCP/Sidecar Hub -->
+    <!-- 6. 73-Persona qaudit-forge Ground-Truth Range Explorer & MCP/AI/Sidecar Hub -->
     <section id="forge" class="section-band" aria-labelledby="forge-title">
       <div class="section-shell">
         <header class="section-header">
-          <h2 id="forge-title">Verify accuracy against 68 test targets</h2>
+          <h2 id="forge-title">Verify accuracy against 73 test targets</h2>
           <p class="section-summary">
-            Test scanners against 68 deterministic network listeners covering healthy hybrids, middlebox drops, and legacy downgrades before touching production.
+            Test scanners against 73 deterministic network listeners covering healthy hybrids, middlebox drops, STARTTLS/DTLS, and legacy downgrades before touching production.
           </p>
         </header>
 
@@ -649,11 +649,11 @@
           <div class="persona-toolbar">
             <search>
               <form id="persona-search-form" role="search">
-                <label class="visually-hidden" for="persona-search-input">Search 68 forge personas</label>
+                <label class="visually-hidden" for="persona-search-input">Search 73 forge personas</label>
                 <input
                   id="persona-search-input"
                   type="search"
-                  placeholder="Filter by persona name, IP (.1-.68), protocol, rule, or CVE..."
+                  placeholder="Filter by persona name, IP (.1-.71 / .166 / .168), protocol, rule, or CVE..."
                   autocomplete="off"
                 >
               </form>
@@ -662,7 +662,7 @@
             <div class="segmented-bar" id="persona-group-filter" role="group" aria-label="Filter persona group">
               <label class="segment-option">
                 <input type="radio" name="pgroup" value="all" checked>
-                <span>All 68</span>
+                <span>All 73</span>
               </label>
               <label class="segment-option">
                 <input type="radio" name="pgroup" value="core">
@@ -674,7 +674,11 @@
               </label>
               <label class="segment-option">
                 <input type="radio" name="pgroup" value="delta">
-                <span>Delta (.65-.68)</span>
+                <span>Delta (6)</span>
+              </label>
+              <label class="segment-option">
+                <input type="radio" name="pgroup" value="extended">
+                <span>Extended (3)</span>
               </label>
             </div>
           </div>
@@ -723,6 +727,7 @@
                 <button type="button" role="tab" id="int-tab-nmap" aria-selected="true" data-integration="nmap">Nmap NSE</button>
                 <button type="button" role="tab" id="int-tab-burp" aria-selected="false" data-integration="burp">Burp Montoya</button>
                 <button type="button" role="tab" id="int-tab-msf" aria-selected="false" data-integration="msf">Metasploit JSON-RPC</button>
+                <button type="button" role="tab" id="int-tab-ai" aria-selected="false" data-integration="ai">AI Chat &amp; Settings</button>
                 <button type="button" role="tab" id="int-tab-ffi" aria-selected="false" data-integration="ffi">libqaudit.so C-ABI</button>
               </div>
             </div>
@@ -789,7 +794,9 @@ docker compose -f test/interop/compose.yml up --abort-on-container-exit
           <a href="https://github.com/gofastercloud/qaudit/blob/main/README.md" target="_blank" rel="noopener noreferrer">README.md</a>
           <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">Architecture &amp; DAG</a>
           <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/POLICY_MATRIX.md" target="_blank" rel="noopener noreferrer">Policy &amp; SLA Matrix</a>
+          <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/TESTING_SCORECARD.md" target="_blank" rel="noopener noreferrer">Testing Scorecard</a>
           <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/LINUX_TUNING.md" target="_blank" rel="noopener noreferrer">Linux Kernel Tuning</a>
+          <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/MACOS_DEV.md" target="_blank" rel="noopener noreferrer">macOS Dev &amp; Quirks</a>
           <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/INTEGRATIONS.md" target="_blank" rel="noopener noreferrer">Integrations &amp; RPC</a>
           <a href="https://github.com/gofastercloud/qaudit/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security &amp; Guardrails</a>
           <a href="https://github.com/gofastercloud/qaudit/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">Third-Party Notices</a>

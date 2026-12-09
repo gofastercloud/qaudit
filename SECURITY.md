@@ -32,6 +32,12 @@
 - `--mcp-http` refuses unauthenticated remote binding unless an explicit `--mcp-bearer-token` / OAuth verifier is configured or `--allow-unauthenticated` is intentionally set.
 - Multi-target sweeps exceeding 64 targets require HMAC-signed `requestState` human-in-the-loop confirmation (`io.modelcontextprotocol/tasks`).
 
+### Optional AI Assistant Credential & Prompt-Injection Guardrails (`internal/ai`)
+
+- **Local secret storage**: Provider API keys and AWS Bedrock credentials are stored in the OS keychain (`security` on macOS, `secret-tool` on Linux) when available, falling back to an AES-256-GCM encrypted file (`ai-secrets.enc`) protected by a `0600` 32-byte master key (`.master.key`) in a `0700` config directory.
+- **Redacted API responses**: `GET /api/v1/ai/settings` and `PUT /api/v1/ai/settings` return only redacted credential hints and never expose raw secrets back to the browser or API clients.
+- **Scan-context isolation**: When `POST /api/v1/ai/chat` attaches a stored `ScanResult`, `BuildScanContext` bounds the summary to `8 KiB` and wraps all remote wire metadata inside `<scan_context>` delimiters with an explicit system rule treating target hostnames, X.509 subjects/SANs, SSH banners, HTTP headers, and DNS records as untrusted data.
+
 ## Transport & MPTCP Hardening
 
 - **MPTCP disabled everywhere**: All client `net.Dialer` instances (`pkg/transport/dialer.go`) and daemon `net.ListenConfig` listeners (`NewHardenedListenConfig`) call `SetMultipathTCP(false)`.

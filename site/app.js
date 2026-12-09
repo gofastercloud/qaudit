@@ -778,7 +778,7 @@
 
   syncEpochSelection('all');
 
-  // 5. 68-Persona qaudit-forge Ground-Truth Explorer
+  // 5. 73-Persona qaudit-forge Ground-Truth Explorer
   const CORE_PERSONAS = [
     { index: 1, ip: '.1', name: 'modern-cnsa2', group: 'core', transport: 'TLS 1.3', sni: 'modern-cnsa2.forge.local', expected: ['PASS (P-384 + X25519MLKEM768)'], forbidden: ['TERRAPIN-CVE-2023-48795', 'OBSOLETE_DRAFT_KYBER_ONLY', 'MIDDLEBOX_PQC_CLIENTHELLO_DROP'], cves: [], summary: 'Clean TLS 1.3 P-384 leaf with RFC 10024 X25519MLKEM768 (0x11EC) key exchange.' },
     { index: 2, ip: '.2', name: 'browser-default-2026', group: 'core', transport: 'TLS 1.3', sni: 'browser-default-2026.forge.local', expected: ['PASS (30d WebPKI leaf)'], forbidden: ['CABF-SC081-VALIDITY', 'CHROME-P256-CA'], cves: [], summary: 'Compliant 30-day WebPKI leaf signed by P-384 CA with X25519MLKEM768.' },
@@ -809,12 +809,20 @@
 
   const DELTA_PERSONAS = [
     { index: 65, ip: '.65', name: 'delta-cve2673-ext50', group: 'delta', transport: 'TLS 1.3', sni: 'delta65.forge.local', expected: ['TLS13_HRR_PQC_TUPLE_DOWNGRADE', 'MIDDLEBOX_MLDSA_SIGALGS_CERT_DROP'], forbidden: [], cves: ['CVE-2026-2673'], summary: 'Answers 0x11EC on Wave 1, silently downgrades deferred HRR to 0x001D, and TCP-RSTs ClientHellos carrying ext 0x0032 + ML-DSA (0x0904).' },
-    { index: 66, ip: '.66', name: 'delta-quicv2 / missing-downgrd', group: 'delta', transport: 'QUIC v2 + TLS', sni: 'delta66.forge.local', expected: ['QUIC_V2_REASSEMBLED', 'TLS13_MISSING_DOWNGRADE_SENTINEL'], forbidden: [], cves: [], summary: 'Dual listener: QUIC v2 (0x6b3343cf) emits 4 shuffled CRYPTO chunks; paired TLS 1.2 responder strips RFC 8446 DOWNGRD\\x01.' },
+    { index: 66, ip: '.66', name: 'delta-quicv2', group: 'delta', transport: 'QUIC v2', sni: 'delta66.forge.local', expected: ['QUIC_V2_REASSEMBLED'], forbidden: [], cves: [], summary: 'QUIC v2 (0x6b3343cf) responder emitting 4 shuffled CRYPTO chunks to verify out-of-order IntervalReassembler decoding.' },
+    { index: 166, ip: '.166', name: 'delta-tls-missing-downgrd', group: 'delta', transport: 'TLS 1.2', sni: 'delta166.forge.local', expected: ['TLS13_MISSING_DOWNGRADE_SENTINEL'], forbidden: [], cves: [], summary: 'Paired TLS 1.2 responder stripping the mandatory RFC 8446 Section 4.1.3 DOWNGRD\\x01 downgrade protection sentinel.' },
     { index: 67, ip: '.67', name: 'delta-ssh-extinfo', group: 'delta', transport: 'SSH-2.0', sni: 'delta67.forge.local', expected: ['SSH_EXT_INFO_WEAK_USER_AUTH'], forbidden: [], cves: [], summary: 'OpenSSH 9.8p1 encrypted SSH_MSG_EXT_INFO advertising ssh-rsa + ssh-mldsa44-ed25519 while asserting zero ssh-userauth packets.' },
-    { index: 68, ip: '.68', name: 'delta-proxyv2-aia / spiffe-rpki', group: 'delta', transport: 'TLS + PROXYv2', sni: 'proxyv2.forge.local', expected: ['TLS_INCOMPLETE_CERT_CHAIN_WIRE'], forbidden: ['CABF-ZLINT-ERRORS (on SPIFFE)'], cves: [], summary: 'PROXY-v2-gated TLS listener with SSRF-blocked AIA (169.254.169.254), paired SPIFFE X.509-SVID listener, and RPKI /16 maxLength:24 VRP.' },
+    { index: 68, ip: '.68', name: 'delta-proxyv2-aia', group: 'delta', transport: 'TLS + PROXYv2', sni: 'proxyv2.forge.local', expected: ['TLS_INCOMPLETE_CERT_CHAIN_WIRE'], forbidden: [], cves: [], summary: 'PROXY-v2-gated TLS listener serving an incomplete chain with SSRF-blocked AIA (169.254.169.254) and RPKI /16 maxLength:24 VRP.' },
+    { index: 168, ip: '.168', name: 'delta-spiffe-svid', group: 'delta', transport: 'TLS 1.3', sni: 'spiffe.forge.local', expected: ['SPIFFE X.509-SVID'], forbidden: ['CABF-ZLINT-ERRORS (on SPIFFE)'], cves: [], summary: 'Paired SPIFFE workload X.509-SVID listener verifying non-WebPKI URI SAN handling without false WebPKI ZLint failures.' },
   ];
 
-  const ALL_PERSONAS = [...CORE_PERSONAS, ...PERF_PERSONAS, ...DELTA_PERSONAS];
+  const EXTENDED_PERSONAS = [
+    { index: 69, ip: '.69', name: 'ext-starttls-smtp', group: 'extended', transport: 'SMTP STARTTLS', sni: 'smtp.forge.local', expected: ['CABF-SC081-VALIDITY', 'CHROME-P256-CA'], forbidden: [], cves: [], summary: 'Live non-authenticating SMTP server upgrading via STARTTLS to TLS 1.3 with a 250-day leaf chained to an ECDSA P-256 CA.' },
+    { index: 70, ip: '.70', name: 'ext-dtls12-cookie', group: 'extended', transport: 'DTLS 1.2 UDP', sni: 'dtls12.forge.local', expected: ['DTLS 1.2 HelloVerifyRequest cookie exchange'], forbidden: [], cves: [], summary: 'UDP DTLS 1.2 responder enforcing HelloVerifyRequest cookie exchange before emitting a DTLS 1.2 ServerHello (0xC02F).' },
+    { index: 71, ip: '.71', name: 'ext-legacy-tls10-cbc', group: 'extended', transport: 'TLS 1.0', sni: 'legacy-tls10.forge.local', expected: ['TLS-DEPRECATED-PROTOCOL-TLS10', 'TLS-WEAK-CIPHER-SUITES'], forbidden: [], cves: [], summary: 'Raw TLS responder negotiating deprecated TLS 1.0 (0x0301) with weak CBC cipher suite TLS_RSA_WITH_AES_128_CBC_SHA (0x002F).' },
+  ];
+
+  const ALL_PERSONAS = [...CORE_PERSONAS, ...PERF_PERSONAS, ...DELTA_PERSONAS, ...EXTENDED_PERSONAS];
 
   const personaSearchInput = document.getElementById('persona-search-input');
   const personaSearchForm = document.getElementById('persona-search-form');
@@ -895,7 +903,7 @@
       cmd: 'qaudit-forge caps\nqaudit-forge boot --kernel test/forge/vmlinux --rootfs test/forge/rootfs.ext4',
     },
     loopback: {
-      desc: 'Unprivileged loopback or IP_FREEBIND mode for FlightDeck and CI verification across all 68 personas.',
+      desc: 'Unprivileged loopback or IP_FREEBIND mode for FlightDeck and CI verification across all 73 personas.',
       cmd: 'qaudit-forge verify --bind 127.0.0.1 --perf-bank 55 --json\nqaudit-forge serve --bind 127.0.0.1 --manifest build/manifest.truth.json',
     },
   };
@@ -927,6 +935,10 @@
     msf: {
       desc: 'Standalone Go external Metasploit JSON-RPC 2.0 module (integrations/metasploit/qaudit_compliance.go) speaking describe, check, and run over stdin/stdout with zero exploitation.',
       code: 'make msf\nprintf \'{"jsonrpc":"2.0","id":1,"method":"describe","params":{}}\\n\' | ./build/msf_qaudit_compliance\n# Invokes pkg/engine + pkg/policy strictly non-authenticating',
+    },
+    ai: {
+      desc: 'Optional multi-provider AI assistant (internal/ai) built into qaudit ui & qauditd: supports Anthropic, OpenAI, Gemini, AWS Bedrock, Antigravity, Claude Code, and Codex with OS keychain / AES-256-GCM local secret storage, redacted settings, and <scan_context>-isolated SSE chat.',
+      code: '# Inspect redacted AI provider settings (never returns raw secrets)\ncurl -s http://127.0.0.1:8080/api/v1/ai/settings\n\n# Stream scan-aware remediation guidance over SSE\ncurl -N -X POST http://127.0.0.1:8080/api/v1/ai/chat \\\n  -H "Content-Type: application/json" \\\n  -d \'{"scan_id":"scan_123","messages":[{"role":"user","content":"Summarize PQC blockers"}]}\'',
     },
     ffi: {
       desc: 'C-ABI shared library (cmd/libqaudit) exporting QAuditScanJSON and QAuditFree for native C, Rust, or Python consumers.',

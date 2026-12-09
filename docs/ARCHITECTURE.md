@@ -7,7 +7,7 @@
 1. **Public Core (`pkg/`)**: All reusable domain models, zero-alloc I/O buffers, transport primitives, protocol probers, PKI validators, fingerprinting, policy evaluators, vulnerability correlation, and scanning orchestration live under `pkg/`.
    - `pkg/` **must never** import `cmd/*`, `internal/*`, `github.com/spf13/cobra`, or `github.com/modelcontextprotocol/go-sdk`.
    - Default Apache-2.0 builds **must never** compile or import non-commercial JA4+ logic (`JA4PlusEnabled == false` in `pkg/fingerprint/ja4plus_stub.go`; active implementation is gated behind `//go:build ja4plus_noncommercial`).
-2. **Internal Control Planes (`internal/`)**: Storage (`bbolt`), HTTP/2 REST + SSE server, JSON-RPC 2.0 / gRPC transport adapters, MCP server & guardrails, Linux/OS preflight checks, and `qaudit-forge` synthetic personas reside under `internal/`.
+2. **Internal Control Planes (`internal/`)**: Storage (`bbolt`), HTTP/2 REST + SSE server (`internal/api`), embedded self-hosted web UI (`internal/ui`), optional multi-provider AI assistant & local encrypted credential store (`internal/ai`), JSON-RPC 2.0 / gRPC transport adapters (`internal/rpc`), MCP server & guardrails (`internal/mcp`), Linux/OS preflight checks (`internal/preflight`), and `qaudit-forge` synthetic personas (`internal/forge`) reside under `internal/`.
 3. **Entrypoints (`cmd/`)**: Thin CLI (`cmd/qaudit`), daemon (`cmd/qauditd`), cyber-range orchestrator (`cmd/qaudit-forge`), and C-ABI shared library (`cmd/libqaudit`) wire `pkg/` and `internal/` together.
 
 ## Package DAG (`pkg/`)

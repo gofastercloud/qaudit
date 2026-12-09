@@ -9,8 +9,8 @@ This document summarizes the automated test suite, FlightDeck verification gates
 - **Toolchain**: Go `1.27.5` (`linux/arm64` Raspberry Pi 4 verification host)
 - **Built Artifacts (`build/`)**: `qaudit` (`21M`, built with `-pgo=cmd/qaudit/default.pgo`), `qauditd` (`25M`), `qaudit-forge` (`14M`), `libqaudit.so` (`21M`) + `libqaudit.h` (`2.1K`), `msf_qaudit_compliance` (`14M`)
 - **Automated Test Inventory**:
-  - **35** `*_test.go` files
-  - **69** top-level `Test*` functions
+  - **40** `*_test.go` files
+  - **90** top-level `Test*` functions
   - **14** native Go `Fuzz*` targets
   - **10** `Benchmark*` functions
 
@@ -19,13 +19,13 @@ This document summarizes the automated test suite, FlightDeck verification gates
 | Layer | Files | `Test*` | `Fuzz*` | `Benchmark*` |
 |---|---|---:|---:|---:|
 | Architecture & Go 1.27 Hygiene | `pkg/arch_test.go` | 2 | 0 | 0 |
-| Wire Probers (`tlsraw`, `quicdtls`, `sshraw`, `ikev2`, `appframing`, `dnscrypto`, `httpdowngrade`) | 10 files | 17 | 8 | 1 |
-| Transport, Slab Buffers & Engine | 6 files | 15 | 0 | 4 |
-| PKI, Policy, Governance, Intel, Fingerprint & Model | 8 files | 16 | 3 | 3 |
+| Wire Probers (`tlsraw`, `quicdtls`, `sshraw`, `ikev2`, `appframing`, `dnscrypto`, `httpdowngrade`) | 10 files | 16 | 8 | 1 |
+| Transport, Slab Buffers & Engine | 6 files | 12 | 0 | 4 |
+| PKI, Policy, Governance, Intel, Fingerprint & Model | 8 files | 17 | 3 | 3 |
 | Vulnerability Correlation (`compiler`, `engine`, `vercmp`) | 3 files | 3 | 3 | 2 |
-| CLI, Preflight, HTTP/SSE API, gRPC/JSON-RPC & MCP | 5 files | 14 | 0 | 0 |
-| Ground-Truth Range & Live Tool Integrations (`test/forge`, `test/integrations`) | 2 files | 2 | 0 | 0 |
-| **Total** | **35 files** | **69** | **14** | **10** |
+| CLI, Preflight, HTTP/SSE API, Embedded UI, AI Assistant, gRPC/JSON-RPC & MCP | 9 files | 37 | 0 | 0 |
+| Ground-Truth Range, OpenSSL Interop & Live Tool Integrations (`test/forge`, `test/interop`, `test/integrations`) | 3 files | 3 | 0 | 0 |
+| **Total** | **40 files** | **90** | **14** | **10** |
 
 ---
 
