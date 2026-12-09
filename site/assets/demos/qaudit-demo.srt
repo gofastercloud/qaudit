@@ -55,6 +55,13 @@ Export any report as Markdown, JSON, CycloneDX 1.7
 CBOM, SARIF 2.1, or PDF.
 
 10
-00:01:52,381 --> 00:01:58,456
+00:01:53,000 --> 00:02:08,525
+Need remediation guidance? Click Ask AI to open the
+slide-over assistant powered locally by Antigravity
+over ACP. It analyses the live scan transcript and
+streams prioritised fixes without leaving your machine.
+
+11
+00:02:18,366 --> 00:02:24,567
 qaudit is open source under Apache 2.0. Build it
 locally and start auditing in seconds.
