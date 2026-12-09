@@ -262,13 +262,13 @@ func TestTargetsFromEntityProfile_PreservesArbitraryRoleTags(t *testing.T) {
 	}
 }
 
-func TestGoldenEntities_GF01ToGF16_ValidateAndConvertTargets(t *testing.T) {
+func TestGoldenEntities_GF01ToGF18_ValidateAndConvertTargets(t *testing.T) {
 	v, err := validate.New()
 	if err != nil {
 		t.Fatalf("validate.New() error = %v", err)
 	}
 
-	for i := 1; i <= 16; i++ {
+	for i := 1; i <= 18; i++ {
 		name := fmt.Sprintf("testdata/golden/entities/GF-%02d.json", i)
 		t.Run(fmt.Sprintf("GF-%02d", i), func(t *testing.T) {
 			raw, err := secgraphcontracts.GoldenFS.ReadFile(name)

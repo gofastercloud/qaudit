@@ -671,14 +671,14 @@ func TestGoldenParity_GF13_LegacyAndCleartextListeners(t *testing.T) {
 	assertValidFactBundle(t, v, bundle)
 }
 
-func TestGoldenParity_AllFixtures_GF01ToGF16(t *testing.T) {
+func TestGoldenParity_AllFixtures_GF01ToGF18(t *testing.T) {
 	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	v, err := validate.New()
 	if err != nil {
 		t.Fatalf("validate.New() error = %v", err)
 	}
 
-	for i := 1; i <= 16; i++ {
+	for i := 1; i <= 18; i++ {
 		gfID := fmt.Sprintf("GF-%02d", i)
 		t.Run(gfID, func(t *testing.T) {
 			entRaw, err := secgraphcontracts.GoldenFS.ReadFile("testdata/golden/entities/" + gfID + ".json")
@@ -712,7 +712,7 @@ func TestGoldenParity_AllFixtures_GF01ToGF16(t *testing.T) {
 
 			results := buildScanResultsForGoldenFixture(gfID, targets, expected, now)
 			bom := governance.BuildCycloneDX17(governance.CBOMOptions{
-				ToolVersion: "0.2.1-qa",
+				ToolVersion: "0.2.2-qa",
 				TLP:         cdx.TLPClassificationClear,
 			}, results...)
 
@@ -777,6 +777,11 @@ func TestGoldenParity_AllFixtures_GF01ToGF16(t *testing.T) {
 			if expected.LegacyOutboundUnrestrictedProtocols != nil {
 				if got.LegacyOutboundUnrestrictedProtocols == nil || *got.LegacyOutboundUnrestrictedProtocols != *expected.LegacyOutboundUnrestrictedProtocols {
 					t.Errorf("LegacyOutboundUnrestrictedProtocols = %v, want %v", got.LegacyOutboundUnrestrictedProtocols, *expected.LegacyOutboundUnrestrictedProtocols)
+				}
+			}
+			if expected.MTLSClientAuthEndpoints != nil {
+				if got.MTLSClientAuthEndpoints == nil || *got.MTLSClientAuthEndpoints != *expected.MTLSClientAuthEndpoints {
+					t.Errorf("MTLSClientAuthEndpoints = %v, want %v", got.MTLSClientAuthEndpoints, *expected.MTLSClientAuthEndpoints)
 				}
 			}
 
@@ -882,6 +887,34 @@ func buildScanResultsForGoldenFixture(gfID string, targets []model.Target, expec
 				TLS: tlsTx,
 			},
 		})
+	}
+
+	// Ensure fixtures expecting mTLS client auth endpoints populate TLS CertificateRequest wire facts.
+	if expected.MTLSClientAuthEndpoints != nil && *expected.MTLSClientAuthEndpoints > 0 {
+		mtlsCount := 0
+		for _, r := range results {
+			if tls := r.Transcript.TLS; tls != nil && (tls.MTLSClientCertRequested || tls.MTLSClientCertRequired || tls.MTLSPostHandshakeAuth || len(tls.MTLSAcceptableCADNs) > 0) {
+				mtlsCount++
+			}
+		}
+		for i := range results {
+			if mtlsCount >= *expected.MTLSClientAuthEndpoints {
+				break
+			}
+			tls := results[i].Transcript.TLS
+			if tls == nil || tls.MTLSClientCertRequested || tls.MTLSClientCertRequired || tls.MTLSPostHandshakeAuth || len(tls.MTLSAcceptableCADNs) > 0 {
+				continue
+			}
+			tls.MTLSClientCertRequested = true
+			tls.MTLSClientCertRequired = true
+			tls.MTLSAcceptableCADNs = []string{"CN=Sector Root CA"}
+			if useMLDSA87 {
+				tls.MTLSClientSigAlgs = []string{"mldsa87"}
+			} else {
+				tls.MTLSClientSigAlgs = []string{"ecdsa_secp256r1_sha256"}
+			}
+			mtlsCount++
+		}
 	}
 
 	// Adjust classical algorithm / legacy protocol counts for fixtures that expect >1 vuln KEX/Sig or legacy protocols.

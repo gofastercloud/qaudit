@@ -7,7 +7,7 @@ require (
 	github.com/andybalholm/brotli v1.3.0
 	github.com/atoonk/go-afxdp v0.12.0
 	github.com/cloudflare/circl v1.6.5
-	github.com/gofastercloud/secgraph-contracts v0.1.1
+	github.com/gofastercloud/secgraph-contracts v0.1.2
 	github.com/klauspost/compress v1.20.5
 	github.com/knqyf263/go-cpe v0.0.0-20261105105232-0e8dfa8dd44c
 	github.com/miekg/dns v1.1.74
