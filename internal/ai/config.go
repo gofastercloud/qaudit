@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,7 @@ type providerConfig struct {
 	AWSAuthMode string `json:"aws_auth_mode,omitempty"`
 	AWSProfile  string `json:"aws_profile,omitempty"`
 	BinaryPath  string `json:"binary_path,omitempty"`
+	BaseURL     string `json:"base_url,omitempty"`
 }
 
 type aiConfig struct {
@@ -203,6 +205,23 @@ func buildProviderView(meta providerMeta, pc providerConfig, stored map[string]s
 		return view
 	}
 
+	if meta.Kind == "local_http" {
+		view.DefaultBaseURL = meta.DefaultBaseURL
+		view.BaseURL = pc.BaseURL
+		effectiveBase := localHTTPBaseURL(meta.ID, pc, "")
+		key, src := resolveLocalHTTPAPIKey(meta.ID, stored, backend)
+		view.SecretSource = src
+		view.SecretHint = MaskSecret(key)
+		view.Configured = true
+		view.Available = true
+		authNote := "no API key"
+		if key != "" {
+			authNote = "API key configured"
+		}
+		view.StatusNote = fmt.Sprintf("Endpoint: %s (%s)", localHTTPV1Base(effectiveBase), authNote)
+		return view
+	}
+
 	switch meta.ID {
 	case ProviderAnthropic:
 		key, src := resolveAPIKey(stored, backend, secretAnthropicAPIKey, "ANTHROPIC_API_KEY")
@@ -327,6 +346,13 @@ func (m *Manager) UpdateSettings(ctx context.Context, req UpdateSettingsRequest)
 		if req.BinaryPath != nil {
 			pc.BinaryPath = strings.TrimSpace(*req.BinaryPath)
 		}
+		if req.BaseURL != nil {
+			normalized, err := validateLocalBaseURL(*req.BaseURL)
+			if err != nil {
+				return SettingsView{}, err
+			}
+			pc.BaseURL = normalized
+		}
 		m.cfg.Providers[target] = pc
 
 		needSecretUpdate := req.ClearSecret ||
@@ -396,6 +422,10 @@ func apiKeySlot(id ProviderID) string {
 		return secretGeminiAPIKey
 	case ProviderBedrock:
 		return secretBedrockAPIKey
+	case ProviderOllama:
+		return secretOllamaAPIKey
+	case ProviderLMStudio:
+		return secretLMStudioAPIKey
 	default:
 		return ""
 	}
@@ -453,10 +483,14 @@ func (m *Manager) TestConnection(ctx context.Context, provider ProviderID) TestR
 	}
 
 	meta := providerCatalog[id]
-	if meta.Kind == "local" {
+	switch meta.Kind {
+	case "local":
 		return m.testLocalConnection(ctx, id, pc, start)
+	case "local_http":
+		return m.testLocalHTTPConnection(ctx, id, pc, endpoint, start)
+	default:
+		return m.testCloudConnection(ctx, id, pc, endpoint, start)
 	}
-	return m.testCloudConnection(ctx, id, pc, endpoint, start)
 }
 
 // StreamChat streams assistant response deltas for req via onDelta, returning
@@ -475,8 +509,30 @@ func (m *Manager) StreamChat(ctx context.Context, req ChatRequest, onDelta func(
 	}
 
 	meta := providerCatalog[id]
-	if meta.Kind == "local" {
+	switch meta.Kind {
+	case "local":
 		return m.streamLocalChat(ctx, id, pc, req, onDelta)
+	case "local_http":
+		return m.streamLocalHTTPChat(ctx, id, pc, endpoint, req, onDelta)
+	default:
+		return m.streamCloudChat(ctx, id, pc, endpoint, req, onDelta)
 	}
-	return m.streamCloudChat(ctx, id, pc, endpoint, req, onDelta)
+}
+
+func validateLocalBaseURL(raw string) (string, error) {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if trimmed == "" {
+		return "", nil
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		return "", fmt.Errorf("invalid base_url %q: %w", raw, err)
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return "", fmt.Errorf("invalid base_url %q: scheme must be http or https", raw)
+	}
+	if parsed.Host == "" {
+		return "", fmt.Errorf("invalid base_url %q: host is required", raw)
+	}
+	return trimmed, nil
 }

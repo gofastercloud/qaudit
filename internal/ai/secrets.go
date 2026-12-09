@@ -35,6 +35,8 @@ const (
 	secretBedrockAccessKey  = "bedrock.aws_access_key_id"
 	secretBedrockSecretKey  = "bedrock.aws_secret_access_key"
 	secretBedrockSessionTok = "bedrock.aws_session_token"
+	secretOllamaAPIKey      = "ollama.api_key"
+	secretLMStudioAPIKey    = "lmstudio.api_key"
 )
 
 type secretStore struct {

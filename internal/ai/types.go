@@ -16,6 +16,8 @@ const (
 	ProviderOpenAI      ProviderID = "openai"
 	ProviderGemini      ProviderID = "gemini"
 	ProviderBedrock     ProviderID = "bedrock"
+	ProviderOllama      ProviderID = "ollama"
+	ProviderLMStudio    ProviderID = "lmstudio"
 	ProviderAntigravity ProviderID = "antigravity"
 	ProviderClaudeCode  ProviderID = "claude_code"
 	ProviderCodex       ProviderID = "codex"
@@ -31,10 +33,12 @@ type Message struct {
 type ProviderView struct {
 	ID               ProviderID `json:"id"`
 	Label            string     `json:"label"`
-	Kind             string     `json:"kind"` // "cloud" or "local"
+	Kind             string     `json:"kind"` // "cloud", "local", or "local_http"
 	Model            string     `json:"model,omitempty"`
 	DefaultModel     string     `json:"default_model,omitempty"`
 	SuggestedModels  []string   `json:"suggested_models,omitempty"`
+	BaseURL          string     `json:"base_url,omitempty"`
+	DefaultBaseURL   string     `json:"default_base_url,omitempty"`
 	Configured       bool       `json:"configured"`
 	SecretHint       string     `json:"secret_hint,omitempty"`
 	SecretSource     string     `json:"secret_source,omitempty"` // "keychain", "encrypted_file", "env", "cli", "none"
@@ -71,15 +75,17 @@ type UpdateSettingsRequest struct {
 	AWSSecretAccessKey *string     `json:"aws_secret_access_key,omitempty"`
 	AWSSessionToken    *string     `json:"aws_session_token,omitempty"`
 	BinaryPath         *string     `json:"binary_path,omitempty"`
+	BaseURL            *string     `json:"base_url,omitempty"`
 }
 
 // TestResult reports connectivity and readiness for a single AI provider.
 type TestResult struct {
-	OK        bool       `json:"ok"`
-	Provider  ProviderID `json:"provider"`
-	Model     string     `json:"model,omitempty"`
-	LatencyMs int64      `json:"latency_ms"`
-	Message   string     `json:"message"`
+	OK               bool       `json:"ok"`
+	Provider         ProviderID `json:"provider"`
+	Model            string     `json:"model,omitempty"`
+	LatencyMs        int64      `json:"latency_ms"`
+	Message          string     `json:"message"`
+	DiscoveredModels []string   `json:"discovered_models,omitempty"`
 }
 
 // ChatRequest requests a streaming chat completion, optionally grounded in a ScanResult.
@@ -103,6 +109,7 @@ type providerMeta struct {
 	Label           string
 	Kind            string
 	DefaultModel    string
+	DefaultBaseURL  string
 	SuggestedModels []string
 	DefaultRegion   string
 }
@@ -112,6 +119,8 @@ var providerOrder = []ProviderID{
 	ProviderOpenAI,
 	ProviderGemini,
 	ProviderBedrock,
+	ProviderOllama,
+	ProviderLMStudio,
 	ProviderAntigravity,
 	ProviderClaudeCode,
 	ProviderCodex,
@@ -160,6 +169,31 @@ var providerCatalog = map[ProviderID]providerMeta{
 			"us.anthropic.claude-sonnet-4-20250514-v1:0",
 			"us.anthropic.claude-3-5-haiku-20241022-v1:0",
 			"us.amazon.nova-pro-v1:0",
+		},
+	},
+	ProviderOllama: {
+		ID:             ProviderOllama,
+		Label:          "Ollama (Local)",
+		Kind:           "local_http",
+		DefaultBaseURL: "http://127.0.0.1:11434",
+		DefaultModel:   "llama3.2",
+		SuggestedModels: []string{
+			"llama3.2",
+			"qwen2.5-coder:7b",
+			"deepseek-r1:8b",
+			"mistral",
+		},
+	},
+	ProviderLMStudio: {
+		ID:             ProviderLMStudio,
+		Label:          "LM Studio (Local)",
+		Kind:           "local_http",
+		DefaultBaseURL: "http://127.0.0.1:1234",
+		DefaultModel:   "local-model",
+		SuggestedModels: []string{
+			"local-model",
+			"qwen2.5-coder-7b-instruct",
+			"meta-llama-3.1-8b-instruct",
 		},
 	},
 	ProviderAntigravity: {

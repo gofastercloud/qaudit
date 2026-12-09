@@ -45,6 +45,10 @@
                 <option value="gemini">Google Gemini</option>
                 <option value="bedrock">AWS Bedrock</option>
               </optgroup>
+              <optgroup label="Local Servers (OpenAI-Compatible)">
+                <option value="ollama">Ollama (Local)</option>
+                <option value="lmstudio">LM Studio (Local)</option>
+              </optgroup>
               <optgroup label="Local AI (CLI / ACP)">
                 <option value="antigravity">Antigravity (ACP)</option>
                 <option value="claude_code">Claude Code</option>
@@ -200,6 +204,47 @@
                 spellcheck="false"
                 placeholder="Auto-detect from PATH"
               >
+            </div>
+          </div>
+
+          <div id="ai-local-http-fields" class="ai-field-stack" hidden>
+            <div class="ai-local-status-box">
+              <p id="ai-local-http-status" class="ai-local-status"></p>
+              <p class="field-hint">Connects to your local OpenAI-compatible server. Click Test to discover installed models.</p>
+            </div>
+            <div class="field-group">
+              <label for="ai-local-http-base-url" class="field-label">Base URL</label>
+              <input
+                id="ai-local-http-base-url"
+                type="url"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="http://127.0.0.1:11434"
+              >
+            </div>
+            <div class="field-group">
+              <label for="ai-local-http-model" class="field-label">Model</label>
+              <input
+                id="ai-local-http-model"
+                type="text"
+                list="ai-model-suggestions"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Default model"
+              >
+            </div>
+            <div class="field-group">
+              <div class="field-label-row">
+                <label for="ai-local-http-api-key" class="field-label">API key (optional)</label>
+                <button type="button" id="ai-local-http-clear-btn" class="text-action" hidden>Clear key</button>
+              </div>
+              <input
+                id="ai-local-http-api-key"
+                type="password"
+                autocomplete="off"
+                placeholder="Optional Bearer token"
+              >
+              <p id="ai-local-http-secret-status" class="field-hint"></p>
             </div>
           </div>
 
