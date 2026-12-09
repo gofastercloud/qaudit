@@ -107,4 +107,7 @@ func TestEmbeddedAssetsHygiene(t *testing.T) {
 	if strings.Contains(string(cssData), "transition: all") {
 		t.Errorf("assets/styles.css contains transition: all")
 	}
+	if !strings.Contains(string(cssData), "[hidden]") {
+		t.Errorf("assets/styles.css must explicitly enforce [hidden] { display: none !important; } so flex/grid rules do not override HTML hidden")
+	}
 }
