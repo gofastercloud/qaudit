@@ -106,6 +106,34 @@ func (s *Server) registerResourcesAndPrompts() {
 			},
 		}, nil
 	})
+
+	s.mcpServer.AddPrompt(&mcpsdk.Prompt{
+		Name:        "policy_generator",
+		Title:       "Natural-Language Policy Generator",
+		Description: "Convert plain-English compliance, PQC, WebPKI, or remediation SLA requirements into validated qaudit --policy profiles and CLI/API scan commands.",
+		Arguments: []*mcpsdk.PromptArgument{
+			{Name: "requirements", Description: "Plain-English compliance, PQC, WebPKI, or CI/SLA requirements", Required: true},
+			{Name: "target_environment", Description: "Optional target environment or jurisdiction context", Required: false},
+		},
+	}, func(_ context.Context, req *mcpsdk.GetPromptRequest) (*mcpsdk.GetPromptResult, error) {
+		requirements := req.Params.Arguments["requirements"]
+		targetEnv := req.Params.Arguments["target_environment"]
+		envClause := ""
+		if strings.TrimSpace(targetEnv) != "" {
+			envClause = fmt.Sprintf(" Target environment: %s.", targetEnv)
+		}
+		return &mcpsdk.GetPromptResult{
+			Description: "Generate validated qaudit policy profiles and scan command from natural-language requirements",
+			Messages: []*mcpsdk.PromptMessage{
+				{
+					Role: "user",
+					Content: &mcpsdk.TextContent{
+						Text: fmt.Sprintf("Translate these requirements into a validated qaudit policy configuration: %s.%s First invoke qaudit_generate_policy, then inspect each matching qaudit://policies/{profile_id} resource to verify profile metadata, and return the final --policy string and copy-pasteable qaudit scan command.", requirements, envClause),
+					},
+				},
+			},
+		}, nil
+	})
 }
 
 func (s *Server) handleReadScanArtifact(kind, mime string) mcpsdk.ResourceHandler {

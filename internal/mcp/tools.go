@@ -267,6 +267,19 @@ func (s *Server) registerTools() {
 			OpenWorldHint:   boolPtr(false),
 		},
 	}, s.handleDBStatus)
+
+	// 9. qaudit_generate_policy
+	mcpsdk.AddTool(s.mcpServer, &mcpsdk.Tool{
+		Name:        "qaudit_generate_policy",
+		Description: "Translate natural-language compliance, PQC, WebPKI, or remediation SLA requirements into validated qaudit --policy profiles, CLI flags, and normative rationale.",
+		Annotations: &mcpsdk.ToolAnnotations{
+			Title:           "Generate Compliance Policy",
+			ReadOnlyHint:    true,
+			DestructiveHint: boolPtr(false),
+			IdempotentHint:  true,
+			OpenWorldHint:   boolPtr(false),
+		},
+	}, s.handleGeneratePolicy)
 }
 
 func (s *Server) handleScanTarget(ctx context.Context, _ *mcpsdk.CallToolRequest, in ScanTargetInput) (*mcpsdk.CallToolResult, ScanTargetOutput, error) {

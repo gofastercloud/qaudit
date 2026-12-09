@@ -24,7 +24,9 @@ import (
 	"time"
 
 	"github.com/gofastercloud/qaudit/pkg/model"
+	"github.com/gofastercloud/qaudit/pkg/policy"
 	"github.com/modelcontextprotocol/go-sdk/auth"
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func startLocalSelfSignedTLSServer(t *testing.T, cn string) (string, uint16) {
@@ -421,5 +423,216 @@ func TestHTTPCancellationPropagationOnAbortedPOST(t *testing.T) {
 	case <-ctxCanceled:
 	case <-time.After(2 * time.Second):
 		t.Fatal("aborted HTTP POST did not cancel in-flight MCP handler context")
+	}
+}
+
+func TestGeneratePolicyScenariosAndValidation(t *testing.T) {
+	validSet := make(map[string]bool, len(policy.DefaultPolicies))
+	for _, p := range policy.DefaultPolicies {
+		validSet[p] = true
+	}
+
+	assertHasAll := func(t *testing.T, got []string, want ...string) {
+		t.Helper()
+		have := make(map[string]bool, len(got))
+		for _, g := range got {
+			if !validSet[g] {
+				t.Fatalf("emitted invalid policy ID %q", g)
+			}
+			have[g] = true
+		}
+		for _, w := range want {
+			if !have[w] {
+				t.Fatalf("expected %q in %v", w, got)
+			}
+		}
+	}
+
+	t.Run("AU ASD ISM + Chrome 47-day + KEV CI", func(t *testing.T) {
+		out, err := GeneratePolicy(GeneratePolicyInput{
+			Description:       "Australian government public API needing 2030 PQC readiness, Chrome 47-day cert compliance, and fail CI on CISA KEV",
+			IncludeCLIExample: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertHasAll(t, out.Policies, "cabf-2026", "chrome-164", "asd-ism-2030")
+		if out.PolicyFlag != "--policy cabf-2026,chrome-164,asd-ism-2030" {
+			t.Fatalf("unexpected policy_flag: %q", out.PolicyFlag)
+		}
+		assertHasAllFlags := false
+		for _, f := range out.RecommendedFlags {
+			if f == "--fail-on-kev" {
+				assertHasAllFlags = true
+			}
+		}
+		if !assertHasAllFlags {
+			t.Fatalf("expected --fail-on-kev in %v", out.RecommendedFlags)
+		}
+		if out.APIExample == nil || out.CLICommand == "" {
+			t.Fatalf("expected cli_command and api_example, got cli=%q api=%v", out.CLICommand, out.APIExample)
+		}
+	})
+
+	t.Run("Five Eyes", func(t *testing.T) {
+		out, err := GeneratePolicy(GeneratePolicyInput{
+			Description:   "Global government Five Eyes PQC readiness audit",
+			Jurisdictions: []string{"FiveEyes"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertHasAll(t, out.Policies, "nist-ir-8547", "nsa-cnsa-2.0", "asd-ism-2030", "uk-ncsc-2035", "canada-itsm-40-001", "nzism-pqc")
+		if out.PolicyFlag != "--policy nist-ir-8547,nsa-cnsa-2.0,asd-ism-2030,uk-ncsc-2035,canada-itsm-40-001,nzism-pqc" {
+			t.Fatalf("unexpected Five Eyes policy_flag: %q", out.PolicyFlag)
+		}
+	})
+
+	t.Run("Chrome 47-day + KEV CI gate", func(t *testing.T) {
+		out, err := GeneratePolicy(GeneratePolicyInput{
+			Description: "Public ecommerce HTTPS needing Chrome 47-day validity, blocking CI gate on high severity and CISA KEV, SARIF for GitHub Code Scanning",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertHasAll(t, out.Policies, "cabf-2026", "chrome-164")
+		wantFlags := map[string]bool{"--fail-on-kev": false, "--fail-on-severity HIGH": false, "--format sarif": false}
+		for _, f := range out.RecommendedFlags {
+			if _, ok := wantFlags[f]; ok {
+				wantFlags[f] = true
+			}
+		}
+		for k, seen := range wantFlags {
+			if !seen {
+				t.Fatalf("missing expected flag %q in %v", k, out.RecommendedFlags)
+			}
+		}
+	})
+
+	t.Run("UK NCSC + CBOM + offline + gentle", func(t *testing.T) {
+		out, err := GeneratePolicy(GeneratePolicyInput{
+			Description: "UK NCSC PQC compliance for air-gapped sensitive production outputting CycloneDX CBOM with TLP AMBER",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertHasAll(t, out.Policies, "uk-ncsc-2035")
+		wantFlags := map[string]bool{"--format cbom17": false, "--tlp AMBER": false, "--offline": false, "--gentle": false}
+		for _, f := range out.RecommendedFlags {
+			if _, ok := wantFlags[f]; ok {
+				wantFlags[f] = true
+			}
+		}
+		for k, seen := range wantFlags {
+			if !seen {
+				t.Fatalf("missing expected flag %q in %v", k, out.RecommendedFlags)
+			}
+		}
+	})
+
+	t.Run("Generic fallback + out-of-lane hint", func(t *testing.T) {
+		out, err := GeneratePolicy(GeneratePolicyInput{
+			Description: "Check our servers for exploit pentest and general TLS posture",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.PolicyFlag != "--policy cabf-2026,chrome-164,nist-ir-8547" {
+			t.Fatalf("expected baseline fallback, got %q", out.PolicyFlag)
+		}
+		if len(out.UnmatchedHints) == 0 {
+			t.Fatal("expected out-of-lane hint for exploit/pentest request")
+		}
+	})
+}
+
+func TestMCPGeneratePolicyToolAndPromptSession(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	srv := NewServer(Config{})
+	client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test-client", Version: "1.0.0"}, nil)
+	serverTransport, clientTransport := mcpsdk.NewInMemoryTransports()
+
+	if _, err := srv.mcpServer.Connect(ctx, serverTransport, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := client.Connect(ctx, clientTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+
+	toolsRes, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundTool := false
+	for _, tl := range toolsRes.Tools {
+		if tl.Name == "qaudit_generate_policy" {
+			foundTool = true
+			break
+		}
+	}
+	if !foundTool {
+		t.Fatal("qaudit_generate_policy not listed in tools/list")
+	}
+
+	callRes, err := session.CallTool(ctx, &mcpsdk.CallToolParams{
+		Name: "qaudit_generate_policy",
+		Arguments: map[string]any{
+			"description":         "Australian government public API needing 2030 PQC readiness, Chrome 47-day cert compliance, and fail CI on CISA KEV",
+			"include_cli_example": true,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if callRes.IsError {
+		t.Fatalf("unexpected tool error: %+v", callRes)
+	}
+	raw, err := json.Marshal(callRes.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out GeneratePolicyOutput
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.PolicyFlag != "--policy cabf-2026,chrome-164,asd-ism-2030" {
+		t.Fatalf("unexpected MCP tool output: %+v", out)
+	}
+
+	promptsRes, err := session.ListPrompts(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundPrompt := false
+	for _, pr := range promptsRes.Prompts {
+		if pr.Name == "policy_generator" {
+			foundPrompt = true
+			break
+		}
+	}
+	if !foundPrompt {
+		t.Fatal("policy_generator prompt not listed in prompts/list")
+	}
+
+	promptRes, err := session.GetPrompt(ctx, &mcpsdk.GetPromptParams{
+		Name: "policy_generator",
+		Arguments: map[string]string{
+			"requirements":       "UK NCSC PQC and CBOM",
+			"target_environment": "air-gapped production",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(promptRes.Messages) == 0 {
+		t.Fatal("expected prompt messages from policy_generator")
+	}
+	tc, ok := promptRes.Messages[0].Content.(*mcpsdk.TextContent)
+	if !ok || !strings.Contains(tc.Text, "qaudit_generate_policy") {
+		t.Fatalf("unexpected prompt message content: %+v", promptRes.Messages[0].Content)
 	}
 }
