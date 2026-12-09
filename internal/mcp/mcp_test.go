@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
@@ -23,9 +24,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gofastercloud/qaudit/pkg/model"
-	"github.com/modelcontextprotocol/go-sdk/auth"
-	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/gofastercloud/secgraph-contracts/pkg/contracts"
+	"github.com/gofastercloud/secgraph-contracts/pkg/validate"
 )
 
 func startLocalSelfSignedTLSServer(t *testing.T, cn string) (string, uint16) {
@@ -177,13 +177,12 @@ func TestStatelessHTTPDiscoverToolsCallAndResourceLink(t *testing.T) {
 		t.Fatal("expected non-loopback unauthenticated MCP bind to fail closed")
 	}
 
-	// 3. Stateless server/discover without prior initialize.
-	withMeta := func(method string, params map[string]any, id any) string {
+	withMeta := func(method string, params map[string]any, id any, protoVer string) string {
 		if params == nil {
 			params = map[string]any{}
 		}
 		params["_meta"] = map[string]any{
-			"io.modelcontextprotocol/protocolVersion":    "2026-07-28",
+			"io.modelcontextprotocol/protocolVersion":    protoVer,
 			"io.modelcontextprotocol/clientInfo":         map[string]any{"name": "test-client", "version": "1.0"},
 			"io.modelcontextprotocol/clientCapabilities": map[string]any{},
 		}
@@ -196,22 +195,26 @@ func TestStatelessHTTPDiscoverToolsCallAndResourceLink(t *testing.T) {
 		return string(b)
 	}
 
-	postMCP := func(body string) (*http.Response, string) {
+	postMCP := func(body, protoVer string) (*http.Response, string) {
 		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/mcp", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "application/json, text/event-stream")
-		req.Header.Set("MCP-Protocol-Version", "2026-07-28")
+		req.Header.Set("MCP-Protocol-Version", protoVer)
 		var env jsonrpcEnvelope
 		if json.Unmarshal([]byte(body), &env) == nil && env.Method != "" {
 			req.Header.Set("Mcp-Method", env.Method)
 			switch env.Method {
 			case "tools/call":
-				var p struct{ Name string `json:"name"` }
+				var p struct {
+					Name string `json:"name"`
+				}
 				if json.Unmarshal(env.Params, &p) == nil && p.Name != "" {
 					req.Header.Set("Mcp-Name", p.Name)
 				}
 			case "resources/read":
-				var p struct{ URI string `json:"uri"` }
+				var p struct {
+					URI string `json:"uri"`
+				}
 				if json.Unmarshal(env.Params, &p) == nil && p.URI != "" {
 					req.Header.Set("Mcp-Name", p.URI)
 				}
@@ -226,52 +229,66 @@ func TestStatelessHTTPDiscoverToolsCallAndResourceLink(t *testing.T) {
 		return resp, string(b)
 	}
 
-	resp, body := postMCP(withMeta("server/discover", nil, 1))
-	if resp.StatusCode != 200 || !strings.Contains(body, `"qaudit"`) {
-		t.Fatalf("server/discover failed: status=%d body=%s", resp.StatusCode, body)
-	}
-	if resp.Header.Get("Mcp-Session-Id") != "" {
-		t.Fatalf("stateless HTTP returned unexpected Mcp-Session-Id: %q", resp.Header.Get("Mcp-Session-Id"))
-	}
-
-	// 4. tools/list verifying all 8 tools.
-	_, listBody := postMCP(withMeta("tools/list", nil, 2))
-	for _, toolName := range []string{
-		"qaudit_scan_target", "qaudit_sweep_estate", "qaudit_ct_discover",
-		"qaudit_enrich_ip", "qaudit_check_ari", "qaudit_diff_cbom",
-		"qaudit_explain_rule", "qaudit_db_status",
+	// 3. Stateless server/discover (2026-07-28) and initialize (2025-11-25).
+	for _, tc := range []struct {
+		protoVer string
+		method   string
+		params   map[string]any
+	}{
+		{"2026-07-28", "server/discover", nil},
+		{"2025-11-25", "initialize", map[string]any{
+			"protocolVersion": "2025-11-25",
+			"capabilities":    map[string]any{},
+			"clientInfo":      map[string]any{"name": "test-client", "version": "1.0"},
+		}},
 	} {
-		if !strings.Contains(listBody, toolName) {
-			t.Fatalf("missing tool %s in tools/list: %s", toolName, listBody)
+		resp, body := postMCP(withMeta(tc.method, tc.params, 1, tc.protoVer), tc.protoVer)
+		if resp.StatusCode != 200 || !strings.Contains(body, `"qaudit"`) {
+			t.Fatalf("%s (%s) failed: status=%d body=%s", tc.method, tc.protoVer, resp.StatusCode, body)
+		}
+		if resp.Header.Get("Mcp-Session-Id") != "" {
+			t.Fatalf("stateless HTTP returned unexpected Mcp-Session-Id: %q", resp.Header.Get("Mcp-Session-Id"))
+		}
+		if resp.Header.Get("MCP-Protocol-Version") != tc.protoVer {
+			t.Fatalf("expected MCP-Protocol-Version=%s, got %q", tc.protoVer, resp.Header.Get("MCP-Protocol-Version"))
 		}
 	}
 
-	// 5. qaudit_explain_rule + qaudit_db_status.
-	_, expBody := postMCP(withMeta("tools/call", map[string]any{
-		"name":      "qaudit_explain_rule",
-		"arguments": map[string]any{"rule_id": "WEBPKI_2027_CLIENT_AUTH_EKU"},
-	}, 3))
-	if !strings.Contains(expBody, "Chrome Root Program Policy v1.8") {
-		t.Fatalf("unexpected explain output: %s", expBody)
+	// 4. tools/list verifying ONLY the 3 focused sensor tools are exposed.
+	_, listBody := postMCP(withMeta("tools/list", nil, 2, "2026-07-28"), "2026-07-28")
+	var listRPC struct {
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
 	}
-	_, dbBody := postMCP(withMeta("tools/call", map[string]any{
-		"name":      "qaudit_db_status",
-		"arguments": map[string]any{},
-	}, 4))
-	if !strings.Contains(dbBody, "available_policies") {
-		t.Fatalf("unexpected db_status output: %s", dbBody)
+	if err := json.Unmarshal([]byte(listBody), &listRPC); err != nil {
+		t.Fatalf("unmarshal tools/list: %v (%s)", err, listBody)
+	}
+	if len(listRPC.Result.Tools) != 3 {
+		t.Fatalf("expected exactly 3 MCP tools, got %d: %+v", len(listRPC.Result.Tools), listRPC.Result.Tools)
+	}
+	for _, removed := range []string{
+		"qaudit_ct_discover", "qaudit_enrich_ip", "qaudit_explain_rule",
+		"qaudit_generate_policy", "qaudit_check_ari", "qaudit_diff_cbom",
+		"qaudit_db_status", "qaudit_sweep_estate", "qaudit_scan_target",
+	} {
+		if strings.Contains(listBody, removed) {
+			t.Fatalf("removed tool %s still present in tools/list", removed)
+		}
 	}
 
-	// 6. qaudit_scan_target against local mock TLS server & read ResourceLink URI.
+	// 5. scan_endpoint against local mock TLS server (integer port arg for v1.9.1) & read ResourceLink URI.
 	respScan, scanBody := postMCP(withMeta("tools/call", map[string]any{
-		"name": "qaudit_scan_target",
+		"name": "scan_endpoint",
 		"arguments": map[string]any{
 			"target":  host,
 			"port":    port,
 			"offline": true,
 		},
-	}, 5))
-	if respScan.Header.Get("Mcp-Name") != "qaudit_scan_target" {
+	}, 5, "2026-07-28"), "2026-07-28")
+	if respScan.Header.Get("Mcp-Name") != "scan_endpoint" {
 		t.Fatalf("expected Mcp-Name header, got %q", respScan.Header.Get("Mcp-Name"))
 	}
 	if !strings.Contains(scanBody, "untrusted_wire_data") {
@@ -279,109 +296,137 @@ func TestStatelessHTTPDiscoverToolsCallAndResourceLink(t *testing.T) {
 	}
 	var rpcScan struct {
 		Result struct {
-			StructuredContent ScanTargetOutput `json:"structuredContent"`
+			StructuredContent ScanEndpointOutput `json:"structuredContent"`
 		} `json:"result"`
 	}
 	if err := json.Unmarshal([]byte(scanBody), &rpcScan); err != nil {
 		t.Fatal(err)
 	}
-	if len(rpcScan.Result.StructuredContent.ResourceLinks) == 0 {
-		t.Fatalf("expected resource links in structuredContent: %+v", rpcScan.Result.StructuredContent)
+	scOut := rpcScan.Result.StructuredContent
+	if scOut.CBOMSerialNumber == "" {
+		t.Fatalf("expected non-empty CBOMSerialNumber")
 	}
-	cbomURI := rpcScan.Result.StructuredContent.ResourceLinks[0].URI
-	_, readResBody := postMCP(withMeta("resources/read", map[string]any{"uri": cbomURI}, 6))
+	if scOut.CryptoPostureFacts.MinTLSVersion != "1.3" {
+		t.Fatalf("expected MinTLSVersion=1.3, got %q", scOut.CryptoPostureFacts.MinTLSVersion)
+	}
+	if len(scOut.ResourceLinks) == 0 {
+		t.Fatalf("expected resource links in structuredContent: %+v", scOut)
+	}
+	cbomURI := scOut.ResourceLinks[0].URI
+	_, readResBody := postMCP(withMeta("resources/read", map[string]any{"uri": cbomURI}, 6, "2026-07-28"), "2026-07-28")
 	if !strings.Contains(readResBody, "CycloneDX") {
 		t.Fatalf("expected CycloneDX content from %s, got %s", cbomURI, readResBody)
 	}
 
-	// 7. Also verify Stored ScanResult IPInfo/EPSS attribution fields work via RecordScanResult + qaudit_diff_cbom.
-	_ = model.IPInfoAttribution
+	// 6. summarize_cbom_facts by scan_id.
+	_, sumBody := postMCP(withMeta("tools/call", map[string]any{
+		"name":      "summarize_cbom_facts",
+		"arguments": map[string]any{"scan_id": scOut.ScanID},
+	}, 7, "2025-11-25"), "2025-11-25")
+	var rpcSum struct {
+		Result struct {
+			StructuredContent SummarizeCBOMFactsOutput `json:"structuredContent"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(sumBody), &rpcSum); err != nil {
+		t.Fatalf("unmarshal summarize_cbom_facts: %v (%s)", err, sumBody)
+	}
+	if rpcSum.Result.StructuredContent.CryptoPostureFacts.CBOMSerialNumber != scOut.CBOMSerialNumber {
+		t.Fatalf("summarize_cbom_facts serial = %q, want %q",
+			rpcSum.Result.StructuredContent.CryptoPostureFacts.CBOMSerialNumber, scOut.CBOMSerialNumber)
+	}
 }
 
-func TestTasksAsyncApprovalLifecycleAndCallerSubIsolation(t *testing.T) {
-	srv := NewServer(Config{
-		Scope: &ScopePolicy{AllowPrivate: true},
-	})
-	h, err := srv.HTTPHandler(HTTPOptions{
-		BindAddress:  "127.0.0.1:0",
-		JSONResponse: true,
-		TokenVerifier: func(_ context.Context, tok string, _ *http.Request) (*auth.TokenInfo, error) {
-			return &auth.TokenInfo{UserID: tok, Expiration: time.Now().Add(time.Hour)}, nil
+func TestMCPScanEntityProfileAndScopeEnforcement(t *testing.T) {
+	host, port := startLocalSelfSignedTLSServer(t, "entity.example.test")
+
+	profile := contracts.EntityProfile{
+		SchemaVersion: contracts.SchemaVersion,
+		EntityID:      "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		AustralianRegistration: contracts.AustralianRegistration{
+			ABN:        "51824753556",
+			LegalName:  "Test Utility Pty Ltd",
+			EntityType: "PTY_LTD",
+			State:      "NSW",
+			Postcode:   "2000",
 		},
-	})
+		CorporateHierarchy: []contracts.CorporateHierarchyNode{},
+		SanctionsAndFOCI: contracts.SanctionsAndFOCI{
+			MatchedListRefs:       []string{},
+			UltimateParentCountry: "AU",
+			FOCIRiskTier:          "NONE",
+			FOCITriggers:          []string{},
+		},
+		DigitalFootprint: contracts.DigitalFootprint{
+			VerifiedDomains: []contracts.VerifiedDomain{},
+			Endpoints: []contracts.DiscoveredEndpoint{
+				{
+					FQDN:               host,
+					IP:                 host,
+					Port:               int(port),
+					ServiceRole:        "DER_CSIP_GATEWAY",
+					HostingCountryISO2: "AU",
+					DiscoverySource:    "CT_LIVE",
+				},
+			},
+		},
+	}
+	profileRaw, err := json.Marshal(profile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(h)
-	defer ts.Close()
 
-	// Expand > 64 hosts via /25 (126 hosts).
-	postAs := func(sub, body string) string {
-		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/mcp", strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+sub)
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "application/json, text/event-stream")
-		req.Header.Set("MCP-Protocol-Version", "2026-07-28")
-		var env jsonrpcEnvelope
-		if json.Unmarshal([]byte(body), &env) == nil && env.Method != "" {
-			req.Header.Set("Mcp-Method", env.Method)
-			switch env.Method {
-			case "tools/call":
-				var p struct{ Name string `json:"name"` }
-				if json.Unmarshal(env.Params, &p) == nil && p.Name != "" {
-					req.Header.Set("Mcp-Name", p.Name)
-				}
-			case "resources/read":
-				var p struct{ URI string `json:"uri"` }
-				if json.Unmarshal(env.Params, &p) == nil && p.URI != "" {
-					req.Header.Set("Mcp-Name", p.URI)
-				}
-			}
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(resp.Body)
-		return string(b)
+	// 1. SSRF enforcement: private IP must be rejected when AllowPrivate=false.
+	blockedSrv := NewServer(Config{Scope: &ScopePolicy{AllowPrivate: false}})
+	if _, _, err := blockedSrv.handleScanEntityProfile(context.Background(), nil, ScanEntityProfileInput{
+		EntityProfileJSON: string(profileRaw),
+		Offline:           true,
+	}); err == nil {
+		t.Fatalf("expected SSRF ScopePolicy rejection for private IP %s", host)
 	}
 
-	sweepBody := postAs("alice", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}},"name":"qaudit_sweep_estate","arguments":{"targets":["192.0.2.0/25"]}}}`)
-	var sweepResp struct {
-		Result struct {
-			StructuredContent SweepEstateOutput `json:"structuredContent"`
-		} `json:"result"`
+	// 2. Allowed scan_entity_profile produces schema-valid FactBundle.
+	allowedSrv := NewServer(Config{Scope: &ScopePolicy{AllowPrivate: true}})
+	_, out, err := allowedSrv.handleScanEntityProfile(context.Background(), nil, ScanEntityProfileInput{
+		EntityProfileJSON: string(profileRaw),
+		Offline:           true,
+	})
+	if err != nil {
+		t.Fatalf("handleScanEntityProfile() error = %v", err)
 	}
-	if err := json.Unmarshal([]byte(sweepBody), &sweepResp); err != nil {
+	if out.ScannedTargets != 1 {
+		t.Fatalf("ScannedTargets = %d, want 1", out.ScannedTargets)
+	}
+	if out.EntityID != profile.EntityID {
+		t.Fatalf("EntityID = %q, want %q", out.EntityID, profile.EntityID)
+	}
+	v, err := validate.New()
+	if err != nil {
 		t.Fatal(err)
 	}
-	task := sweepResp.Result.StructuredContent
-	if task.Status != TaskStatusInputRequired || task.RequestState == "" {
-		t.Fatalf("expected input_required + signed requestState for >64 hosts, got %+v", task)
+	bundleRaw, _ := json.Marshal(out.FactBundle)
+	if _, err := v.ValidateFactBundle(bundleRaw); err != nil {
+		t.Fatalf("FactBundle schema validation failed: %v", err)
+	}
+	if len(out.ResourceLinks) == 0 {
+		t.Fatalf("expected resource links from scan_entity_profile")
 	}
 
-	// Cross-user polling by "bob" must be denied cleanly.
-	bobGet := postAs("bob", `{"jsonrpc":"2.0","id":2,"method":"tasks/get","params":{"taskId":"`+task.TaskID+`"}}`)
-	if !strings.Contains(bobGet, `"error"`) {
-		t.Fatalf("expected cross-user tasks/get rejection, got %s", bobGet)
+	// 3. Verify summarize_cbom_facts with raw cbom_json.
+	cbomRaw, ok := allowedSrv.artifacts.Get(out.ScanID, "cbom")
+	if !ok {
+		t.Fatalf("expected stored CBOM for scan_id %s", out.ScanID)
 	}
-
-	// Tampered requestState rejected.
-	tampered := postAs("alice", `{"jsonrpc":"2.0","id":3,"method":"tasks/update","params":{"taskId":"`+task.TaskID+`","requestState":"tampered.token","approved":true}}`)
-	if !strings.Contains(tampered, `"error"`) {
-		t.Fatalf("expected tampered requestState rejection, got %s", tampered)
+	_, sumOut, err := allowedSrv.handleSummarizeCBOMFacts(context.Background(), nil, SummarizeCBOMFactsInput{
+		CBOMJSON: string(cbomRaw),
+	})
+	if err != nil {
+		t.Fatalf("handleSummarizeCBOMFacts(cbom_json) error = %v", err)
 	}
-
-	// Valid confirmation starts working task, then tasks/cancel cancels it cleanly.
-	updateBody := postAs("alice", `{"jsonrpc":"2.0","id":4,"method":"tasks/update","params":{"taskId":"`+task.TaskID+`","requestState":"`+task.RequestState+`","approved":true}}`)
-	if !strings.Contains(updateBody, `"working"`) {
-		t.Fatalf("expected working transition after tasks/update, got %s", updateBody)
+	if sumOut.CryptoPostureFacts.CBOMSerialNumber != out.CBOMSerialNumber {
+		t.Fatalf("CBOMSerialNumber = %q, want %q", sumOut.CryptoPostureFacts.CBOMSerialNumber, out.CBOMSerialNumber)
 	}
-	cancelBody := postAs("alice", `{"jsonrpc":"2.0","id":5,"method":"tasks/cancel","params":{"taskId":"`+task.TaskID+`"}}`)
-	if !strings.Contains(cancelBody, `"cancelled"`) {
-		t.Fatalf("expected cancelled after tasks/cancel, got %s", cancelBody)
-	}
+	_ = fmt.Sprintf("verified %s", out.ScanID)
 }
 
 func TestHTTPCancellationPropagationOnAbortedPOST(t *testing.T) {
@@ -404,12 +449,12 @@ func TestHTTPCancellationPropagationOnAbortedPOST(t *testing.T) {
 	defer ts.Close()
 
 	reqCtx, reqCancel := context.WithCancel(context.Background())
-	req, _ := http.NewRequestWithContext(reqCtx, http.MethodPost, ts.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}},"name":"qaudit_db_status","arguments":{}}}`))
+	req, _ := http.NewRequestWithContext(reqCtx, http.MethodPost, ts.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}},"name":"summarize_cbom_facts","arguments":{"scan_id":"nonexistent"}}}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("MCP-Protocol-Version", "2026-07-28")
 	req.Header.Set("Mcp-Method", "tools/call")
-	req.Header.Set("Mcp-Name", "qaudit_db_status")
+	req.Header.Set("Mcp-Name", "summarize_cbom_facts")
 
 	go func() {
 		_, _ = http.DefaultClient.Do(req)
@@ -422,252 +467,5 @@ func TestHTTPCancellationPropagationOnAbortedPOST(t *testing.T) {
 	case <-ctxCanceled:
 	case <-time.After(2 * time.Second):
 		t.Fatal("aborted HTTP POST did not cancel in-flight MCP handler context")
-	}
-}
-
-func TestGeneratePolicyScenariosAndValidation(t *testing.T) {
-	validSet := make(map[string]bool, len(legacyDefaultPolicies))
-	for _, p := range legacyDefaultPolicies {
-		validSet[p] = true
-	}
-
-	assertHasAll := func(t *testing.T, got []string, want ...string) {
-		t.Helper()
-		have := make(map[string]bool, len(got))
-		for _, g := range got {
-			if !validSet[g] {
-				t.Fatalf("emitted invalid policy ID %q", g)
-			}
-			have[g] = true
-		}
-		for _, w := range want {
-			if !have[w] {
-				t.Fatalf("expected %q in %v", w, got)
-			}
-		}
-	}
-
-	t.Run("AU ASD ISM + Chrome 47-day + KEV CI", func(t *testing.T) {
-		out, err := GeneratePolicy(GeneratePolicyInput{
-			Description:       "Australian government public API needing 2030 PQC readiness, Chrome 47-day cert compliance, and fail CI on CISA KEV",
-			IncludeCLIExample: true,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertHasAll(t, out.Policies, "cabf-2026", "chrome-164", "asd-ism-2030")
-		if out.PolicyFlag != "--policy cabf-2026,chrome-164,asd-ism-2030" {
-			t.Fatalf("unexpected policy_flag: %q", out.PolicyFlag)
-		}
-		assertHasAllFlags := false
-		for _, f := range out.RecommendedFlags {
-			if f == "--fail-on-kev" {
-				assertHasAllFlags = true
-			}
-		}
-		if !assertHasAllFlags {
-			t.Fatalf("expected --fail-on-kev in %v", out.RecommendedFlags)
-		}
-		if out.APIExample == nil || out.CLICommand == "" {
-			t.Fatalf("expected cli_command and api_example, got cli=%q api=%v", out.CLICommand, out.APIExample)
-		}
-	})
-
-	t.Run("Five Eyes", func(t *testing.T) {
-		out, err := GeneratePolicy(GeneratePolicyInput{
-			Description:   "Global government Five Eyes PQC readiness audit",
-			Jurisdictions: []string{"FiveEyes"},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertHasAll(t, out.Policies, "nist-ir-8547", "nsa-cnsa-2.0", "asd-ism-2030", "uk-ncsc-2035", "canada-itsm-40-001", "nzism-pqc")
-		if out.PolicyFlag != "--policy nist-ir-8547,nsa-cnsa-2.0,asd-ism-2030,uk-ncsc-2035,canada-itsm-40-001,nzism-pqc" {
-			t.Fatalf("unexpected Five Eyes policy_flag: %q", out.PolicyFlag)
-		}
-	})
-
-	t.Run("Chrome 47-day + KEV CI gate", func(t *testing.T) {
-		out, err := GeneratePolicy(GeneratePolicyInput{
-			Description: "Public ecommerce HTTPS needing Chrome 47-day validity, blocking CI gate on high severity and CISA KEV, SARIF for GitHub Code Scanning",
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertHasAll(t, out.Policies, "cabf-2026", "chrome-164")
-		wantFlags := map[string]bool{"--fail-on-kev": false, "--fail-on-severity HIGH": false, "--format sarif": false}
-		for _, f := range out.RecommendedFlags {
-			if _, ok := wantFlags[f]; ok {
-				wantFlags[f] = true
-			}
-		}
-		for k, seen := range wantFlags {
-			if !seen {
-				t.Fatalf("missing expected flag %q in %v", k, out.RecommendedFlags)
-			}
-		}
-	})
-
-	t.Run("UK NCSC + CBOM + offline + gentle", func(t *testing.T) {
-		out, err := GeneratePolicy(GeneratePolicyInput{
-			Description: "UK NCSC PQC compliance for air-gapped sensitive production outputting CycloneDX CBOM with TLP AMBER",
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertHasAll(t, out.Policies, "uk-ncsc-2035")
-		wantFlags := map[string]bool{"--format cbom17": false, "--tlp AMBER": false, "--offline": false, "--gentle": false}
-		for _, f := range out.RecommendedFlags {
-			if _, ok := wantFlags[f]; ok {
-				wantFlags[f] = true
-			}
-		}
-		for k, seen := range wantFlags {
-			if !seen {
-				t.Fatalf("missing expected flag %q in %v", k, out.RecommendedFlags)
-			}
-		}
-	})
-
-	t.Run("Generic fallback + out-of-lane hint", func(t *testing.T) {
-		out, err := GeneratePolicy(GeneratePolicyInput{
-			Description: "Check our servers for exploit pentest and general TLS posture",
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if out.PolicyFlag != "--policy cabf-2026,chrome-164,nist-ir-8547" {
-			t.Fatalf("expected baseline fallback, got %q", out.PolicyFlag)
-		}
-		if len(out.UnmatchedHints) == 0 {
-			t.Fatal("expected out-of-lane hint for exploit/pentest request")
-		}
-	})
-}
-
-func TestMCPGeneratePolicyToolAndPromptSession(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	srv := NewServer(Config{})
-	client := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test-client", Version: "1.0.0"}, nil)
-	serverTransport, clientTransport := mcpsdk.NewInMemoryTransports()
-
-	if _, err := srv.mcpServer.Connect(ctx, serverTransport, nil); err != nil {
-		t.Fatal(err)
-	}
-	session, err := client.Connect(ctx, clientTransport, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer session.Close()
-
-	toolsRes, err := session.ListTools(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	foundTool := false
-	for _, tl := range toolsRes.Tools {
-		if tl.Name == "qaudit_generate_policy" {
-			foundTool = true
-			break
-		}
-	}
-	if !foundTool {
-		t.Fatal("qaudit_generate_policy not listed in tools/list")
-	}
-
-	callRes, err := session.CallTool(ctx, &mcpsdk.CallToolParams{
-		Name: "qaudit_generate_policy",
-		Arguments: map[string]any{
-			"description":         "Australian government public API needing 2030 PQC readiness, Chrome 47-day cert compliance, and fail CI on CISA KEV",
-			"include_cli_example": true,
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if callRes.IsError {
-		t.Fatalf("unexpected tool error: %+v", callRes)
-	}
-	raw, err := json.Marshal(callRes.StructuredContent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out GeneratePolicyOutput
-	if err := json.Unmarshal(raw, &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.PolicyFlag != "--policy cabf-2026,chrome-164,asd-ism-2030" {
-		t.Fatalf("unexpected MCP tool output: %+v", out)
-	}
-
-	promptsRes, err := session.ListPrompts(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	foundPrompt := false
-	for _, pr := range promptsRes.Prompts {
-		if pr.Name == "policy_generator" {
-			foundPrompt = true
-			break
-		}
-	}
-	if !foundPrompt {
-		t.Fatal("policy_generator prompt not listed in prompts/list")
-	}
-
-	promptRes, err := session.GetPrompt(ctx, &mcpsdk.GetPromptParams{
-		Name: "policy_generator",
-		Arguments: map[string]string{
-			"requirements":       "UK NCSC PQC and CBOM",
-			"target_environment": "air-gapped production",
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(promptRes.Messages) == 0 {
-		t.Fatal("expected prompt messages from policy_generator")
-	}
-	tc, ok := promptRes.Messages[0].Content.(*mcpsdk.TextContent)
-	if !ok || !strings.Contains(tc.Text, "qaudit_generate_policy") {
-		t.Fatalf("unexpected prompt message content: %+v", promptRes.Messages[0].Content)
-	}
-}
-
-func TestMCPScanTargetDiscoverAndAutoPolicy(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	// 1. SSRF block: AllowPrivate=false must block loopback BEFORE DiscoverServices runs.
-	blockedSrv := NewServer(Config{
-		Scope: &ScopePolicy{AllowPrivate: false},
-	})
-	_, _, err := blockedSrv.handleScanTarget(ctx, nil, ScanTargetInput{
-		Target:            "127.0.0.1",
-		Discover:          true,
-		DiscoverTimeoutMs: 100,
-		Offline:           true,
-	})
-	if err == nil {
-		t.Fatal("expected ScopePolicy SSRF error when AllowPrivate=false with discover=true")
-	}
-
-	// 2. AllowPrivate=true + discover=true + policies=["auto"] resolves and pins IP cleanly.
-	allowedSrv := NewServer(Config{
-		Scope: &ScopePolicy{AllowPrivate: true},
-	})
-	_, _, err = allowedSrv.handleScanTarget(ctx, nil, ScanTargetInput{
-		Target:            "127.0.0.1",
-		Policies:          []string{"auto"},
-		Discover:          true,
-		DiscoverTimeoutMs: 100,
-		Offline:           true,
-	})
-	// On test hosts without curated services on 127.0.0.1, DiscoverServices returns 0 targets cleanly;
-	// if any local service happens to listen, err is nil. Either way, it must not be an SSRF block.
-	if err != nil && !strings.Contains(err.Error(), "no services discovered") {
-		t.Fatalf("unexpected error with AllowPrivate=true and discover=true: %v", err)
 	}
 }
