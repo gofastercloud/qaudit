@@ -52,6 +52,8 @@ builds:
 
 archives:
   - id: default
+    # qauditd is Unix-only (linux/darwin), whereas qaudit also ships for Windows.
+    allow_different_binary_count: true
     formats:
       - tar.gz
     format_overrides:
