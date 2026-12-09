@@ -16,7 +16,6 @@ import (
 	"math/big"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -274,10 +273,13 @@ func TestScanFormatsAndExitCodesAgainstLocalMocks(t *testing.T) {
 		}
 	}
 
-	// 3. Exit 1: policy/severity failure when --fail-on-severity MEDIUM
-	code, _, _ = runTestCLI("scan", "--offline", "--fail-on-severity", "MEDIUM", "https://"+tlsHost+":"+tlsPort)
-	if code != exitPolicyFailure {
-		t.Fatalf("expected exit 1 on --fail-on-severity MEDIUM, got %d", code)
+	// 3. Deprecated --policy/--compliance/--ism flags succeed with stderr hint
+	code, _, errOut = runTestCLI("scan", "--offline", "--policy", "cabf-2026", "https://"+tlsHost+":"+tlsPort)
+	if code != exitOK {
+		t.Fatalf("expected exit 0 on deprecated --policy, got %d (err=%s)", code, errOut)
+	}
+	if !strings.Contains(errOut, "gridmap assess") {
+		t.Fatalf("expected gridmap assess hint in stderr, got %q", errOut)
 	}
 
 	// 4. Exit 3: --fail-on-kev triggers against mock SSH + compiled QDB, and prints EPSS attribution
@@ -335,18 +337,6 @@ func TestAttributionHelpersAndOfflineDBUpdateAndCT(t *testing.T) {
 	code, dbOut, dbErr := runTestCLI("db", "update", "--offline", "--data-dir", dataDir)
 	if code != exitOK || !strings.Contains(dbOut, "offline_baseline_ready") {
 		t.Fatalf("db update --offline failed: code=%d out=%s err=%s", code, dbOut, dbErr)
-	}
-
-	// ct against local mock CertSpotter server
-	csSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `[{"id":"1","cert_sha256":"abcd","dns_names":["api.example.test"],"not_before":"2026-12-01T00:00:00Z","issuer":{"name":"Test CA","pubkey_sha256":"deadbeef"}}]`)
-	}))
-	defer csSrv.Close()
-
-	code, ctOut, ctErr := runTestCLI("ct", "--domain", "example.test", "--base-url", csSrv.URL, "--source", "certspotter")
-	if code != exitOK || !strings.Contains(ctOut, "api.example.test") {
-		t.Fatalf("ct command failed: code=%d out=%s err=%s", code, ctOut, ctErr)
 	}
 
 	// Verify scrubCurrentEnv strips removed GODEBUG tokens
@@ -507,8 +497,7 @@ func TestScanHelpAndDiscoverAutoPolicy(t *testing.T) {
 	for _, needle := range []string{
 		"--discover",
 		"--discover-timeout",
-		"--policy auto",
-		"auto,asd-ism-2030",
+		"--entity-profile",
 		"integrations/nmap/qaudit.nse",
 		"WireGuard",
 		"51820",
@@ -518,7 +507,7 @@ func TestScanHelpAndDiscoverAutoPolicy(t *testing.T) {
 		}
 	}
 
-	// Verify --discover automatically selects --policy auto when --policy is not explicitly passed.
+	// Verify --policy/--compliance/--ism are accepted as deprecated no-ops without failing.
 	scanCmd := newScanCmd(ioStreams{in: strings.NewReader(""), out: &out, err: &errBuf})
 	if err := scanCmd.ParseFlags([]string{"--discover"}); err != nil {
 		t.Fatalf("ParseFlags(--discover) failed: %v", err)

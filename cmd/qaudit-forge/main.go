@@ -18,7 +18,6 @@ import (
 	fcruntime "github.com/gofastercloud/qaudit/internal/forge/runtime"
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/model"
-	"github.com/gofastercloud/qaudit/pkg/policy"
 	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
 )
 
@@ -171,8 +170,6 @@ func runVerify(args []string) {
 		Offline:         true,
 		SkipFingerprint: true,
 		Concurrency:     16,
-		Policies:        policy.DefaultPolicies,
-		VRPTable:        delta.VRPTable,
 		VulnCorrelator:  wireOnlyCorrelator{},
 	})
 	if err != nil {

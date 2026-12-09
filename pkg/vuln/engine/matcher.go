@@ -1,6 +1,6 @@
 // Package engine implements sub-5us zero-network-IO mmap vulnerability
 // correlation, Swiss-Table banner memoization, wire-confirmed CVE matching,
-// and 3-Tier VEX/SLA evaluation.
+// and 3-Tier VEX evaluation.
 package engine
 
 import (
@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/gofastercloud/qaudit/pkg/model"
-	"github.com/gofastercloud/qaudit/pkg/policy/sla"
 	"github.com/gofastercloud/qaudit/pkg/vuln/compiler"
 	"github.com/gofastercloud/qaudit/pkg/vuln/identity"
 )
@@ -97,7 +96,7 @@ func (m *Matcher) CorrelateResult(targetIP netip.Addr, _ uint16, _ string, tx *m
 
 	// 1. Passive Tier-1 wire-confirmed vulnerabilities
 	for _, wf := range EvaluateWireConfirmedCVEs(tx) {
-		sla.EvaluateSLAs(targetIP, &wf)
+		wf.HighExploitProb = wf.EPSS != nil && wf.EPSS.Score >= 0.10
 		seenCVE[wf.CVEID] = true
 		findings = append(findings, wf)
 	}
@@ -115,10 +114,9 @@ func (m *Matcher) CorrelateResult(targetIP netip.Addr, _ uint16, _ string, tx *m
 				continue
 			}
 			seenCVE[vf.CVEID] = true
-			// Copy and evaluate target-IP-specific SLAs (public vs RFC1918)
 			cp := vf
 			cp.ApplicableSLAs = nil
-			sla.EvaluateSLAs(targetIP, &cp)
+			cp.HighExploitProb = cp.EPSS != nil && cp.EPSS.Score >= 0.10
 			findings = append(findings, cp)
 		}
 	}

@@ -1,4 +1,4 @@
-package intel
+package main
 
 import (
 	"context"
@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// AtomicWriteFile writes r to a temporary file in dstPath's directory, calls
+// atomicWriteFile writes r to a temporary file in dstPath's directory, calls
 // optional verify(tmpPath), fsyncs, and atomically renames over dstPath.
-func AtomicWriteFile(dstPath string, r io.Reader, verify func(tmpPath string) error) error {
+func atomicWriteFile(dstPath string, r io.Reader, verify func(tmpPath string) error) error {
 	dir := filepath.Dir(dstPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -55,8 +55,8 @@ func AtomicWriteFile(dstPath string, r io.Reader, verify func(tmpPath string) er
 	return nil
 }
 
-// DownloadAtomic fetches url with httpClient and stores it atomically at dstPath.
-func DownloadAtomic(ctx context.Context, httpClient *http.Client, url, dstPath string, verify func(string) error) error {
+// downloadAtomic fetches url with httpClient and stores it atomically at dstPath.
+func downloadAtomic(ctx context.Context, httpClient *http.Client, url, dstPath string, verify func(string) error) error {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 60 * time.Second}
 	}
@@ -72,5 +72,5 @@ func DownloadAtomic(ctx context.Context, httpClient *http.Client, url, dstPath s
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("download %s: HTTP %s", url, resp.Status)
 	}
-	return AtomicWriteFile(dstPath, resp.Body, verify)
+	return atomicWriteFile(dstPath, resp.Body, verify)
 }

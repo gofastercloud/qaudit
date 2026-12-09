@@ -72,7 +72,6 @@ func TestQueueLifecycleMarkdownAndEmbeddedUI(t *testing.T) {
 		Offline:         true,
 		SkipClassical:   true,
 		SkipFingerprint: true,
-		Policies:        []string{"cabf-2026", "nist-ir-8547"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -515,14 +514,6 @@ func TestWriteMarkdownReportComprehensive(t *testing.T) {
 		"Domain Age & Threat Intel",
 		"Detected Service & Evaluated Profiles",
 		"## Authoritative Standards & Profile References",
-		"https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
-		"https://csrc.nist.gov/pubs/ir/8547/ipd",
-		"https://www.nsa.gov/Cybersecurity/Post-Quantum-Cybersecurity-Resources/",
-		"https://www.ncsc.gov.uk/guidance/pqc-migration-timelines",
-		"https://www.cyber.gc.ca/en/guidance/preparing-your-organization-quantum-threat-cryptography-itsap00017",
-		"https://www.nzism.gcsb.govt.nz/",
-		"https://cabforum.org/working-groups/server/baseline-requirements/requirements/",
-		"https://www.chromium.org/Home/chromium-security/root-ca-policy/",
 		"https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
 		"https://datatracker.ietf.org/doc/rfc8446/",
 	}
@@ -620,9 +611,6 @@ func TestQueueDiscoverAndAutoPolicy(t *testing.T) {
 	}
 	if final.Summary == nil || !reflect.DeepEqual(final.Summary.Services, []string{"vpn-ssl"}) {
 		t.Fatalf("expected summary.services=[vpn-ssl], got %+v", final.Summary)
-	}
-	if !reflect.DeepEqual(final.Summary.EvaluatedPolicies, []string{"nist-ir-8547"}) {
-		t.Fatalf("expected summary.evaluated_policies=[nist-ir-8547], got %+v", final.Summary.EvaluatedPolicies)
 	}
 }
 

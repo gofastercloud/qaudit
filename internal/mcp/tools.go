@@ -15,10 +15,8 @@ import (
 
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/governance"
-	"github.com/gofastercloud/qaudit/pkg/intel"
 	"github.com/gofastercloud/qaudit/pkg/model"
 	"github.com/gofastercloud/qaudit/pkg/pki"
-	"github.com/gofastercloud/qaudit/pkg/policy"
 	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -561,7 +559,7 @@ func (s *Server) launchSweepWorker(ctx context.Context, taskID string, targets [
 	}()
 }
 
-func (s *Server) handleCTDiscover(ctx context.Context, _ *mcpsdk.CallToolRequest, in CTDiscoverInput) (*mcpsdk.CallToolResult, CTDiscoverOutput, error) {
+func (s *Server) handleCTDiscover(_ context.Context, _ *mcpsdk.CallToolRequest, in CTDiscoverInput) (*mcpsdk.CallToolResult, CTDiscoverOutput, error) {
 	domain := strings.TrimSpace(in.Domain)
 	if domain == "" {
 		return nil, CTDiscoverOutput{}, errors.New("domain is required")
@@ -569,37 +567,7 @@ func (s *Server) handleCTDiscover(ctx context.Context, _ *mcpsdk.CallToolRequest
 	if !s.scope.IsAllowedDomain(domain) {
 		return nil, CTDiscoverOutput{}, fmt.Errorf("%w: domain %q denied by allowlist", ErrSSRFBlocked, domain)
 	}
-
-	httpClient := s.scope.GuardedHTTPClient(8 * time.Second)
-	disc := intel.NewCTDiscoverer(httpClient)
-	opts := intel.CTReviewOptions{
-		Domain:             domain,
-		CertSpotterBaseURL: in.BaseURL,
-	}
-	if strings.TrimSpace(in.ExpectedIssuer) != "" {
-		opts.ExpectedIssuerSPKIs = []string{strings.TrimSpace(in.ExpectedIssuer)}
-	}
-	if strings.EqualFold(in.Source, "crtsh") {
-		opts.CRTShDSN = in.BaseURL
-	}
-	domains, err := disc.Discover(ctx, opts)
-	if err != nil {
-		return nil, CTDiscoverOutput{}, err
-	}
-	for i := range domains {
-		domains[i].IssuerCN = SanitizeUntrustedWireString(domains[i].IssuerCN, 128)
-		for j := range domains[i].SANs {
-			domains[i].SANs[j] = SanitizeUntrustedWireString(domains[i].SANs[j], 128)
-		}
-	}
-	out := CTDiscoverOutput{
-		Domain:  domain,
-		Count:   len(domains),
-		Domains: domains,
-	}
-	return &mcpsdk.CallToolResult{
-		Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: fmt.Sprintf("CT discovery for %s found %d domain records.", domain, len(domains))}},
-	}, out, nil
+	return nil, CTDiscoverOutput{}, errors.New("CT discovery has been removed from qaudit; supply endpoints via EntityProfile")
 }
 
 func (s *Server) handleEnrichIP(_ context.Context, _ *mcpsdk.CallToolRequest, in EnrichIPInput) (*mcpsdk.CallToolResult, EnrichIPOutput, error) {
@@ -610,30 +578,9 @@ func (s *Server) handleEnrichIP(_ context.Context, _ *mcpsdk.CallToolRequest, in
 	addr = addr.Unmap()
 
 	var nc model.NetworkContext
-	cloudMatched := false
-	if s.cloudTrie != nil {
-		if info, ok := s.cloudTrie.Lookup(addr); ok {
-			cloudMatched = true
-			nc.Vendor = info.Vendor
-			nc.Category = info.Category
-			nc.Service = info.Service
-			nc.Region = info.Region
-			nc.IsAnycast = info.IsAnycast
-			nc.Source = "cloud-trie"
-		}
-	}
-	if s.geoReader != nil {
-		_, _ = s.geoReader.Lookup(addr, &nc)
-	}
-	var ipNotice string
-	if nc.IPInfoLoaded {
-		ipNotice = model.IPInfoAttribution
-	}
 	out := EnrichIPOutput{
-		IP:           addr.String(),
-		CloudMatched: cloudMatched,
-		Network:      nc,
-		IPInfoNotice: ipNotice,
+		IP:      addr.String(),
+		Network: nc,
 	}
 	return &mcpsdk.CallToolResult{
 		Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: fmt.Sprintf("IP %s enriched (vendor=%s, asn=%d, country=%s).", addr, nc.Vendor, nc.ASN, nc.CountryCode)}},
@@ -715,18 +662,14 @@ func (s *Server) handleExplainRule(_ context.Context, _ *mcpsdk.CallToolRequest,
 
 func (s *Server) handleDBStatus(_ context.Context, _ *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, DBStatusOutput, error) {
 	var out DBStatusOutput
-	out.CloudTrieOK = s.cloudTrie != nil
-	out.GeoReaderOK = s.geoReader != nil
-	out.Policies = append([]string(nil), policy.DefaultPolicies...)
+	out.Policies = append([]string(nil), legacyDefaultPolicies...)
 	if s.vulnMatcher != nil {
 		out.VulnDBLoaded = true
 		out.VulnDBHeader = s.vulnMatcher.DBMetadata()
 		out.VulnDBWarning = s.vulnMatcher.StaleWarning()
 		out.EPSSNotice = vulnengine.FIRSTEPSSAttribution
 	}
-	if s.geoReader != nil {
-		out.IPInfoNotice = model.IPInfoAttribution
-	}
+	// GeoIP/CloudTrie removed
 	return &mcpsdk.CallToolResult{
 		Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: fmt.Sprintf("DB status: vulndb=%v, cloud_trie=%v, geo_reader=%v, policies=%d", out.VulnDBLoaded, out.CloudTrieOK, out.GeoReaderOK, len(out.Policies))}},
 	}, out, nil
@@ -912,6 +855,6 @@ func lookupRuleExplanation(id string) ExplainRuleOutput {
 		Severity:    "INFO",
 		Rationale:   fmt.Sprintf("Rule %s is evaluated dynamically during cryptographic policy or CVE correlation.", id),
 		Remediation: "Run qaudit_scan_target against the target endpoint or inspect full policy finding descriptions in SARIF output.",
-		Policies:    policy.DefaultPolicies,
+		Policies:    legacyDefaultPolicies,
 	}
 }

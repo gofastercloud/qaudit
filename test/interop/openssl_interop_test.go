@@ -19,7 +19,6 @@ import (
 
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/model"
-	"github.com/gofastercloud/qaudit/pkg/policy"
 )
 
 // TestOpenSSLSServerInterop verifies qaudit's wire TLS prober and policy engine
@@ -111,7 +110,6 @@ func TestOpenSSLSServerInterop(t *testing.T) {
 		Timeout:         2 * time.Second,
 		Offline:         true,
 		SkipFingerprint: true,
-		Policies:        policy.DefaultPolicies,
 	})
 	if err != nil {
 		t.Fatal(err)

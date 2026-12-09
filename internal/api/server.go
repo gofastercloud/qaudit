@@ -19,7 +19,6 @@ import (
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/governance"
 	"github.com/gofastercloud/qaudit/pkg/model"
-	"github.com/gofastercloud/qaudit/pkg/policy"
 	"github.com/gofastercloud/qaudit/pkg/transport"
 )
 
@@ -210,11 +209,9 @@ func (s *Server) handleDiscover(w http.ResponseWriter, r *http.Request) {
 	services := make([]discoveredServiceItem, 0, len(targets))
 	for _, t := range targets {
 		svc := engine.ClassifyService(t, nil, nil)
-		rec := policy.ResolvePolicies([]string{"auto"}, svc)
 		services = append(services, discoveredServiceItem{
-			Target:              t,
-			Service:             svc,
-			RecommendedPolicies: rec,
+			Target:  t,
+			Service: svc,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -290,7 +287,8 @@ func (s *Server) handleCreateScan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var results []model.ScanResult
-	for res := range s.Scanner.ScanAllWithPolicies(r.Context(), targets, policies) {
+	_ = policies
+	for res := range s.Scanner.ScanAll(r.Context(), targets) {
 		s.saveResult(res)
 		results = append(results, res)
 	}

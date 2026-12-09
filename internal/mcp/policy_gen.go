@@ -7,9 +7,19 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/gofastercloud/qaudit/pkg/policy"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+var legacyDefaultPolicies = []string{
+	"cabf-2026",
+	"chrome-164",
+	"nist-ir-8547",
+	"nsa-cnsa-2.0",
+	"asd-ism-2030",
+	"uk-ncsc-2035",
+	"canada-itsm-40-001",
+	"nzism-pqc",
+}
 
 // GeneratePolicyInput defines parameters for qaudit_generate_policy.
 type GeneratePolicyInput struct {
@@ -175,9 +185,9 @@ func GeneratePolicy(in GeneratePolicyInput) (GeneratePolicyOutput, error) {
 		}
 	}
 
-	// Validate strictly against policy.DefaultPolicies in canonical order.
+	// Validate strictly against legacyDefaultPolicies in canonical order.
 	policies := make([]string, 0, len(selected))
-	for _, validID := range policy.DefaultPolicies {
+	for _, validID := range legacyDefaultPolicies {
 		if selected[validID] {
 			policies = append(policies, validID)
 		}

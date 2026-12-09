@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/gofastercloud/qaudit/pkg/model"
-	"github.com/gofastercloud/qaudit/pkg/policy/sla"
 	"github.com/gofastercloud/qaudit/pkg/vuln/compiler"
 	"github.com/gofastercloud/qaudit/pkg/vuln/identity"
 )
@@ -124,7 +123,6 @@ func TestPhase7BackportEnvFeatureGatingAndSLAs(t *testing.T) {
 	}
 
 	pubIP := netip.MustParseAddr("203.0.113.10")
-	privIP := netip.MustParseAddr("10.20.1.5")
 
 	// 1. Ubuntu 9.6p1 backport patched -> CVE-2024-6387 Tier2BBackportPatched + CVE-2026-123158 Tier2CEnvMismatch
 	resUbuntu, _, err := m.CorrelateResult(pubIP, 22, "", &model.ProtocolTranscript{
@@ -183,37 +181,6 @@ func TestPhase7BackportEnvFeatureGatingAndSLAs(t *testing.T) {
 	}
 	if kevPub.Tier != model.Tier2ADistroVuln || kevPub.VEXState != "exploitable" {
 		t.Fatalf("expected Alpine musl CVE-2026-123158 Tier2ADistroVuln, got %+v", kevPub)
-	}
-	if !strings.Contains(kevPub.VEXDetail, sla.ForensicHoldBanner) {
-		t.Fatalf("expected BOD 26-04 forensic hold banner in VEXDetail: %q", kevPub.VEXDetail)
-	}
-	var hasBOD, hasISM4h bool
-	for _, s := range kevPub.ApplicableSLAs {
-		if s.Framework == "CISA-BOD-26-04" && s.PermanentFixWindow == 72*time.Hour && s.ForensicHoldPrePatch {
-			hasBOD = true
-		}
-		if s.Framework == "ASD-ISM-2026-12" && s.ControlID == "ISM-2185" && s.MitigationWindow == 4*time.Hour && s.PermanentFixWindow == 24*time.Hour {
-			hasISM4h = true
-		}
-	}
-	if !hasBOD || !hasISM4h {
-		t.Fatalf("expected both BOD 26-04 (72h + forensic) and ASD ISM-2185 (4h/24h) on public IP: %+v", kevPub.ApplicableSLAs)
-	}
-
-	resAlpinePriv, _, _ := m.CorrelateResult(privIP, 22, "", &model.ProtocolTranscript{
-		SSH: &model.SSHTranscript{Banner: "SSH-2.0-OpenSSH_10.5p1 Alpine"},
-	}, nil)
-	for _, vf := range resAlpinePriv {
-		if vf.CVEID == "CVE-2026-123158" {
-			for _, s := range vf.ApplicableSLAs {
-				if s.Framework == "CISA-BOD-26-04" {
-					t.Fatalf("RFC1918 IP should not trigger public BOD 26-04 72h clock")
-				}
-				if s.Framework == "ASD-ISM-2026-12" && (s.MitigationWindow != 24*time.Hour || s.PermanentFixWindow != 48*time.Hour) {
-					t.Fatalf("expected RFC1918 ASD ISM 24h/48h, got %+v", s)
-				}
-			}
-		}
 	}
 
 	// 5. OpenSSL 3.5.0 on HTTPS 443 -> CVE-2025-15467 Tier2DFeatureGated + EPSS >= 0.10 HighExploitProb

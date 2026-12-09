@@ -29,11 +29,9 @@ import (
 	"github.com/gofastercloud/qaudit/internal/preflight"
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/governance"
-	"github.com/gofastercloud/qaudit/pkg/intel"
 	"github.com/gofastercloud/qaudit/pkg/model"
 	"github.com/gofastercloud/qaudit/pkg/pki"
 	"github.com/gofastercloud/qaudit/pkg/pki/truststore"
-	"github.com/gofastercloud/qaudit/pkg/policy"
 	"github.com/gofastercloud/qaudit/pkg/transport"
 	"github.com/gofastercloud/qaudit/pkg/vuln/compiler"
 	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
@@ -125,7 +123,6 @@ func newRootCmd(streams ioStreams) *cobra.Command {
 	root.AddCommand(
 		newScanCmd(streams),
 		newUICmd(streams),
-		newCTCmd(streams),
 		newDiffCmd(streams),
 		newMCPCmd(streams),
 		newDBCmd(streams),
@@ -138,11 +135,12 @@ func newRootCmd(streams ioStreams) *cobra.Command {
 type scanFlags struct {
 	ports            []int
 	policies         []string
+	compliance       string
+	ism              string
+	entityProfile    string
 	format           string
 	tlp              string
 	qdbPath          string
-	vrpPath          string
-	sslblPath        string
 	gentle           bool
 	offline          bool
 	discover         bool
@@ -162,13 +160,14 @@ type scanFlags struct {
 func newScanCmd(streams ioStreams) *cobra.Command {
 	var f scanFlags
 	cmd := &cobra.Command{
-		Use:   "scan [flags] <target>...",
-		Short: "Probe TLS/QUIC/DTLS/SSH/IKEv2 endpoints and evaluate compliance & CVE/KEV posture",
+		Use:   "scan [flags] [target...]",
+		Short: "Probe TLS/QUIC/DTLS/SSH/IKEv2 endpoints and emit cryptographic evidence & CVE/KEV posture",
 		Long: `Probe TLS, QUIC, DTLS, SSH, and IKEv2 endpoints for post-quantum readiness,
-cryptographic compliance, and known CVE/KEV exposure.
+cryptographic posture, and known CVE/KEV exposure.
 
-By default, qaudit scans TCP/443 with policies cabf-2026,chrome-164,nist-ir-8547
-so CI pipelines and qaudit diff remain fast and deterministic.
+Entity Profile (--entity-profile):
+  Pass --entity-profile <path.json> to load and validate a secgraph EntityProfile
+  JSON file and probe all discovered endpoints without positional arguments.
 
 Service Discovery (--discover):
   Pass --discover to opt in to lightweight, non-authenticating service discovery
@@ -178,41 +177,39 @@ Service Discovery (--discover):
            25, 587 (SMTP)
     - UDP: 443 (QUIC / DTLS), 500, 4500 (IKEv2)
   For broad port scanning beyond this curated list, use integrations/nmap/qaudit.nse.
-  When --discover is set without an explicit --policy flag, qaudit automatically
-  selects --policy auto so each discovered service is evaluated against appropriate
-  technical policies (for example, omitting WebPKI browser rules for SSH, VPNs,
-  databases, and mail servers). Combine with a jurisdiction pack such as
-  --policy auto,asd-ism-2030 when a specific regulatory baseline is required.
 
 Deliberate Exclusions:
   WireGuard (UDP/51820) is intentionally excluded from --discover because
   Noise_IKpsk2 is cryptographically silent to unauthenticated packets and
   indistinguishable from a closed or firewalled UDP port.`,
-		Example: `  # Default deterministic HTTPS scan (port 443, WebPKI + NIST IR 8547)
+		Example: `  # Default HTTPS scan (port 443)
   qaudit scan example.com
 
-  # Opt-in service discovery with automatic service-scoped policy selection
+  # Scan endpoints from a validated secgraph EntityProfile
+  qaudit scan --entity-profile profile.json
+
+  # Opt-in service discovery across curated ports
   qaudit scan --discover vpn.example.com
 
-  # Discovery with an explicit regulatory jurisdiction baseline
-  qaudit scan --discover --policy auto,asd-ism-2030 gateway.example.com
-
-  # Zero-extra-packet classification on an explicit SSH or database endpoint
-  qaudit scan --policy auto ssh://bastion.example.com:22`,
+  # Explicit SSH endpoint
+  qaudit scan ssh://bastion.example.com:22`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if f.discover && !cmd.Flags().Changed("policy") {
-				f.policies = []string{"auto"}
+			if cmd.Flags().Changed("policy") || cmd.Flags().Changed("compliance") || cmd.Flags().Changed("ism") {
+				fmt.Fprintln(streams.err, "warning: --policy/--compliance/--ism is deprecated in qaudit; run 'gridmap assess' for normative compliance evaluation")
 			}
 			return execScan(cmd.Context(), args, f, streams)
 		},
 	}
 	cmd.Flags().IntSliceVar(&f.ports, "ports", []int{443}, "Default target ports when omitted in target spec")
-	cmd.Flags().StringSliceVar(&f.policies, "policy", []string{"cabf-2026", "chrome-164", "nist-ir-8547"}, "Compliance policy profiles to evaluate (supports 'auto' or 'auto,<jurisdiction>')")
+	cmd.Flags().StringVar(&f.entityProfile, "entity-profile", "", "Path to a secgraph EntityProfile JSON file to validate and scan")
+	cmd.Flags().StringSliceVar(&f.policies, "policy", nil, "Deprecated no-op (use 'gridmap assess' for normative compliance evaluation)")
+	cmd.Flags().StringVar(&f.compliance, "compliance", "", "Deprecated no-op (use 'gridmap assess' for normative compliance evaluation)")
+	cmd.Flags().StringVar(&f.ism, "ism", "", "Deprecated no-op (use 'gridmap assess' for normative compliance evaluation)")
+	_ = cmd.Flags().MarkDeprecated("compliance", "use 'gridmap assess' for normative compliance evaluation")
+	_ = cmd.Flags().MarkDeprecated("ism", "use 'gridmap assess' for normative compliance evaluation")
 	cmd.Flags().StringVar(&f.format, "format", "table", "Output format: table|json|ndjson|cbom|cbom17|sarif|openvex")
 	cmd.Flags().StringVar(&f.tlp, "tlp", "", "TLP classification for CycloneDX 1.7 CBOM: CLEAR|GREEN|AMBER|RED")
 	cmd.Flags().StringVar(&f.qdbPath, "qdb", "", "Path to compiled vulndb.qdb")
-	cmd.Flags().StringVar(&f.vrpPath, "vrp", "", "Path to RPKI VRP rpki.json file")
-	cmd.Flags().StringVar(&f.sslblPath, "sslbl", "", "Path to offline abuse.ch SSLBL sslblacklist.csv file")
 	cmd.Flags().BoolVar(&f.gentle, "gentle", false, "Throttle per-IP concurrency to GentleMaxConnsPerIP (2)")
 	cmd.Flags().BoolVar(&f.offline, "offline", false, "Disable live DNS and fallback enrichment queries")
 	cmd.Flags().BoolVar(&f.discover, "discover", false, "Opt in to lightweight service discovery across a curated port list (excludes UDP/51820 WireGuard)")
@@ -231,8 +228,8 @@ Deliberate Exclusions:
 }
 
 func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams) error {
-	if len(args) == 0 {
-		return newCLIError(exitConfigError, errors.New("at least one target is required"))
+	if f.entityProfile == "" && len(args) == 0 {
+		return newCLIError(exitConfigError, errors.New("at least one target or --entity-profile is required"))
 	}
 	if f.sendProxyV2 && f.sendProxyV2Local {
 		return newCLIError(exitConfigError, errors.New("--send-proxy-v2 and --send-proxy-v2-local are mutually exclusive"))
@@ -265,41 +262,47 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 	}
 
 	var targets []model.Target
-	if f.discover {
-		discDialer, derr := transport.NewUltraFastDialer(transport.DialOptions{
-			Timeout:  f.discoverTimeout,
-			Gentle:   f.gentle,
-			ProxyURL: f.proxyURL,
-		})
-		if derr != nil {
-			return newCLIError(exitConfigError, derr)
-		}
-		for _, host := range args {
-			discovered, derr := engine.DiscoverServices(ctx, discDialer, host, engine.DiscoverOptions{
-				Timeout: f.discoverTimeout,
-				Gentle:  f.gentle,
-			})
-			if derr != nil {
-				return newCLIError(exitRuntimeError, fmt.Errorf("discover %s: %w", host, derr))
-			}
-			if len(discovered) == 0 {
-				fmt.Fprintf(streams.err, "warning: no services discovered on %s\n", host)
-				continue
-			}
-			targets = append(targets, discovered...)
-		}
-		if len(targets) == 0 {
-			return newCLIError(exitRuntimeError, errors.New("no services discovered on any target"))
-		}
-	} else {
-		var err error
-		targets, err = engine.ExpandTargets(ctx, args, ports, nil)
+	if f.entityProfile != "" {
+		_, epTargets, err := engine.LoadEntityProfile(f.entityProfile)
 		if err != nil {
 			return newCLIError(exitConfigError, err)
 		}
-		if len(targets) == 0 {
-			return newCLIError(exitConfigError, errors.New("no targets expanded from input"))
+		targets = append(targets, epTargets...)
+	}
+	if len(args) > 0 {
+		if f.discover {
+			discDialer, derr := transport.NewUltraFastDialer(transport.DialOptions{
+				Timeout:  f.discoverTimeout,
+				Gentle:   f.gentle,
+				ProxyURL: f.proxyURL,
+			})
+			if derr != nil {
+				return newCLIError(exitConfigError, derr)
+			}
+			for _, host := range args {
+				discovered, derr := engine.DiscoverServices(ctx, discDialer, host, engine.DiscoverOptions{
+					Timeout: f.discoverTimeout,
+					Gentle:  f.gentle,
+				})
+				if derr != nil {
+					return newCLIError(exitRuntimeError, fmt.Errorf("discover %s: %w", host, derr))
+				}
+				if len(discovered) == 0 {
+					fmt.Fprintf(streams.err, "warning: no services discovered on %s\n", host)
+					continue
+				}
+				targets = append(targets, discovered...)
+			}
+		} else {
+			expanded, err := engine.ExpandTargets(ctx, args, ports, nil)
+			if err != nil {
+				return newCLIError(exitConfigError, err)
+			}
+			targets = append(targets, expanded...)
 		}
+	}
+	if len(targets) == 0 {
+		return newCLIError(exitConfigError, errors.New("no targets resolved from entity profile or input"))
 	}
 	for i := range targets {
 		if f.sendProxyV2Local {
@@ -322,24 +325,6 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 			return newCLIError(exitRuntimeError, fmt.Errorf("open qdb %s: %w", f.qdbPath, err))
 		}
 		correlator = m
-	}
-
-	var vrpTable *intel.VRPTable
-	if f.vrpPath != "" {
-		vt, err := intel.LoadVRPFile(f.vrpPath)
-		if err != nil {
-			return newCLIError(exitRuntimeError, fmt.Errorf("load vrp %s: %w", f.vrpPath, err))
-		}
-		vrpTable = vt
-	}
-
-	var sslblStore *intel.SSLBLStore
-	if f.sslblPath != "" {
-		st, err := intel.LoadSSLBLFile(f.sslblPath)
-		if err != nil {
-			return newCLIError(exitRuntimeError, fmt.Errorf("load sslbl %s: %w", f.sslblPath, err))
-		}
-		sslblStore = st
 	}
 
 	var postHooks []engine.PostProbeHook
@@ -398,10 +383,7 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 		Concurrency:    f.concurrency,
 		Offline:        f.offline,
 		ProxyURL:       f.proxyURL,
-		Policies:       f.policies,
 		VulnCorrelator: correlator,
-		VRPTable:       vrpTable,
-		SSLBL:          sslblStore,
 		PostHooks:      postHooks,
 	})
 	if err != nil {
@@ -618,109 +600,6 @@ func evaluateExitThresholds(results []model.ScanResult) (hasKEV bool, maxSevRank
 	return hasKEV, maxSevRank
 }
 
-func newCTCmd(streams ioStreams) *cobra.Command {
-	var (
-		domain         string
-		source         string
-		expectedIssuer string
-		baseURL        string
-		baselineDB     string
-		token          string
-		doScan         bool
-		format         string
-		timeout        time.Duration
-		offline        bool
-		outputPath     string
-	)
-	cmd := &cobra.Command{
-		Use:   "ct",
-		Short: "Discover subdomains via Certificate Transparency logs and optionally scan them",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if domain == "" && len(args) > 0 {
-				domain = args[0]
-			}
-			if strings.TrimSpace(domain) == "" {
-				return newCLIError(exitConfigError, errors.New("--domain is required"))
-			}
-			if !isValidScanFormat(format) {
-				return newCLIError(exitConfigError, fmt.Errorf("invalid --format %q", format))
-			}
-
-			client := &http.Client{Timeout: timeout}
-			disc := intel.NewCTDiscoverer(client)
-			opts := intel.CTReviewOptions{
-				Domain:           domain,
-				CertSpotterToken: token,
-				BaselineDBPath:   baselineDB,
-			}
-			if expectedIssuer != "" {
-				opts.ExpectedIssuerSPKIs = []string{expectedIssuer}
-			}
-			if strings.EqualFold(source, "crtsh") {
-				opts.CRTShDSN = baseURL
-			} else if baseURL != "" {
-				opts.CertSpotterBaseURL = baseURL
-			}
-
-			domains, err := disc.Discover(cmd.Context(), opts)
-			if err != nil {
-				return newCLIError(exitRuntimeError, err)
-			}
-
-			outW, closeOut, err := openOutputWriter(outputPath, streams.out)
-			if err != nil {
-				return newCLIError(exitRuntimeError, err)
-			}
-			defer closeOut()
-
-			if !doScan {
-				if strings.EqualFold(format, "json") {
-					enc := json.NewEncoder(outW)
-					enc.SetIndent("", "  ")
-					return enc.Encode(domains)
-				}
-				tw := tabwriter.NewWriter(outW, 0, 4, 2, ' ', 0)
-				fmt.Fprintln(tw, "FQDN\tSOURCE\tISSUER_CN\tALERTS")
-				for _, d := range domains {
-					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", d.FQDN, d.Source, d.IssuerCN, strings.Join(d.Alerts, ","))
-				}
-				return tw.Flush()
-			}
-
-			sc, err := engine.NewScanner(engine.Config{
-				Timeout:  timeout,
-				Offline:  offline,
-				Policies: policy.DefaultPolicies,
-			})
-			if err != nil {
-				return newCLIError(exitRuntimeError, err)
-			}
-			defer sc.Close()
-
-			var results []model.ScanResult
-			for res := range sc.ScanFromCT(cmd.Context(), domains, nil) {
-				results = append(results, res)
-			}
-			if err := writeScanResults(format, "", results, outW, streams.err); err != nil {
-				return newCLIError(exitRuntimeError, err)
-			}
-			return nil
-		},
-	}
-	cmd.Flags().StringVar(&domain, "domain", "", "Root domain to discover in CT logs")
-	cmd.Flags().StringVar(&source, "source", "certspotter", "CT source: certspotter|crtsh")
-	cmd.Flags().StringVar(&expectedIssuer, "expected-issuer", "", "Expected issuer SPKI SHA-256 hex for shadow-CA alerts")
-	cmd.Flags().StringVar(&baseURL, "base-url", "", "Optional Cert Spotter URL or crt.sh PostgreSQL DSN override")
-	cmd.Flags().StringVar(&baselineDB, "baseline-db", "", "Optional bbolt CT baseline DB path")
-	cmd.Flags().StringVar(&token, "certspotter-token", "", "Optional Cert Spotter bearer token")
-	cmd.Flags().BoolVar(&doScan, "scan", false, "Scan discovered CT SANs on TLS port 443")
-	cmd.Flags().StringVar(&format, "format", "table", "Output format")
-	cmd.Flags().DurationVar(&timeout, "timeout", 15*time.Second, "Network timeout")
-	cmd.Flags().BoolVar(&offline, "offline", false, "Disable live DNS fallback when --scan is enabled")
-	cmd.Flags().StringVarP(&outputPath, "output", "o", "", "Write output to file instead of stdout")
-	return cmd
-}
-
 func newDiffCmd(streams ioStreams) *cobra.Command {
 	var (
 		baselinePath string
@@ -820,30 +699,26 @@ func newMCPCmd(_ ioStreams) *cobra.Command {
 func newDBCmd(streams ioStreams) *cobra.Command {
 	dbCmd := &cobra.Command{
 		Use:   "db",
-		Short: "Manage offline vulnerability, truststore, and RPKI VRP databases",
+		Short: "Manage offline vulnerability and truststore databases",
 	}
 
 	var (
 		vulns     bool
 		trust     bool
-		vrp       bool
-		sslbl     bool
 		offline   bool
 		dataDir   string
 		kevURL    string
 		epssURL   string
-		vrpURL    string
-		sslblURL  string
 		ccadbURL  string
 		oneCRLURL string
 		crlSetURL string
 	)
 	updateCmd := &cobra.Command{
 		Use:   "update",
-		Short: "Download or verify offline vulnerability (KEV/EPSS), WebPKI truststore, RPKI VRP, and abuse.ch SSLBL datasets",
+		Short: "Download or verify offline vulnerability (KEV/EPSS) and WebPKI truststore datasets",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if !vulns && !trust && !vrp && !sslbl {
-				vulns, trust, vrp = true, true, true
+			if !vulns && !trust {
+				vulns, trust = true, true
 			}
 			if dataDir == "" {
 				cacheDir, err := os.UserCacheDir()
@@ -881,7 +756,7 @@ func newDBCmd(streams ioStreams) *cobra.Command {
 					if err != nil {
 						return newCLIError(exitRuntimeError, fmt.Errorf("compile QDB: %w", err))
 					}
-					if err := intel.AtomicWriteFile(qdbPath, bytes.NewReader(raw), func(tmp string) error {
+					if err := atomicWriteFile(qdbPath, bytes.NewReader(raw), func(tmp string) error {
 						_, oerr := vulnengine.OpenQDBFile(tmp)
 						return oerr
 					}); err != nil {
@@ -897,7 +772,7 @@ func newDBCmd(streams ioStreams) *cobra.Command {
 				if !offline {
 					if ccadbURL != "" {
 						dst := filepath.Join(dataDir, "ccadb.csv")
-						if err := intel.DownloadAtomic(cmd.Context(), client, ccadbURL, dst, func(tmp string) error {
+						if err := downloadAtomic(cmd.Context(), client, ccadbURL, dst, func(tmp string) error {
 							f, err := os.Open(tmp)
 							if err != nil {
 								return err
@@ -911,7 +786,7 @@ func newDBCmd(streams ioStreams) *cobra.Command {
 					}
 					if oneCRLURL != "" {
 						dst := filepath.Join(dataDir, "onecrl.json")
-						if err := intel.DownloadAtomic(cmd.Context(), client, oneCRLURL, dst, func(tmp string) error {
+						if err := downloadAtomic(cmd.Context(), client, oneCRLURL, dst, func(tmp string) error {
 							f, err := os.Open(tmp)
 							if err != nil {
 								return err
@@ -924,7 +799,7 @@ func newDBCmd(streams ioStreams) *cobra.Command {
 					}
 					if crlSetURL != "" {
 						dst := filepath.Join(dataDir, "crlset.json")
-						if err := intel.DownloadAtomic(cmd.Context(), client, crlSetURL, dst, func(tmp string) error {
+						if err := downloadAtomic(cmd.Context(), client, crlSetURL, dst, func(tmp string) error {
 							f, err := os.Open(tmp)
 							if err != nil {
 								return err
@@ -940,48 +815,6 @@ func newDBCmd(streams ioStreams) *cobra.Command {
 				report["trust"] = trustStatus
 			}
 
-			if vrp {
-				vrpPath := filepath.Join(dataDir, "rpki.json")
-				if offline {
-					if vt, err := intel.LoadVRPFile(vrpPath); err == nil {
-						report["vrp"] = map[string]any{"status": "verified_offline", "path": vrpPath, "count": vt.Count()}
-					} else {
-						report["vrp"] = map[string]any{"status": "not_present_offline", "path": vrpPath, "error": err.Error()}
-					}
-				} else if vrpURL == "" {
-					report["vrp"] = map[string]any{"status": "skipped_no_vrp_url", "path": vrpPath}
-				} else {
-					if err := intel.DownloadAtomic(cmd.Context(), client, vrpURL, vrpPath, func(tmp string) error {
-						_, err := intel.LoadVRPFile(tmp)
-						return err
-					}); err != nil {
-						return newCLIError(exitRuntimeError, err)
-					}
-					vt, _ := intel.LoadVRPFile(vrpPath)
-					report["vrp"] = map[string]any{"status": "updated", "path": vrpPath, "count": vt.Count()}
-				}
-			}
-
-			if sslbl {
-				sslblPath := filepath.Join(dataDir, "sslblacklist.csv")
-				if offline {
-					if st, err := intel.LoadSSLBLFile(sslblPath); err == nil {
-						report["sslbl"] = map[string]any{"status": "verified_offline", "path": sslblPath, "count": st.Count()}
-					} else {
-						report["sslbl"] = map[string]any{"status": "not_present_offline", "path": sslblPath, "error": err.Error()}
-					}
-				} else {
-					if err := intel.DownloadAtomic(cmd.Context(), client, sslblURL, sslblPath, func(tmp string) error {
-						_, err := intel.LoadSSLBLFile(tmp)
-						return err
-					}); err != nil {
-						return newCLIError(exitRuntimeError, err)
-					}
-					st, _ := intel.LoadSSLBLFile(sslblPath)
-					report["sslbl"] = map[string]any{"status": "updated", "path": sslblPath, "count": st.Count()}
-				}
-			}
-
 			enc := json.NewEncoder(streams.out)
 			enc.SetIndent("", "  ")
 			return enc.Encode(report)
@@ -989,14 +822,10 @@ func newDBCmd(streams ioStreams) *cobra.Command {
 	}
 	updateCmd.Flags().BoolVar(&vulns, "vulns", false, "Update CISA KEV + FIRST EPSS vulndb.qdb")
 	updateCmd.Flags().BoolVar(&trust, "trust", false, "Update CCADB / OneCRL / CRLSet truststore artifacts")
-	updateCmd.Flags().BoolVar(&vrp, "vrp", false, "Update RPKI Validated ROA Payload (rpki.json)")
-	updateCmd.Flags().BoolVar(&sslbl, "sslbl", false, "Update abuse.ch SSLBL malicious TLS certificate CSV (sslblacklist.csv)")
 	updateCmd.Flags().BoolVar(&offline, "offline", false, "Verify local database artifacts without network I/O")
 	updateCmd.Flags().StringVar(&dataDir, "data-dir", "", "Directory to store/verify local databases")
 	updateCmd.Flags().StringVar(&kevURL, "kev-url", compiler.CISAKEVFeedURL, "CISA KEV JSON feed URL")
 	updateCmd.Flags().StringVar(&epssURL, "epss-url", compiler.EmpiricalSecurityEPSSURL, "FIRST/Empirical Security EPSS CSV.gz URL")
-	updateCmd.Flags().StringVar(&vrpURL, "vrp-url", "", "RPKI VRP rpki.json URL (e.g., https://rpki.cloudflare.com/rpki.json)")
-	updateCmd.Flags().StringVar(&sslblURL, "sslbl-url", intel.DefaultSSLBLURL, "abuse.ch SSLBL CSV URL")
 	updateCmd.Flags().StringVar(&ccadbURL, "ccadb-url", "", "CCADB v5 CSV URL")
 	updateCmd.Flags().StringVar(&oneCRLURL, "onecrl-url", "", "Mozilla OneCRL JSON URL")
 	updateCmd.Flags().StringVar(&crlSetURL, "crlset-url", "", "Chrome CRLSet JSON URL")
@@ -1125,9 +954,6 @@ type uiFlags struct {
 	listenAddr string
 	dbPath     string
 	qdbPath    string
-	vrpPath    string
-	sslblPath  string
-	policies   []string
 	timeout    time.Duration
 	gentle     bool
 	offline    bool
@@ -1137,7 +963,6 @@ type uiFlags struct {
 func defaultUIFlags() uiFlags {
 	return uiFlags{
 		listenAddr: "127.0.0.1:8080",
-		policies:   []string{"cabf-2026", "chrome-164", "nist-ir-8547"},
 		timeout:    3 * time.Second,
 	}
 }
@@ -1155,9 +980,6 @@ func newUICmd(streams ioStreams) *cobra.Command {
 	cmd.Flags().StringVar(&f.listenAddr, "listen", f.listenAddr, "Local HTTP bind address for the UI and API")
 	cmd.Flags().StringVar(&f.dbPath, "db", "", "Path to bbolt scan history database (defaults to user cache dir; use 'memory' for ephemeral)")
 	cmd.Flags().StringVar(&f.qdbPath, "qdb", "", "Optional path to compiled vulndb.qdb")
-	cmd.Flags().StringVar(&f.vrpPath, "vrp", "", "Optional path to RPKI VRP rpki.json")
-	cmd.Flags().StringVar(&f.sslblPath, "sslbl", "", "Optional path to offline abuse.ch SSLBL sslblacklist.csv")
-	cmd.Flags().StringSliceVar(&f.policies, "policy", f.policies, "Compliance policy profiles to evaluate")
 	cmd.Flags().DurationVar(&f.timeout, "timeout", f.timeout, "Per-probe network timeout")
 	cmd.Flags().BoolVar(&f.gentle, "gentle", false, "Throttle per-IP concurrency to GentleMaxConnsPerIP (2)")
 	cmd.Flags().BoolVar(&f.offline, "offline", false, "Disable live DNS and fallback enrichment queries")
@@ -1196,32 +1018,11 @@ func execUI(ctx context.Context, f uiFlags, streams ioStreams) error {
 		correlator = m
 	}
 
-	var vrpTable *intel.VRPTable
-	if f.vrpPath != "" {
-		vt, err := intel.LoadVRPFile(f.vrpPath)
-		if err != nil {
-			return newCLIError(exitRuntimeError, fmt.Errorf("load vrp %s: %w", f.vrpPath, err))
-		}
-		vrpTable = vt
-	}
-
-	var sslblStore *intel.SSLBLStore
-	if f.sslblPath != "" {
-		st, err := intel.LoadSSLBLFile(f.sslblPath)
-		if err != nil {
-			return newCLIError(exitRuntimeError, fmt.Errorf("load sslbl %s: %w", f.sslblPath, err))
-		}
-		sslblStore = st
-	}
-
 	scanner, err := engine.NewScanner(engine.Config{
 		Timeout:        f.timeout,
 		Gentle:         f.gentle,
 		Offline:        f.offline,
-		Policies:       f.policies,
 		VulnCorrelator: correlator,
-		VRPTable:       vrpTable,
-		SSLBL:          sslblStore,
 	})
 	if err != nil {
 		return newCLIError(exitRuntimeError, err)

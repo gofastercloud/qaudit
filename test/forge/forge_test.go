@@ -10,9 +10,7 @@ import (
 	"github.com/gofastercloud/qaudit/internal/forge/personas"
 	fcruntime "github.com/gofastercloud/qaudit/internal/forge/runtime"
 	"github.com/gofastercloud/qaudit/pkg/engine"
-	"github.com/gofastercloud/qaudit/pkg/intel"
 	"github.com/gofastercloud/qaudit/pkg/model"
-	"github.com/gofastercloud/qaudit/pkg/policy"
 	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
 )
 
@@ -64,8 +62,6 @@ func TestForgeGroundTruthRecallAndZeroFalsePositives(t *testing.T) {
 		Offline:         true,
 		SkipFingerprint: true,
 		Concurrency:     16,
-		Policies:        policy.DefaultPolicies,
-		VRPTable:        delta.VRPTable,
 		VulnCorrelator:  wireOnlyCorrelator{},
 	})
 	if err != nil {
@@ -107,19 +103,5 @@ func TestForgeGroundTruthRecallAndZeroFalsePositives(t *testing.T) {
 	if dtlsRes.Transcript.DTLS == nil || !dtlsRes.Transcript.DTLS.CookieExchange || dtlsRes.Transcript.DTLS.NegotiatedVersion != "DTLS 1.2" {
 		t.Fatalf("expected DTLS 1.2 + CookieExchange on ext-dtls12-cookie, got %+v", dtlsRes.Transcript.DTLS)
 	}
-	// Assert mock VRP RPKI loose maxLength finding emits cleanly when ASN is populated
-	rov := delta.VRPTable.EvaluateROV(netip.MustParsePrefix("10.254.0.0/20"), 64512)
-	if rov.State != "Valid" || !rov.LooseMaxLength {
-		t.Fatalf("expected Valid + LooseMaxLength=true on mock VRP, got %+v", rov)
-	}
-	rpkiFindings := policy.EvaluateNetworkPolicy("10.254.0.68:443", model.NetworkContext{
-		ASN:                64512,
-		RPKIState:          rov.State,
-		RPKIMaxLengthLoose: rov.LooseMaxLength,
-	}, nil)
-	if len(rpkiFindings) == 0 || rpkiFindings[0].RuleID != "RPKI_LOOSE_MAXLENGTH_HIJACK_SURFACE" {
-		t.Fatalf("expected RPKI_LOOSE_MAXLENGTH_HIJACK_SURFACE finding, got %+v", rpkiFindings)
-	}
-	_ = intel.NewVRPTable
 	_ = fcruntime.DetectCapabilities()
 }

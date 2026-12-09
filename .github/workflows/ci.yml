@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+env:
+  GOPRIVATE: github.com/gofastercloud/*
+
 jobs:
   test-race-x86_64:
     name: Go 1.27 Vet, Race Tests & JA4+ Tag Check (x86_64)
@@ -15,6 +18,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.5"
+      - name: Configure private Go module auth
+        if: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN != '' }}
+        env:
+          SECGRAPH_CONTRACTS_TOKEN: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN }}
+        run: |
+          git config --global url."https://x-access-token:${SECGRAPH_CONTRACTS_TOKEN}@github.com/gofastercloud/".insteadOf "https://github.com/gofastercloud/"
       - name: Cache Gradle dependencies for Burp Montoya integration test
         uses: actions/cache@v4
         with:
@@ -39,6 +48,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.5"
+      - name: Configure private Go module auth
+        if: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN != '' }}
+        env:
+          SECGRAPH_CONTRACTS_TOKEN: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN }}
+        run: |
+          git config --global url."https://x-access-token:${SECGRAPH_CONTRACTS_TOKEN}@github.com/gofastercloud/".insteadOf "https://github.com/gofastercloud/"
       - name: Cache Gradle dependencies for Burp Montoya integration test
         uses: actions/cache@v4
         with:
@@ -62,6 +77,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.5"
+      - name: Configure private Go module auth
+        if: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN != '' }}
+        env:
+          SECGRAPH_CONTRACTS_TOKEN: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN }}
+        run: |
+          git config --global url."https://x-access-token:${SECGRAPH_CONTRACTS_TOKEN}@github.com/gofastercloud/".insteadOf "https://github.com/gofastercloud/"
       - name: Check runtime/pprof goroutineleak profile after engine lifecycle
         run: |
           cat <<'EOF' > /tmp/qaudit_leak_gate.go
@@ -124,6 +145,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.5"
+      - name: Configure private Go module auth
+        if: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN != '' }}
+        env:
+          SECGRAPH_CONTRACTS_TOKEN: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN }}
+        run: |
+          git config --global url."https://x-access-token:${SECGRAPH_CONTRACTS_TOKEN}@github.com/gofastercloud/".insteadOf "https://github.com/gofastercloud/"
       - name: Fuzz wire parsers and decoders (5s smoke per target)
         run: |
           go test -run=^$ -fuzz=FuzzTLSServerHelloParser -fuzztime=5s ./pkg/probers/tlsraw
@@ -135,8 +162,6 @@ jobs:
           go test -run=^$ -fuzz=FuzzTDS7PreloginTLSStream -fuzztime=5s ./pkg/probers/appframing
           go test -run=^$ -fuzz=FuzzOpenVPNControlChannel -fuzztime=5s ./pkg/probers/appframing
           go test -run=^$ -fuzz=FuzzRFC10073CompositeASN1 -fuzztime=5s ./pkg/pki
-          go test -run=^$ -fuzz=FuzzCymruTXTParser -fuzztime=5s ./pkg/intel
-          go test -run=^$ -fuzz=FuzzStaticCTTileReader -fuzztime=5s ./pkg/intel
           go test -run=^$ -fuzz=FuzzDpkgRpmApkVerCmp -fuzztime=5s ./pkg/vuln/identity/vercmp
           go test -run=^$ -fuzz=FuzzDistroBannerParser -fuzztime=5s ./pkg/vuln/engine
           go test -run=^$ -fuzz=FuzzQDBReader -fuzztime=5s ./pkg/vuln/engine
@@ -149,6 +174,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.5"
+      - name: Configure private Go module auth
+        if: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN != '' }}
+        env:
+          SECGRAPH_CONTRACTS_TOKEN: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN }}
+        run: |
+          git config --global url."https://x-access-token:${SECGRAPH_CONTRACTS_TOKEN}@github.com/gofastercloud/".insteadOf "https://github.com/gofastercloud/"
       - name: Build CLI, daemon, forge, MSF module, and libqaudit.so
         run: |
           mkdir -p build

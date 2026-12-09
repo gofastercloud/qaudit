@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/gofastercloud/qaudit/pkg/model"
-	"github.com/gofastercloud/qaudit/pkg/policy"
 )
 
 // WriteMarkdownReport writes a structured, prioritized Markdown report for res to w.
@@ -656,11 +655,7 @@ func writeKeyFactsMarkdown(b *strings.Builder, res model.ScanResult, maxSev mode
 	if len(res.EvaluatedPolicies) > 0 {
 		var pLinks []string
 		for _, pid := range res.EvaluatedPolicies {
-			if ref, ok := policy.LookupProfileReference(pid); ok {
-				pLinks = append(pLinks, fmt.Sprintf("[%s](%s)", mdEscape(pid), ref.URL))
-			} else {
-				pLinks = append(pLinks, fmt.Sprintf("`%s`", mdEscape(pid)))
-			}
+			pLinks = append(pLinks, fmt.Sprintf("`%s`", mdEscape(pid)))
 		}
 		svcParts = append(svcParts, "Profiles: "+strings.Join(pLinks, ", "))
 	}
@@ -723,24 +718,11 @@ func writeReferencesMarkdown(b *strings.Builder, res model.ScanResult, activeKEV
 	b.WriteString("| ID | Authority | Reference | Scope / Key Milestones |\n")
 	b.WriteString("| --- | --- | --- | --- |\n")
 
-	evaluated := make(map[string]bool, len(res.EvaluatedPolicies))
-	for _, pid := range res.EvaluatedPolicies {
-		if ref, ok := policy.LookupProfileReference(pid); ok {
-			evaluated[ref.ID] = true
-		}
+	if activeKEV > 0 || len(res.Vulnerabilities) > 0 {
+		fmt.Fprintf(b, "| `cisa-kev` *(Applicable)* | CISA | [Known Exploited Vulnerabilities Catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Active KEV remediation tracking |\n")
 	}
-
-	for _, ref := range policy.ProfileReferences() {
-		badge := ""
-		if evaluated[ref.ID] {
-			badge = " **(Evaluated)**"
-		} else if ref.ID == "cisa-kev" && (activeKEV > 0 || len(res.Vulnerabilities) > 0) {
-			badge = " *(Applicable)*"
-		} else if ref.ID == "ietf-tls13" && (res.Transcript.TLS != nil || res.Transcript.QUIC != nil || res.Transcript.DTLS != nil) {
-			badge = " *(Applicable)*"
-		}
-		fmt.Fprintf(b, "| `%s`%s | %s | [%s](%s) | %s |\n",
-			mdEscape(ref.ID), badge, mdEscape(ref.Authority), mdEscape(ref.Title), ref.URL, mdEscape(ref.Summary))
+	if res.Transcript.TLS != nil || res.Transcript.QUIC != nil || res.Transcript.DTLS != nil {
+		fmt.Fprintf(b, "| `ietf-tls13` *(Applicable)* | IETF | [RFC 8446 TLS 1.3](https://datatracker.ietf.org/doc/rfc8446/) | Transport Layer Security protocol baseline |\n")
 	}
 	b.WriteString("\n")
 }

@@ -15,7 +15,6 @@ import (
 	"io"
 	"math/big"
 	"net"
-	"net/netip"
 	"net/url"
 	"strconv"
 	"sync/atomic"
@@ -23,7 +22,6 @@ import (
 	"context"
 
 	"github.com/gofastercloud/qaudit/internal/forge/oracle"
-	"github.com/gofastercloud/qaudit/pkg/intel"
 	"github.com/gofastercloud/qaudit/pkg/model"
 	"github.com/gofastercloud/qaudit/pkg/probers/quicdtls"
 	"github.com/gofastercloud/qaudit/pkg/probers/sshraw"
@@ -31,13 +29,12 @@ import (
 	"github.com/gofastercloud/qaudit/pkg/transport"
 )
 
-// DeltaPersonaResult bundles live delta personas (10.254.0.65..68) and any mock VRP table.
+// DeltaPersonaBundle bundles live delta personas (10.254.0.65..68).
 type DeltaPersonaBundle struct {
-	Bound              []BoundPersona
-	VRPTable           *intel.VRPTable
-	SSHUserAuthSeen    *atomic.Bool
-	ProxyV2HeaderSeen  *atomic.Bool
-	CloseFns           []func() error
+	Bound             []BoundPersona
+	SSHUserAuthSeen   *atomic.Bool
+	ProxyV2HeaderSeen *atomic.Bool
+	CloseFns          []func() error
 }
 
 // Close shuts down all delta persona listeners cleanly.
@@ -89,14 +86,13 @@ func StartDeltaPersonas(ctx context.Context, bindIP string) (*DeltaPersonaBundle
 	bundle.Bound = append(bundle.Bound, bp67)
 	bundle.CloseFns = append(bundle.CloseFns, bp67.CloseFn)
 
-	// .68: PROXY-v2-gated TLS listener (AIA http://169.254.169.254/ca.crt), SPIFFE SVID listener, + mock VRP /20 maxLength:24
-	bp68Proxy, bp68SPIFFE, vrp, err := startPersona68ProxyV2SpiffeRPKI(ctx, lc, bindIP, bundle.ProxyV2HeaderSeen)
+	// .68: PROXY-v2-gated TLS listener (AIA http://169.254.169.254/ca.crt), SPIFFE SVID listener
+	bp68Proxy, bp68SPIFFE, err := startPersona68ProxyV2SpiffeRPKI(ctx, lc, bindIP, bundle.ProxyV2HeaderSeen)
 	if err != nil {
 		bundle.Close()
 		return nil, err
 	}
 	bundle.Bound = append(bundle.Bound, bp68Proxy, bp68SPIFFE)
-	bundle.VRPTable = vrp
 	bundle.CloseFns = append(bundle.CloseFns, bp68Proxy.CloseFn, bp68SPIFFE.CloseFn)
 
 	// .69: Live SMTP STARTTLS -> TLS 1.3 with 250d cert + P-256 CA
@@ -390,7 +386,7 @@ func startPersona67SSHExtInfo(ctx context.Context, lc *net.ListenConfig, bindIP 
 	}, nil
 }
 
-func startPersona68ProxyV2SpiffeRPKI(ctx context.Context, lc *net.ListenConfig, bindIP string, proxySeen *atomic.Bool) (BoundPersona, BoundPersona, *intel.VRPTable, error) {
+func startPersona68ProxyV2SpiffeRPKI(ctx context.Context, lc *net.ListenConfig, bindIP string, proxySeen *atomic.Bool) (BoundPersona, BoundPersona, error) {
 	// Build single-cert leaf with AIA http://169.254.169.254/ca.crt (non-self-signed -> incomplete wire chain + blocked AIA)
 	caPriv, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	now := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
@@ -415,7 +411,7 @@ func startPersona68ProxyV2SpiffeRPKI(ctx context.Context, lc *net.ListenConfig, 
 
 	ln68a, err := lc.Listen(ctx, "tcp", net.JoinHostPort(bindIP, "0"))
 	if err != nil {
-		return BoundPersona{}, BoundPersona{}, nil, err
+		return BoundPersona{}, BoundPersona{}, err
 	}
 	proxySig := []byte{0x0D, 0x0A, 0x0D, 0x0A, 0x00, 0x0D, 0x0A, 0x51, 0x55, 0x49, 0x54, 0x0A}
 	go func() {
@@ -465,7 +461,7 @@ func startPersona68ProxyV2SpiffeRPKI(ctx context.Context, lc *net.ListenConfig, 
 	ln68b, err := lc.Listen(ctx, "tcp", net.JoinHostPort(bindIP, "0"))
 	if err != nil {
 		_ = ln68a.Close()
-		return BoundPersona{}, BoundPersona{}, nil, err
+		return BoundPersona{}, BoundPersona{}, err
 	}
 	go func() {
 		for {
@@ -499,16 +495,7 @@ func startPersona68ProxyV2SpiffeRPKI(ctx context.Context, lc *net.ListenConfig, 
 		CloseFn: ln68b.Close,
 	}
 
-	// Mock RPKI VRP table (/16 with maxLength: 24 covering /20 announcement)
-	vrp := intel.NewVRPTable()
-	vrp.Insert(intel.VRPRecord{
-		Prefix:    netip.MustParsePrefix("10.254.0.0/16"),
-		MaxLength: 24,
-		ASN:       64512,
-		TA:        "forge-test",
-	})
-
-	return bp68Proxy, bp68SPIFFE, vrp, nil
+	return bp68Proxy, bp68SPIFFE, nil
 }
 
 func clientContainsSigAlgsCertMLDSA(ch []byte) bool {

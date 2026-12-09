@@ -383,7 +383,8 @@ func (q *scanQueue) executeJob(s *Server, job *ScanJob) {
 	}
 
 	var results []model.ScanResult
-	for res := range s.Scanner.ScanAllWithPolicies(ctx, targets, policies) {
+	_ = policies
+	for res := range s.Scanner.ScanAll(ctx, targets) {
 		s.saveResult(res)
 		results = append(results, res)
 	}

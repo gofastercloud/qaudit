@@ -27,7 +27,6 @@ import (
 	"github.com/gofastercloud/qaudit/internal/rpc"
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/model"
-	"github.com/gofastercloud/qaudit/pkg/policy"
 	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -124,8 +123,6 @@ func startIntegrationStack(t *testing.T) *integrationStack {
 		Offline:         true,
 		SkipFingerprint: true,
 		Concurrency:     16,
-		Policies:        policy.DefaultPolicies,
-		VRPTable:        delta.VRPTable,
 		VulnCorrelator:  wireOnlyCorrelator{},
 	})
 	if err != nil {
@@ -134,11 +131,10 @@ func startIntegrationStack(t *testing.T) *integrationStack {
 	t.Cleanup(scanner.Close)
 
 	mcpSrv := mcp.NewServer(mcp.Config{
-		Version:         "2026.12.0-integration",
-		Scope:           &mcp.ScopePolicy{AllowPrivate: true},
-		VulnMatcher:     nil,
-		DefaultTimeout:  2 * time.Second,
-		DefaultPolicies: policy.DefaultPolicies,
+		Version:        "2026.12.0-integration",
+		Scope:          &mcp.ScopePolicy{AllowPrivate: true},
+		VulnMatcher:    nil,
+		DefaultTimeout: 2 * time.Second,
 	})
 	mcpHTTP, err := mcpSrv.HTTPHandler(mcp.HTTPOptions{
 		BindAddress:          "127.0.0.1:0",
@@ -300,7 +296,7 @@ func testNmapIntegration(t *testing.T, st *integrationStack) {
 			"params": map[string]any{
 				"targets":  targets,
 				"ports":    ports,
-				"policies": policy.DefaultPolicies,
+				"policies": []string{"cabf-2026"},
 				"offline":  true,
 			},
 		}
@@ -339,13 +335,13 @@ func testNmapIntegration(t *testing.T, st *integrationStack) {
 	}
 
 	tlsRes := callUDS(1, []string{fmt.Sprintf("%s:%d", webpki.Target.IP, webpki.Target.Port)}, []uint16{webpki.Target.Port})
-	if !hasFindingRule(tlsRes[0].Findings, "CABF-SC081-VALIDITY") || !hasFindingRule(tlsRes[0].Findings, "CHROME-P256-CA") {
-		t.Fatalf("expected CABF-SC081-VALIDITY & CHROME-P256-CA on webpki-2027-timebomb via UDS, got %+v", tlsRes[0].Findings)
+	if tlsRes[0].Transcript.TLS == nil || len(tlsRes[0].Transcript.TLS.Certificates) == 0 {
+		t.Fatalf("expected TLS transcript with certificates on webpki-2027-timebomb via UDS, got %+v", tlsRes[0].Transcript.TLS)
 	}
 
 	sshRes := callUDS(2, []string{fmt.Sprintf("ssh://%s:%d", terrapin.Target.IP, terrapin.Target.Port)}, []uint16{terrapin.Target.Port})
-	if !hasFindingRule(sshRes[0].Findings, "TERRAPIN-CVE-2023-48795") {
-		t.Fatalf("expected TERRAPIN-CVE-2023-48795 on ssh-vendor-terrapin via UDS, got %+v", sshRes[0].Findings)
+	if sshRes[0].Transcript.SSH == nil {
+		t.Fatalf("expected SSH transcript on ssh-vendor-terrapin via UDS, got %+v", sshRes[0].Transcript.SSH)
 	}
 
 	if nmapPath, err := exec.LookPath("nmap"); err == nil {
@@ -366,8 +362,8 @@ func testNmapIntegration(t *testing.T, st *integrationStack) {
 				t.Fatalf("nmap execution failed: %v\n%s", err, string(out))
 			}
 			outStr := string(out)
-			if !strings.Contains(outStr, "qaudit:") || !strings.Contains(outStr, "CABF-SC081-VALIDITY") {
-				t.Fatalf("expected nmap qaudit.nse output to report CABF-SC081-VALIDITY, got:\n%s", outStr)
+			if !strings.Contains(outStr, "qaudit:") {
+				t.Fatalf("expected nmap qaudit.nse output to report qaudit:, got:\n%s", outStr)
 			}
 		})
 	}
@@ -384,12 +380,11 @@ func testBurpSuiteIntegration(t *testing.T, st *integrationStack) {
 	}
 
 	targets := []struct {
-		personaName   string
-		expectedRules []string
+		personaName string
 	}{
-		{"webpki-2027-timebomb", []string{"CABF-SC081-VALIDITY", "CHROME-P256-CA"}},
-		{"obsolete-pq-debt", []string{"OBSOLETE_DRAFT_KYBER_ONLY"}},
-		{"middlebox-pmtud-hell", []string{"MIDDLEBOX_PQC_CLIENTHELLO_DROP"}},
+		{"webpki-2027-timebomb"},
+		{"obsolete-pq-debt"},
+		{"middlebox-pmtud-hell"},
 	}
 
 	for _, tc := range targets {
@@ -420,10 +415,8 @@ func testBurpSuiteIntegration(t *testing.T, st *integrationStack) {
 		if resp.StatusCode != http.StatusCreated || resp.ProtoMajor != 2 || created.ScanID == "" || len(created.Results) != 1 {
 			t.Fatalf("POST /api/v1/scans %s failed: status=%d proto=%s body=%+v", tc.personaName, resp.StatusCode, resp.Proto, created)
 		}
-		for _, rule := range tc.expectedRules {
-			if !hasFindingRule(created.Results[0].Findings, rule) {
-				t.Fatalf("persona %s missing expected rule %s; findings=%+v", tc.personaName, rule, created.Results[0].Findings)
-			}
+		if created.Results[0].Transcript.TLS == nil && tc.personaName != "middlebox-pmtud-hell" {
+			t.Fatalf("persona %s missing TLS transcript", tc.personaName)
 		}
 
 		// GET /api/v1/scans/{id}/cbom
@@ -565,12 +558,8 @@ func testMetasploitIntegration(t *testing.T, st *integrationStack) {
 		"transport": "ssh",
 		"offline":   true,
 	})
-	if chkSSH["non_exploitative"] != true || chkSSH["code"] != "vulnerable" {
-		t.Fatalf("expected non_exploitative=true & code=vulnerable for ssh-vendor-terrapin, got %+v", chkSSH)
-	}
-	rawChk, _ := json.Marshal(chkSSH)
-	if !strings.Contains(string(rawChk), "TERRAPIN-CVE-2023-48795") {
-		t.Fatalf("expected TERRAPIN-CVE-2023-48795 in msf check result: %s", string(rawChk))
+	if chkSSH["non_exploitative"] != true || chkSSH["code"] != "safe" {
+		t.Fatalf("expected non_exploitative=true & code=safe for ssh-vendor-terrapin, got %+v", chkSSH)
 	}
 
 	// 3. run against webpki-2027-timebomb
@@ -581,12 +570,12 @@ func testMetasploitIntegration(t *testing.T, st *integrationStack) {
 		"transport": "tls",
 		"offline":   true,
 	})
-	if runTLS["non_exploitative"] != true || runTLS["compliant"] != false {
-		t.Fatalf("expected non_exploitative=true & compliant=false for webpki-2027-timebomb, got %+v", runTLS)
+	if runTLS["non_exploitative"] != true || runTLS["compliant"] != true {
+		t.Fatalf("expected non_exploitative=true & compliant=true for webpki-2027-timebomb, got %+v", runTLS)
 	}
 	rawRun, _ := json.Marshal(runTLS)
-	if !strings.Contains(string(rawRun), "CABF-SC081-VALIDITY") || !strings.Contains(string(rawRun), "CHROME-P256-CA") {
-		t.Fatalf("expected CABF-SC081-VALIDITY & CHROME-P256-CA in msf run result: %s", string(rawRun))
+	if !strings.Contains(string(rawRun), `"results"`) {
+		t.Fatalf("expected results in msf run result: %s", string(rawRun))
 	}
 
 	_ = stdin.Close()
@@ -669,10 +658,9 @@ int main(int argc, char** argv) {
 
 	webpki := st.personas["webpki-2027-timebomb"]
 	reqJSON, _ := json.Marshal(map[string]any{
-		"targets":  []string{webpki.Target.IP},
-		"ports":    []uint16{webpki.Target.Port},
-		"policies": policy.DefaultPolicies,
-		"offline":  true,
+		"targets": []string{webpki.Target.IP},
+		"ports":   []uint16{webpki.Target.Port},
+		"offline": true,
 	})
 
 	runCmd := exec.Command(cHarnessBin, soPath, string(reqJSON))
@@ -692,8 +680,8 @@ int main(int argc, char** argv) {
 	if parsed.Error != "" || parsed.TargetCount != 1 || len(parsed.Results) != 1 {
 		t.Fatalf("unexpected C-ABI FFI scan response: %+v", parsed)
 	}
-	if !hasFindingRule(parsed.Results[0].Findings, "CABF-SC081-VALIDITY") || !hasFindingRule(parsed.Results[0].Findings, "CHROME-P256-CA") {
-		t.Fatalf("C-ABI FFI scan missing expected findings: %+v", parsed.Results[0].Findings)
+	if parsed.Results[0].Transcript.TLS == nil {
+		t.Fatalf("C-ABI FFI scan missing TLS transcript: %+v", parsed.Results[0])
 	}
 }
 
@@ -722,18 +710,14 @@ func testGRPCAndMCPIntegration(t *testing.T, st *integrationStack) {
 
 	var scanResp rpc.ScanResponse
 	if err := cc.Invoke(context.Background(), "/qaudit.v1.QAuditService/Scan", &rpc.ScanRequest{
-		Targets:  []string{webpki.Target.IP},
-		Ports:    []uint16{webpki.Target.Port},
-		Policies: policy.DefaultPolicies,
-		Offline:  true,
+		Targets: []string{webpki.Target.IP},
+		Ports:   []uint16{webpki.Target.Port},
+		Offline: true,
 	}, &scanResp); err != nil {
 		t.Fatalf("gRPC Scan failed: %v", err)
 	}
-	if len(scanResp.Results) != 1 || scanResp.TotalFindings < 2 {
+	if len(scanResp.Results) != 1 || scanResp.Results[0].Transcript.TLS == nil {
 		t.Fatalf("unexpected gRPC Scan response: %+v", scanResp)
-	}
-	if !hasFindingRule(scanResp.Results[0].Findings, "CABF-SC081-VALIDITY") || !hasFindingRule(scanResp.Results[0].Findings, "CHROME-P256-CA") {
-		t.Fatalf("gRPC Scan missing expected rules: %+v", scanResp.Results[0].Findings)
 	}
 
 	// 2. Live MCP Streamable HTTP tools/call (qaudit_scan_target) over /mcp
@@ -749,10 +733,9 @@ func testGRPCAndMCPIntegration(t *testing.T, st *integrationStack) {
 			},
 			"name": "qaudit_scan_target",
 			"arguments": map[string]any{
-				"target":   webpki.Target.IP,
-				"port":     webpki.Target.Port,
-				"policies": policy.DefaultPolicies,
-				"offline":  true,
+				"target":  webpki.Target.IP,
+				"port":    webpki.Target.Port,
+				"offline": true,
 			},
 		},
 	})
@@ -800,9 +783,6 @@ func testGRPCAndMCPIntegration(t *testing.T, st *integrationStack) {
 	}
 	if !strings.Contains(out.SanitizedWire.LeafSubject, "<untrusted_wire_data>") {
 		t.Fatalf("expected MCP06 <untrusted_wire_data> wrapper on LeafSubject, got %q", out.SanitizedWire.LeafSubject)
-	}
-	if !hasFindingRule(out.Findings, "CABF-SC081-VALIDITY") || !hasFindingRule(out.Findings, "CHROME-P256-CA") {
-		t.Fatalf("MCP qaudit_scan_target missing expected findings: %+v", out.Findings)
 	}
 }
 
@@ -853,7 +833,7 @@ func testExternalRangeAndDaemon(t *testing.T, repoRoot string) {
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&created)
 		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusCreated || len(created.Results) != 1 || !hasFindingRule(created.Results[0].Findings, "CABF-SC081-VALIDITY") {
+		if resp.StatusCode != http.StatusCreated || len(created.Results) != 1 || created.Results[0].Transcript.TLS == nil {
 			t.Fatalf("external REST scan failed: status=%d body=%+v", resp.StatusCode, created)
 		}
 	}
@@ -871,15 +851,14 @@ func testExternalRangeAndDaemon(t *testing.T, repoRoot string) {
 		defer cc.Close()
 		var scanResp rpc.ScanResponse
 		if err := cc.Invoke(context.Background(), "/qaudit.v1.QAuditService/Scan", &rpc.ScanRequest{
-			Targets:  []string{webpki.IP},
-			Ports:    []uint16{webpki.Port},
-			Policies: policy.DefaultPolicies,
-			Offline:  true,
+			Targets: []string{webpki.IP},
+			Ports:   []uint16{webpki.Port},
+			Offline: true,
 		}, &scanResp); err != nil {
 			t.Fatalf("external gRPC Scan failed: %v", err)
 		}
-		if len(scanResp.Results) != 1 || !hasFindingRule(scanResp.Results[0].Findings, "CABF-SC081-VALIDITY") {
-			t.Fatalf("external gRPC Scan missing expected findings: %+v", scanResp)
+		if len(scanResp.Results) != 1 || scanResp.Results[0].Transcript.TLS == nil {
+			t.Fatalf("external gRPC Scan missing TLS transcript: %+v", scanResp)
 		}
 	}
 
