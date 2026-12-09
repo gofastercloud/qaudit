@@ -973,12 +973,12 @@
     selectIntegrationTab(intTabs[0]);
   }
 
-  // 6. Usage Code Copy Buttons
+  // 6. Quickstart & Usage Code Copy Buttons
   document.querySelectorAll('[data-copy-target]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = document.getElementById(btn.dataset.copyTarget);
       if (target) {
-        copyText(target.textContent || '', btn, 'Usage command');
+        copyText(target.textContent || '', btn, btn.dataset.copyLabel || 'Command');
       }
     });
   });

@@ -66,7 +66,7 @@
     color: var(--text-primary);
     font-family: var(--font-sans);
     font-size: var(--text-body);
-    line-height: 1.55;
+    line-height: 1.6;
     text-align: start;
     overflow-x: clip;
   }
@@ -157,6 +157,7 @@
     border: 1px solid var(--border-hairline);
     color: var(--text-primary);
     line-height: 1.55;
+    max-inline-size: 100%;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-gutter: stable;
@@ -188,9 +189,14 @@
 }
 
 @layer layout {
+  section[id] {
+    scroll-margin-top: 5rem;
+  }
+
   .section-shell {
     inline-size: min(100% - 2rem, var(--shell-max));
     margin-inline: auto;
+    min-inline-size: 0;
   }
 
   .section-band {
@@ -265,7 +271,7 @@
   .nav-list {
     display: flex;
     align-items: center;
-    gap: 1.45rem;
+    gap: 1.2rem;
   }
 
   .nav-list a {
@@ -293,7 +299,7 @@
     cursor: pointer;
   }
 
-  @media (min-width: 54rem) {
+  @media (min-width: 58rem) {
     .primary-nav {
       display: block;
     }
@@ -463,10 +469,45 @@
     background-color: var(--surface-3);
   }
 
+  /* 3-Step Quickstart */
+  .quickstart-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+    gap: 1.25rem;
+  }
+
+  .quickstart-step {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 1.35rem;
+    border-radius: var(--radius-lg);
+    background-color: var(--surface-1);
+    border: 1px solid var(--border-hairline);
+    min-inline-size: 0;
+  }
+
+  .quickstart-step-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  .quickstart-step-desc {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    line-height: 1.6;
+  }
+
+  .quickstart-step pre {
+    margin-block-start: auto;
+  }
+
   /* Engine SLA Strip (in Workbench Section) */
   .engine-sla-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
     gap: 1px;
     background-color: var(--border-hairline);
     border: 1px solid var(--border-hairline);
@@ -476,7 +517,7 @@
   }
 
   .sla-item {
-    background-color: var(--surface-1);
+    background-color: var(--bg-obsidian);
     padding: 1rem 1.15rem;
     display: grid;
     gap: 0.25rem;
@@ -515,7 +556,7 @@
     gap: 1.25rem;
     padding: 1.25rem;
     border-radius: var(--radius-lg);
-    background-color: var(--surface-1);
+    background-color: var(--bg-obsidian);
     border: 1px solid var(--border-hairline);
     min-inline-size: 0;
   }
@@ -594,8 +635,9 @@
     flex-wrap: wrap;
     gap: 0.25rem;
     padding: 0.25rem;
+    max-inline-size: 100%;
     border-radius: var(--radius-md);
-    background-color: var(--bg-obsidian);
+    background-color: var(--surface-1);
     border: 1px solid var(--border-hairline);
   }
 
@@ -646,13 +688,15 @@
     gap: 0.75rem;
     padding: 0.85rem 1rem;
     border-radius: var(--radius-lg);
-    background-color: var(--surface-1);
+    background-color: var(--bg-obsidian);
     border: 1px solid var(--border-strong);
+    min-inline-size: 0;
   }
 
   .command-display {
-    flex: 1 1 18rem;
+    flex: 1 1 min(100%, 18rem);
     min-inline-size: 0;
+    max-inline-size: 100%;
     display: flex;
     align-items: center;
     overflow-x: auto;
@@ -674,7 +718,7 @@
     gap: 0.75rem;
     padding: 1.15rem;
     border-radius: var(--radius-lg);
-    background-color: var(--surface-1);
+    background-color: var(--bg-obsidian);
     border: 1px solid var(--border-hairline);
     min-inline-size: 0;
     transition: border-color 180ms var(--ease-out);
@@ -726,8 +770,9 @@
     gap: 0.6rem;
     padding: 0.75rem;
     border-radius: var(--radius-lg);
-    background-color: var(--bg-obsidian);
+    background-color: var(--surface-1);
     border: 1px solid var(--border-hairline);
+    min-inline-size: 0;
   }
 
   .wave-artwork-frame img {
@@ -748,7 +793,7 @@
     place-items: center;
     padding: 0.85rem;
     border-radius: var(--radius-lg);
-    background-color: var(--bg-obsidian);
+    background-color: var(--surface-1);
     border: 1px solid var(--border-hairline);
     min-inline-size: 0;
   }
@@ -761,6 +806,7 @@
   .wire-dissector {
     display: grid;
     gap: 1rem;
+    min-inline-size: 0;
   }
 
   .tablist-scroller {
@@ -808,13 +854,15 @@
   .wire-panel-container {
     padding: 1.35rem;
     border-radius: var(--radius-lg);
-    background-color: var(--bg-obsidian);
+    background-color: var(--surface-1);
     border: 1px solid var(--border-hairline);
+    min-inline-size: 0;
   }
 
   .wire-panel {
     display: grid;
     gap: 1.25rem;
+    min-inline-size: 0;
   }
 
   .wire-panel-header {
@@ -832,15 +880,13 @@
 
   .wire-bytes-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: 0.85rem 1.25rem;
   }
 
   .wire-byte-cell {
-    padding: 0.75rem 0.9rem;
-    border-radius: var(--radius-sm);
-    background-color: var(--surface-1);
-    border: 1px solid var(--border-hairline);
+    padding: 0.65rem 0;
+    border-block-end: 1px solid var(--border-hairline);
     display: grid;
     gap: 0.25rem;
     min-inline-size: 0;
@@ -867,7 +913,7 @@
 
   .wire-facts {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
     gap: 1rem;
     padding-block-start: 0.9rem;
     border-block-start: 1px solid var(--border-hairline);
@@ -876,6 +922,7 @@
   .wire-facts > div {
     display: grid;
     gap: 0.25rem;
+    min-inline-size: 0;
   }
 
   .wire-facts dt {
@@ -893,6 +940,7 @@
     container: horizon / inline-size;
     display: grid;
     gap: 1.75rem;
+    min-inline-size: 0;
   }
 
   .horizon-artwork {
@@ -914,8 +962,9 @@
     gap: 1rem;
     padding: 1.15rem 1.25rem;
     border-radius: var(--radius-lg);
-    background-color: var(--surface-1);
+    background-color: var(--bg-obsidian);
     border: 1px solid var(--border-hairline);
+    min-inline-size: 0;
   }
 
   @container horizon (inline-size > 52rem) {
@@ -949,21 +998,20 @@
 
   .horizon-cards-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
     gap: 1rem;
   }
 
   .horizon-card {
-    grid-row: span 3;
-    display: grid;
-    grid-template-rows: auto 1fr auto;
-    grid-template-rows: subgrid;
+    display: flex;
+    flex-direction: column;
     gap: 0.75rem;
     padding: 1.15rem 1.25rem;
     border-radius: var(--radius-md);
-    background-color: var(--surface-1);
+    background-color: var(--bg-obsidian);
     border: 1px solid var(--border-hairline);
     border-inline-start: 4px solid var(--border-strong);
+    min-inline-size: 0;
     transition: border-color 180ms var(--ease-out), opacity 180ms var(--ease-out);
   }
 
@@ -985,9 +1033,10 @@
 
   .horizon-card-head {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: baseline;
-    gap: 0.75rem;
+    gap: 0.35rem 0.75rem;
   }
 
   .horizon-card-head code {
@@ -1002,19 +1051,26 @@
   }
 
   .horizon-card-body {
+    display: grid;
+    gap: 0.45rem;
     color: var(--text-muted);
     font-size: var(--text-sm);
+    line-height: 1.6;
   }
 
   .horizon-card-foot {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: 0.5rem;
+    align-items: baseline;
+    gap: 0.35rem 0.75rem;
+    margin-block-start: auto;
     font-family: var(--font-mono);
     font-size: var(--text-sm);
     color: var(--text-primary);
     padding-block-start: 0.6rem;
     border-block-start: 1px solid var(--border-hairline);
+    overflow-wrap: anywhere;
   }
 
   .sla-clock-panel {
@@ -1022,8 +1078,9 @@
     gap: 0.85rem;
     padding: 1.25rem;
     border-radius: var(--radius-lg);
-    background-color: var(--surface-1);
+    background-color: var(--bg-obsidian);
     border: 1px solid var(--border-hairline);
+    min-inline-size: 0;
   }
 
   .table-scroll {
@@ -1085,7 +1142,7 @@
     gap: 0.9rem;
     padding: 1.25rem;
     border-radius: var(--radius-lg);
-    background-color: var(--bg-obsidian);
+    background-color: var(--surface-1);
     border: 1px solid var(--border-hairline);
     min-inline-size: 0;
   }
@@ -1099,6 +1156,7 @@
     display: grid;
     gap: 1rem;
     margin-block-end: 2.25rem;
+    min-inline-size: 0;
   }
 
   .persona-toolbar {
@@ -1110,7 +1168,8 @@
   }
 
   .persona-toolbar search {
-    flex: 1 1 18rem;
+    flex: 1 1 min(100%, 18rem);
+    min-inline-size: 0;
   }
 
   .persona-toolbar input[type="search"] {
@@ -1118,7 +1177,7 @@
     min-block-size: 2.65rem;
     padding: 0.55rem 0.9rem;
     border-radius: var(--radius-md);
-    background-color: var(--bg-obsidian);
+    background-color: var(--surface-1);
     border: 1px solid var(--border-strong);
     color: var(--text-primary);
     font-size: var(--text-sm);
@@ -1132,7 +1191,7 @@
 
   .persona-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr));
     gap: 0.75rem;
     max-block-size: 30rem;
     overflow-y: auto;
@@ -1146,10 +1205,11 @@
     gap: 0.35rem;
     padding: 0.85rem 0.95rem;
     border-radius: var(--radius-md);
-    background-color: var(--bg-obsidian);
+    background-color: var(--surface-1);
     border: 1px solid var(--border-hairline);
     text-align: start;
     cursor: pointer;
+    min-inline-size: 0;
     transition: border-color 150ms var(--ease-out), transform 150ms var(--ease-out);
   }
 
@@ -1198,8 +1258,12 @@
     gap: 1.1rem;
     padding: 1.35rem;
     border-radius: var(--radius-lg);
-    background-color: var(--bg-obsidian);
+    background-color: var(--surface-1);
     border: 1px solid var(--border-hairline);
+    min-inline-size: 0;
+  }
+
+  #integration-panel {
     min-inline-size: 0;
   }
 
@@ -1220,17 +1284,15 @@
 
   .mcp-tools-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-    gap: 0.6rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
+    gap: 0.5rem 1.25rem;
   }
 
   .mcp-tool {
     display: grid;
     gap: 0.25rem;
-    padding: 0.65rem 0.75rem;
-    border-radius: var(--radius-sm);
-    background-color: var(--surface-1);
-    border: 1px solid var(--border-hairline);
+    padding: 0.6rem 0;
+    border-block-end: 1px solid var(--border-hairline);
     min-inline-size: 0;
   }
 
@@ -1273,22 +1335,24 @@
   /* Usage & Installation */
   .usage-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-    gap: 1.15rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+    gap: 1.25rem;
     margin-block-end: 2rem;
   }
 
   .usage-block {
-    grid-row: span 2;
-    display: grid;
-    grid-template-rows: auto 1fr;
-    grid-template-rows: subgrid;
-    gap: 0.75rem;
-    padding: 1.15rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 1.25rem;
     border-radius: var(--radius-lg);
-    background-color: var(--surface-1);
+    background-color: var(--bg-obsidian);
     border: 1px solid var(--border-hairline);
     min-inline-size: 0;
+  }
+
+  .usage-block pre {
+    margin-block-start: auto;
   }
 
   .usage-block-head {
@@ -1343,7 +1407,7 @@
 
   .attributions-list {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
     gap: 1rem 1.5rem;
   }
 
@@ -1386,6 +1450,7 @@
     display: grid;
     gap: 1rem;
     padding: 1.35rem;
+    min-inline-size: 0;
   }
 
   .dialog-header {
@@ -1397,7 +1462,7 @@
     border-block-end: 1px solid var(--border-hairline);
   }
 
-  .dialog-header h1 {
+  .dialog-header h2 {
     font-size: var(--text-heading);
     line-height: 1.2;
   }
@@ -1407,30 +1472,12 @@
     gap: 1rem;
     font-size: var(--text-sm);
     color: var(--text-muted);
+    min-inline-size: 0;
   }
 }
 
 @layer motion {
   @media (prefers-reduced-motion: no-preference) {
-    @supports ((animation-timeline: view()) and (animation-range: entry)) {
-      @keyframes section-emerge {
-        from {
-          opacity: 0.35;
-          transform: translateY(1.25rem);
-        }
-        to {
-          opacity: 1;
-          transform: translateY(0);
-        }
-      }
-
-      .section-band .section-shell {
-        animation: section-emerge linear both;
-        animation-timeline: view();
-        animation-range: entry 0% entry 24%;
-      }
-    }
-
     @supports (transition-behavior: allow-discrete) {
       dialog {
         transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out), display 180ms allow-discrete, overlay 180ms allow-discrete;

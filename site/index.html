@@ -31,6 +31,7 @@
 
       <nav class="primary-nav" aria-label="Primary navigation">
         <ul class="nav-list">
+          <li><a href="#quickstart">Quickstart</a></li>
           <li><a href="#workbench">Workbench</a></li>
           <li><a href="#wire-probes">Wire probes</a></li>
           <li><a href="#horizon">Horizon</a></li>
@@ -52,6 +53,7 @@
         <button type="button" class="drawer-close" popovertarget="mobile-nav-drawer" popovertargetaction="hide">Close</button>
       </div>
       <ul class="mobile-nav-list">
+        <li><a href="#quickstart">Quickstart</a></li>
         <li><a href="#workbench">Workbench</a></li>
         <li><a href="#wire-probes">Wire probes</a></li>
         <li><a href="#horizon">Horizon</a></li>
@@ -78,21 +80,70 @@
       <div class="hero-content">
         <h1 id="hero-title">Observe post-quantum wire reality before attackers do</h1>
         <p class="hero-copy">
-          Non-authenticating PQC, WebPKI, and KEV auditing at &lt;=220ms p50 with zero-alloc wire probes under Go 1.27.5 GOFIPS140.
+          Audit TLS, QUIC, SSH, and VPN endpoints for post-quantum readiness and certificate compliance in milliseconds, with zero authentication required.
         </p>
         <div class="hero-actions">
-          <a class="btn-primary" href="#workbench">Launch interactive workbench</a>
+          <a class="btn-primary" href="#quickstart">Get started in 60 seconds</a>
         </div>
       </div>
     </section>
 
-    <!-- 2. Interactive Live CLI Command & Output Workbench -->
-    <section id="workbench" class="section-band" aria-labelledby="workbench-title">
+    <!-- 2. 3-Step Quickstart -->
+    <section id="quickstart" class="section-band" aria-labelledby="quickstart-title">
       <div class="section-shell">
         <header class="section-header">
-          <h2 id="workbench-title">Configure multi-protocol audits and inspect live output</h2>
+          <h2 id="quickstart-title">Start auditing in 60 seconds</h2>
           <p class="section-summary">
-            Every target runs strictly unauthenticated over hardened non-MPTCP sockets with pre-rotated X25519 and ML-KEM key shares, emitting CycloneDX 1.7 CBOM, OASIS SARIF 2.1.0, or OpenVEX artifacts.
+            Build a single static binary with Go 1.27.5 or newer, open the self-hosted Web UI or run a terminal scan, and export CI-ready compliance reports.
+          </p>
+        </header>
+
+        <div class="quickstart-grid">
+          <article class="quickstart-step">
+            <div class="quickstart-step-head">
+              <h3>1. Build from source</h3>
+              <button type="button" class="btn-copy-sm" data-copy-target="qs-step-1" data-copy-label="Build command">Copy</button>
+            </div>
+            <p class="quickstart-step-desc">
+              Requires Go 1.27.5 or newer. Compiles the static <code>qaudit</code> CLI and <code>qauditd</code> daemon with no external C dependencies.
+            </p>
+            <pre role="region" aria-label="Build from source command" tabindex="0"><code id="qs-step-1">git clone https://github.com/gofastercloud/qaudit.git &amp;&amp; cd qaudit &amp;&amp; make build</code></pre>
+          </article>
+
+          <article class="quickstart-step">
+            <div class="quickstart-step-head">
+              <h3>2. Launch Web UI or run a scan</h3>
+              <button type="button" class="btn-copy-sm" data-copy-target="qs-step-2" data-copy-label="Quickstart scan commands">Copy</button>
+            </div>
+            <p class="quickstart-step-desc">
+              Open the self-hosted local console with a live scan queue and PDF, Markdown, JSON, CBOM, and SARIF exports, or scan an endpoint directly from the CLI.
+            </p>
+            <pre role="region" aria-label="Web UI and CLI scan commands" tabindex="0"><code id="qs-step-2">./build/qaudit ui
+./build/qaudit scan example.com --policy cabf-2026,chrome-164,nist-ir-8547</code></pre>
+          </article>
+
+          <article class="quickstart-step">
+            <div class="quickstart-step-head">
+              <h3>3. Export reports for CI/CD</h3>
+              <button type="button" class="btn-copy-sm" data-copy-target="qs-step-3" data-copy-label="CI export commands">Copy</button>
+            </div>
+            <p class="quickstart-step-desc">
+              Generate CycloneDX 1.7 Cryptography Bills of Materials or SARIF findings for GitHub Code Scanning and automated policy gates.
+            </p>
+            <pre role="region" aria-label="CI/CD export commands" tabindex="0"><code id="qs-step-3">./build/qaudit scan example.com --format cbom17 &gt; cbom.json
+./build/qaudit scan example.com --format sarif &gt; results.sarif</code></pre>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Interactive Live CLI Command & Output Workbench -->
+    <section id="workbench" class="section-band section-alt" aria-labelledby="workbench-title">
+      <div class="section-shell">
+        <header class="section-header">
+          <h2 id="workbench-title">Build scan commands and preview report formats</h2>
+          <p class="section-summary">
+            Choose a protocol, compliance policy pack, and output format to preview the exact command and report structure before running a scan.
           </p>
         </header>
 
@@ -103,15 +154,15 @@
           </div>
           <div class="sla-item">
             <dt>Hot path memory</dt>
-            <dd class="tabular">0 allocs/op ClientHello / BART / MMDB</dd>
+            <dd class="tabular">0 allocs/op wire &amp; geo</dd>
           </div>
           <div class="sla-item">
-            <dt>FIPS runtime</dt>
+            <dt>FIPS 140-3 runtime</dt>
             <dd>Go 1.27.5 GOFIPS140=only</dd>
           </div>
           <div class="sla-item">
             <dt>Socket hardening</dt>
-            <dd>SetMultipathTCP(false)</dd>
+            <dd>Non-MPTCP, zero auth</dd>
           </div>
         </dl>
 
@@ -269,13 +320,13 @@
       </div>
     </section>
 
-    <!-- 3. Interactive 2-Wave RTT Collapse & Wire Dissector -->
-    <section id="wire-probes" class="section-band section-alt" aria-labelledby="wire-title">
+    <!-- 4. Interactive 2-Wave RTT Collapse & Wire Dissector -->
+    <section id="wire-probes" class="section-band" aria-labelledby="wire-title">
       <div class="section-shell">
         <header class="section-header">
-          <h2 id="wire-title">Collapse seven probes into two round trips</h2>
+          <h2 id="wire-title">Inspect live handshakes in two round trips</h2>
           <p class="section-summary">
-            Instead of serial handshakes, <code>pkg/engine/scanner.go</code> executes local BART/MMDB and DNSSEC intelligence in Wave 0, primary raw wire probes in Wave 1, and conditional delta or middlebox probes in Wave 2.
+            Instead of slow sequential checks, qaudit runs local intelligence first, sends primary handshakes in parallel, and follows up only when middlebox interference or downgrade behavior appears.
           </p>
         </header>
 
@@ -402,13 +453,13 @@
       </div>
     </section>
 
-    <!-- 4. Interactive 2026-2035 Compliance & Migration Horizon -->
-    <section id="horizon" class="section-band" aria-labelledby="horizon-title">
+    <!-- 5. Interactive 2026-2035 Compliance & Migration Horizon -->
+    <section id="horizon" class="section-band section-alt" aria-labelledby="horizon-title">
       <div class="section-shell">
         <header class="section-header">
-          <h2 id="horizon-title">Track every cryptographic deadline through 2035</h2>
+          <h2 id="horizon-title">Plan every cryptographic deadline through 2035</h2>
           <p class="section-summary">
-            Scrub from 2026 WebPKI validity cliffs to 2035 PQC mandates across CA/B Forum, Chrome Root Program, US NIST/CNSA 2.0, Australia ASD ISM, UK NCSC, Canada CCCS, and New Zealand NZISM.
+            Filter upcoming certificate lifetime drops and post-quantum mandates across CA/B Forum, Chrome Root Program, NIST, CNSA 2.0, and Five Eyes standards.
           </p>
         </header>
 
@@ -465,7 +516,7 @@
           <div class="horizon-cards-grid" id="horizon-cards-grid" aria-live="polite"></div>
 
           <div class="sla-clock-panel">
-            <h3>Regulatory vulnerability SLA clocks (<code>pkg/policy/sla</code>)</h3>
+            <h3>Vulnerability remediation clocks</h3>
             <div class="table-scroll">
               <table class="data-table">
                 <thead>
@@ -521,13 +572,13 @@
       </div>
     </section>
 
-    <!-- 5. 68-Persona qaudit-forge Ground-Truth Range Explorer & MCP/Sidecar Hub -->
-    <section id="forge" class="section-band section-alt" aria-labelledby="forge-title">
+    <!-- 6. 68-Persona qaudit-forge Ground-Truth Range Explorer & MCP/Sidecar Hub -->
+    <section id="forge" class="section-band" aria-labelledby="forge-title">
       <div class="section-shell">
         <header class="section-header">
-          <h2 id="forge-title">Verify against 68 adversarial ground-truth personas</h2>
+          <h2 id="forge-title">Verify accuracy against 68 test targets</h2>
           <p class="section-summary">
-            <code>qaudit-forge</code> boots 68 deterministic network listeners (.1 to .64 core and perf bank, .65 to .68 delta edge-cases) under Ed25519-signed <code>TruthManifest</code> assertions to guarantee 100% recall and 0% false positives.
+            Test scanners against 68 deterministic network listeners covering healthy hybrids, middlebox drops, and legacy downgrades before touching production.
           </p>
         </header>
 
@@ -543,7 +594,7 @@
           </figure>
 
           <div class="runtime-switcher">
-            <h3>Isolated microVM &amp; loopback execution modes</h3>
+            <h3>Isolated microVM and loopback modes</h3>
             <div class="segmented-bar" id="runtime-mode-options">
               <label class="segment-option">
                 <input type="radio" name="runtimemode" value="firecracker" checked>
@@ -605,9 +656,9 @@
           <div class="mcp-card">
             <div class="mcp-header">
               <div>
-                <h3>MCP 2026-07-28 &amp; SSRF / OWASP MCP06 guardrails</h3>
+                <h3>Connect AI agents safely with MCP</h3>
                 <p>
-                  <code>qaudit mcp --stdio</code> and <code>--mcp-http</code> expose stateless <code>server/discover</code>, RFC 9728 OAuth metadata at <code>/.well-known/oauth-protected-resource</code>, and 8 read-only tools pinned against DNS rebinding via <code>ScopePolicy.ResolveAndPin</code>.
+                  Expose 8 read-only scanning tools over stdio or HTTP with built-in SSRF protection, untrusted-data isolation, and human approval for sweeps over 64 targets.
                 </p>
               </div>
               <button type="button" class="btn-secondary" popovertarget="mcp-guardrails-popover">SSRF &amp; HITL policy</button>
@@ -653,34 +704,21 @@
       </div>
     </section>
 
-    <!-- 6. Usage Guide, Installation & Documentation -->
-    <section id="usage" class="section-band" aria-labelledby="usage-title">
+    <!-- 7. Production Deployment & Documentation -->
+    <section id="usage" class="section-band section-alt" aria-labelledby="usage-title">
       <div class="section-shell">
         <header class="section-header">
-          <h2 id="usage-title">Install, tune, and run in production</h2>
+          <h2 id="usage-title">Deploy in production and CI</h2>
           <p class="section-summary">
-            Requires Go 1.27.5 or newer. Build static CGO=0 binaries, run strict FIPS 140-3 verification, and deploy <code>qauditd</code> with non-MPTCP listeners and offline QDB updates.
+            Run the background daemon, keep offline vulnerability and trust feeds current, and verify interoperability against reference TLS, SSH, and VPN containers.
           </p>
         </header>
 
         <div class="usage-grid">
           <article class="usage-block">
             <div class="usage-block-head">
-              <h3>Build &amp; verify with Go 1.27.5</h3>
-              <button type="button" class="btn-copy-sm" data-copy-target="code-install">Copy</button>
-            </div>
-            <pre role="region" aria-label="Build and verify commands" tabindex="0"><code id="code-install">git clone https://github.com/gofastercloud/qaudit.git
-cd qaudit
-make build          # Static CLI (build/qaudit) &amp; daemon (build/qauditd)
-make build-pgo      # Profile-guided optimization build
-make test-fips      # GOFIPS140=latest GODEBUG=fips140=only
-./build/qaudit preflight</code></pre>
-          </article>
-
-          <article class="usage-block">
-            <div class="usage-block-head">
               <h3>Run qauditd daemon &amp; MCP HTTP</h3>
-              <button type="button" class="btn-copy-sm" data-copy-target="code-daemon">Copy</button>
+              <button type="button" class="btn-copy-sm" data-copy-target="code-daemon" data-copy-label="Daemon command">Copy</button>
             </div>
             <pre role="region" aria-label="qauditd daemon command" tabindex="0"><code id="code-daemon">qauditd --listen 127.0.0.1:8443 \
   --db /var/lib/qaudit/scans.db \
@@ -695,7 +733,7 @@ make test-fips      # GOFIPS140=latest GODEBUG=fips140=only
           <article class="usage-block">
             <div class="usage-block-head">
               <h3>Update offline QDB, trust &amp; RPKI</h3>
-              <button type="button" class="btn-copy-sm" data-copy-target="code-db">Copy</button>
+              <button type="button" class="btn-copy-sm" data-copy-target="code-db" data-copy-label="Database update command">Copy</button>
             </div>
             <pre role="region" aria-label="Database update command" tabindex="0"><code id="code-db">qaudit db update --vulns --trust --vrp
 # qauditd automatically syncs KEV + EPSS at 13:45 UTC daily
@@ -705,7 +743,7 @@ make test-fips      # GOFIPS140=latest GODEBUG=fips140=only
           <article class="usage-block">
             <div class="usage-block-head">
               <h3>Interop containers &amp; MicroVM range</h3>
-              <button type="button" class="btn-copy-sm" data-copy-target="code-range">Copy</button>
+              <button type="button" class="btn-copy-sm" data-copy-target="code-range" data-copy-label="Verification command">Copy</button>
             </div>
             <pre role="region" aria-label="Container and MicroVM verification" tabindex="0"><code id="code-range"># OpenSSL 3.5+, BoringSSL, OpenSSH 10+, strongSwan RFC 9370
 docker compose -f test/interop/compose.yml up --abort-on-container-exit
@@ -771,7 +809,7 @@ docker compose -f test/interop/compose.yml up --abort-on-container-exit
   <dialog id="detail-dialog" closedby="any" aria-labelledby="dialog-title">
     <div class="dialog-frame">
       <header class="dialog-header">
-        <h1 id="dialog-title">Inspector</h1>
+        <h2 id="dialog-title">Inspector</h2>
         <form method="dialog">
           <button type="submit" class="drawer-close" autofocus>Close</button>
         </form>
