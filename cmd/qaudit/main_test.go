@@ -493,3 +493,63 @@ func TestUICommandRootFlagAndSSEShutdownPrompt(t *testing.T) {
 		t.Fatalf("expected --ui flag in root help output, got %q", rootOut.String())
 	}
 }
+
+func TestScanHelpAndDiscoverAutoPolicy(t *testing.T) {
+	var out, errBuf bytes.Buffer
+	rootCmd := newRootCmd(ioStreams{in: strings.NewReader(""), out: &out, err: &errBuf})
+	rootCmd.SetOut(&out)
+	rootCmd.SetErr(&errBuf)
+	rootCmd.SetArgs([]string{"scan", "--help"})
+	if err := rootCmd.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("qaudit scan --help failed: %v", err)
+	}
+	help := out.String()
+	for _, needle := range []string{
+		"--discover",
+		"--discover-timeout",
+		"--policy auto",
+		"auto,asd-ism-2030",
+		"integrations/nmap/qaudit.nse",
+		"WireGuard",
+		"51820",
+	} {
+		if !strings.Contains(help, needle) {
+			t.Fatalf("expected %q in scan --help output, got:\n%s", needle, help)
+		}
+	}
+
+	// Verify --discover automatically selects --policy auto when --policy is not explicitly passed.
+	scanCmd := newScanCmd(ioStreams{in: strings.NewReader(""), out: &out, err: &errBuf})
+	if err := scanCmd.ParseFlags([]string{"--discover"}); err != nil {
+		t.Fatalf("ParseFlags(--discover) failed: %v", err)
+	}
+	if scanCmd.Flags().Changed("policy") {
+		t.Fatal("expected policy flag not to be marked Changed when only --discover is passed")
+	}
+	discVal, err := scanCmd.Flags().GetBool("discover")
+	if err != nil || !discVal {
+		t.Fatalf("expected --discover=true, got %v (err=%v)", discVal, err)
+	}
+
+	// Verify writeScanTable renders SERVICE and POLICIES columns.
+	var tbl bytes.Buffer
+	err = writeScanTable(&tbl, []model.ScanResult{
+		{
+			Target: model.Target{FQDN: "vpn.example.test", Port: 443, Transport: model.TransportTLS},
+			Service: &model.DetectedService{
+				Role:    model.ServiceRoleVPNSSL,
+				Product: "Cisco AnyConnect",
+			},
+			EvaluatedPolicies: []string{"nist-ir-8547"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tblStr := tbl.String()
+	for _, needle := range []string{"SERVICE", "POLICIES", "vpn-ssl (Cisco AnyConnect)", "nist-ir-8547"} {
+		if !strings.Contains(tblStr, needle) {
+			t.Fatalf("expected %q in table output, got:\n%s", needle, tblStr)
+		}
+	}
+}

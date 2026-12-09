@@ -27,11 +27,13 @@ func boolPtr(v bool) *bool { return &v }
 
 // ScanTargetInput defines parameters for qaudit_scan_target.
 type ScanTargetInput struct {
-	Target   string   `json:"target" jsonschema:"Target IP, host[:port], URL scheme (tls://, https://, ssh://, quic://, mssql://, mongodb://, ovpn://), etc."`
-	Port     uint16   `json:"port,omitempty" jsonschema:"Optional port override (defaults by scheme or 443)"`
-	Policies []string `json:"policies,omitempty" jsonschema:"Compliance policies to evaluate (default: cabf-2026, chrome-164, nist-ir-8547)"`
-	Offline  bool     `json:"offline,omitempty" jsonschema:"Disable live DNS/fallback queries during scan"`
-	Gentle   bool     `json:"gentle,omitempty" jsonschema:"Cap per-IP concurrency to GentleMaxConnsPerIP (2)"`
+	Target            string   `json:"target" jsonschema:"Target IP, host[:port], URL scheme (tls://, https://, ssh://, quic://, mssql://, mongodb://, ovpn://), etc."`
+	Port              uint16   `json:"port,omitempty" jsonschema:"Optional port override (defaults by scheme or 443)"`
+	Policies          []string `json:"policies,omitempty" jsonschema:"Compliance policies to evaluate (default: cabf-2026, chrome-164, nist-ir-8547; supports 'auto' or 'auto,<jurisdiction>' such as 'auto,asd-ism-2030')"`
+	Offline           bool     `json:"offline,omitempty" jsonschema:"Disable live DNS/fallback queries during scan"`
+	Gentle            bool     `json:"gentle,omitempty" jsonschema:"Cap per-IP concurrency to GentleMaxConnsPerIP (2)"`
+	Discover          bool     `json:"discover,omitempty" jsonschema:"Opt in to lightweight service discovery across a curated port list (excludes UDP/51820 WireGuard)"`
+	DiscoverTimeoutMs int      `json:"discover_timeout_ms,omitempty" jsonschema:"Optional per-probe timeout in milliseconds when discover=true (default: 750)"`
 }
 
 // SanitizedBanner captures MCP06-sanitized wire metadata extracted from transcripts.
@@ -42,18 +44,37 @@ type SanitizedBanner struct {
 	SSHBanner   string   `json:"ssh_banner,omitempty"`
 }
 
+// AdditionalScanResult represents a secondary discovered service result on the same host.
+type AdditionalScanResult struct {
+	ScanID            string                 `json:"scan_id"`
+	Target            model.Target           `json:"target"`
+	Service           *model.DetectedService `json:"service,omitempty"`
+	EvaluatedPolicies []string               `json:"evaluated_policies,omitempty"`
+	Summary           model.ScanSummary      `json:"summary"`
+	Findings          []model.Finding        `json:"findings,omitempty"`
+	Vulnerabilities   []model.VulnFinding    `json:"vulnerabilities,omitempty"`
+	SanitizedWire     SanitizedBanner        `json:"sanitized_wire,omitempty"`
+	VulnDBWarning     string                 `json:"vuln_db_warning,omitempty"`
+	IPInfoNotice      string                 `json:"ipinfo_notice,omitempty"`
+	EPSSNotice        string                 `json:"epss_notice,omitempty"`
+	ResourceLinks     []ResourceRef          `json:"resource_links,omitempty"`
+}
+
 // ScanTargetOutput returns concise structured findings + sanitized wire banners + ResourceLinks.
 type ScanTargetOutput struct {
-	ScanID           string               `json:"scan_id"`
-	Target           model.Target         `json:"target"`
-	Summary          model.ScanSummary    `json:"summary"`
-	Findings         []model.Finding      `json:"findings,omitempty"`
-	Vulnerabilities  []model.VulnFinding  `json:"vulnerabilities,omitempty"`
-	SanitizedWire    SanitizedBanner      `json:"sanitized_wire,omitempty"`
-	VulnDBWarning    string               `json:"vuln_db_warning,omitempty"`
-	IPInfoNotice     string        `json:"ipinfo_notice,omitempty"`
-	EPSSNotice       string        `json:"epss_notice,omitempty"`
-	ResourceLinks    []ResourceRef `json:"resource_links,omitempty"`
+	ScanID            string                 `json:"scan_id"`
+	Target            model.Target           `json:"target"`
+	Service           *model.DetectedService `json:"service,omitempty"`
+	EvaluatedPolicies []string               `json:"evaluated_policies,omitempty"`
+	Summary           model.ScanSummary      `json:"summary"`
+	Findings          []model.Finding        `json:"findings,omitempty"`
+	Vulnerabilities   []model.VulnFinding    `json:"vulnerabilities,omitempty"`
+	SanitizedWire     SanitizedBanner        `json:"sanitized_wire,omitempty"`
+	VulnDBWarning     string                 `json:"vuln_db_warning,omitempty"`
+	IPInfoNotice      string                 `json:"ipinfo_notice,omitempty"`
+	EPSSNotice        string                 `json:"epss_notice,omitempty"`
+	ResourceLinks     []ResourceRef          `json:"resource_links,omitempty"`
+	AdditionalResults []AdditionalScanResult `json:"additional_results,omitempty"`
 }
 
 // SweepEstateInput launches an asynchronous multi-target sweep under io.modelcontextprotocol/tasks.
@@ -314,17 +335,91 @@ func (s *Server) handleScanTarget(ctx context.Context, _ *mcpsdk.CallToolRequest
 	}
 	tgt.IP = pinnedIP.String()
 
-	sc, err := s.getScanner(in.Policies, in.Offline, in.Gentle)
+	policies := in.Policies
+	var targetsToScan []model.Target
+	if in.Discover {
+		if len(policies) == 0 {
+			policies = []string{"auto"}
+		}
+		discTimeout := engine.DefaultDiscoverTimeout
+		if in.DiscoverTimeoutMs > 0 {
+			discTimeout = time.Duration(in.DiscoverTimeoutMs) * time.Millisecond
+		}
+		discovered, derr := engine.DiscoverServices(ctx, nil, hostOrIP, engine.DiscoverOptions{
+			Timeout:  discTimeout,
+			Gentle:   in.Gentle,
+			PinnedIP: pinnedIP.String(),
+		})
+		if derr != nil {
+			return nil, ScanTargetOutput{}, derr
+		}
+		if len(discovered) == 0 {
+			return nil, ScanTargetOutput{}, fmt.Errorf("no services discovered on %s", hostOrIP)
+		}
+		targetsToScan = discovered
+	} else {
+		targetsToScan = []model.Target{tgt}
+	}
+
+	sc, err := s.getScanner(policies, in.Offline, in.Gentle)
 	if err != nil {
 		return nil, ScanTargetOutput{}, err
 	}
-	res := sc.ScanTarget(ctx, tgt)
 
+	var out ScanTargetOutput
+	var allLinks []ResourceRef
+	var summaryParts []string
+	for idx, scanTgt := range targetsToScan {
+		res := sc.ScanTarget(ctx, scanTgt)
+		itemOut, links, berr := s.buildScanTargetOutput(res)
+		if berr != nil {
+			return nil, ScanTargetOutput{}, berr
+		}
+		allLinks = append(allLinks, links...)
+		summaryParts = append(summaryParts, fmt.Sprintf(
+			"Scan %s completed for %s:%d (%s): %d findings (max severity %s), %d vulnerabilities in %d ms.",
+			res.ScanID, scanTgt.IP, scanTgt.Port, scanTgt.Transport, res.Summary.TotalFindings, res.Summary.MaxSeverity, len(res.Vulnerabilities), res.Summary.DurationMs,
+		))
+		if idx == 0 {
+			out = itemOut
+		} else {
+			out.AdditionalResults = append(out.AdditionalResults, AdditionalScanResult{
+				ScanID:            itemOut.ScanID,
+				Target:            itemOut.Target,
+				Service:           itemOut.Service,
+				EvaluatedPolicies: itemOut.EvaluatedPolicies,
+				Summary:           itemOut.Summary,
+				Findings:          itemOut.Findings,
+				Vulnerabilities:   itemOut.Vulnerabilities,
+				SanitizedWire:     itemOut.SanitizedWire,
+				VulnDBWarning:     itemOut.VulnDBWarning,
+				IPInfoNotice:      itemOut.IPInfoNotice,
+				EPSSNotice:        itemOut.EPSSNotice,
+				ResourceLinks:     itemOut.ResourceLinks,
+			})
+		}
+	}
+
+	content := make([]mcpsdk.Content, 0, 1+len(allLinks))
+	content = append(content, &mcpsdk.TextContent{Text: strings.Join(summaryParts, "\n")})
+	for i := range allLinks {
+		l := allLinks[i]
+		content = append(content, &mcpsdk.ResourceLink{
+			URI:         l.URI,
+			Name:        l.Name,
+			Title:       l.Title,
+			Description: l.Description,
+			MIMEType:    l.MIMEType,
+		})
+	}
+	return &mcpsdk.CallToolResult{Content: content}, out, nil
+}
+
+func (s *Server) buildScanTargetOutput(res model.ScanResult) (ScanTargetOutput, []ResourceRef, error) {
 	links, err := s.storeScanArtifacts(res)
 	if err != nil {
-		return nil, ScanTargetOutput{}, err
+		return ScanTargetOutput{}, nil, err
 	}
-
 	san := sanitizeTranscriptWireData(&res.Transcript)
 	sanFindings := sanitizeFindings(res.Findings)
 
@@ -336,36 +431,20 @@ func (s *Server) handleScanTarget(ctx context.Context, _ *mcpsdk.CallToolRequest
 		epssNotice = vulnengine.FIRSTEPSSAttribution
 	}
 
-	out := ScanTargetOutput{
-		ScanID:          res.ScanID,
-		Target:          res.Target,
-		Summary:         res.Summary,
-		Findings:        sanFindings,
-		Vulnerabilities: res.Vulnerabilities,
-		SanitizedWire:   san,
-		VulnDBWarning:   res.VulnDBWarning,
-		IPInfoNotice:    ipNotice,
-		EPSSNotice:      epssNotice,
-		ResourceLinks:   links,
-	}
-
-	summaryText := fmt.Sprintf(
-		"Scan %s completed for %s:%d (%s): %d findings (max severity %s), %d vulnerabilities in %d ms.",
-		res.ScanID, tgt.IP, tgt.Port, tgt.Transport, res.Summary.TotalFindings, res.Summary.MaxSeverity, len(res.Vulnerabilities), res.Summary.DurationMs,
-	)
-	content := make([]mcpsdk.Content, 0, 1+len(links))
-	content = append(content, &mcpsdk.TextContent{Text: summaryText})
-	for i := range links {
-		l := links[i]
-		content = append(content, &mcpsdk.ResourceLink{
-			URI:         l.URI,
-			Name:        l.Name,
-			Title:       l.Title,
-			Description: l.Description,
-			MIMEType:    l.MIMEType,
-		})
-	}
-	return &mcpsdk.CallToolResult{Content: content}, out, nil
+	return ScanTargetOutput{
+		ScanID:            res.ScanID,
+		Target:            res.Target,
+		Service:           res.Service,
+		EvaluatedPolicies: res.EvaluatedPolicies,
+		Summary:           res.Summary,
+		Findings:          sanFindings,
+		Vulnerabilities:   res.Vulnerabilities,
+		SanitizedWire:     san,
+		VulnDBWarning:     res.VulnDBWarning,
+		IPInfoNotice:      ipNotice,
+		EPSSNotice:        epssNotice,
+		ResourceLinks:     links,
+	}, links, nil
 }
 
 func (s *Server) handleSweepEstate(ctx context.Context, _ *mcpsdk.CallToolRequest, in SweepEstateInput) (*mcpsdk.CallToolResult, SweepEstateOutput, error) {
