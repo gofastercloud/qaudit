@@ -21,17 +21,7 @@
   <header class="site-header" id="site-header">
     <div class="header-inner">
       <a class="brand" href="#hero">
-        <svg class="brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true">
-          <path d="M32 8L53 20V44L32 56L11 44V20Z" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" />
-          <circle cx="32" cy="32" r="13.5" fill="none" stroke="currentColor" stroke-width="3.5" />
-          <path d="M37.5 37.5L48.5 48.5" fill="none" stroke="currentColor" stroke-width="3.8" stroke-linecap="round" />
-          <path d="M32 25L39 32L32 39L25 32Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" opacity="0.75" />
-          <circle cx="32" cy="25" r="2.3" fill="currentColor" />
-          <circle cx="39" cy="32" r="2.3" fill="currentColor" />
-          <circle cx="32" cy="39" r="2.3" fill="currentColor" />
-          <circle cx="25" cy="32" r="2.3" fill="currentColor" />
-        </svg>
-        <span class="brand-name">qaudit</span>
+        <img src="./assets/qaudit-logo.svg" alt="QAudit — Cryptographic Assurance" width="158" height="36">
       </a>
 
       <nav class="primary-nav" aria-label="Primary navigation">
@@ -56,17 +46,7 @@
     <nav id="mobile-nav-drawer" class="mobile-nav-drawer" popover="auto" aria-label="Mobile navigation">
       <div class="mobile-nav-header">
         <span class="brand">
-          <svg class="brand-mark" viewBox="0 0 64 64" width="22" height="22" aria-hidden="true">
-            <path d="M32 8L53 20V44L32 56L11 44V20Z" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" />
-            <circle cx="32" cy="32" r="13.5" fill="none" stroke="currentColor" stroke-width="3.5" />
-            <path d="M37.5 37.5L48.5 48.5" fill="none" stroke="currentColor" stroke-width="3.8" stroke-linecap="round" />
-            <path d="M32 25L39 32L32 39L25 32Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" opacity="0.75" />
-            <circle cx="32" cy="25" r="2.3" fill="currentColor" />
-            <circle cx="39" cy="32" r="2.3" fill="currentColor" />
-            <circle cx="32" cy="39" r="2.3" fill="currentColor" />
-            <circle cx="25" cy="32" r="2.3" fill="currentColor" />
-          </svg>
-          <span class="brand-name">qaudit</span>
+          <img src="./assets/qaudit-logo.svg" alt="QAudit — Cryptographic Assurance" width="140" height="32">
         </span>
         <button type="button" class="drawer-close" popovertarget="mobile-nav-drawer" popovertargetaction="hide">Close</button>
       </div>
@@ -213,7 +193,7 @@
               <button type="button" class="btn-copy-sm" data-copy-target="qs-step-2" data-copy-label="Quickstart scan commands">Copy</button>
             </div>
             <p class="quickstart-step-desc">
-              Open the self-hosted local console with a live FIFO scan queue, <strong>Auto-detect services</strong> toggle, <strong>Auto (by service)</strong> policy selector, optional Ask AI scan chat (Anthropic, OpenAI, Gemini, AWS Bedrock, Antigravity, Claude Code, Codex, plus local <strong>Ollama</strong> &amp; <strong>LM Studio</strong> with zero cloud telemetry), and Markdown, JSON, CBOM, and SARIF exports—or scan directly from the CLI.
+              Open the self-hosted local console with a live FIFO scan queue, <strong>Auto-detect services</strong> toggle, <strong>Auto (by service)</strong> policy selector, optional Ask AI scan chat (cloud providers plus local <strong>Ollama</strong> &amp; <strong>LM Studio</strong> with zero cloud telemetry), and <strong>Big-4-grade PDF executive audit reports</strong> (<code>Export report &rarr; PDF document</code> with QAudit branding, executive Key Facts grid, print-paginated tables, and clickable authoritative standards links)—or scan directly from the CLI.
             </p>
             <pre role="region" aria-label="Web UI and CLI scan commands" tabindex="0"><code id="qs-step-2">./build/qaudit ui --sslbl ~/.local/share/qaudit/sslblacklist.csv
 ./build/qaudit scan vpn.example.com --discover --policy auto,asd-ism-2030</code></pre>
@@ -240,7 +220,7 @@
         <header class="section-header">
           <h2 id="workbench-title">Build scan commands and preview report formats</h2>
           <p class="section-summary">
-            Choose a protocol, compliance policy pack, and output format to preview the exact command and report structure before running a scan.
+            Choose a protocol, compliance policy pack, and output format to preview the exact command and report structure before running a scan. In the self-hosted Web UI (<code>qaudit ui</code>), <strong>Export report &rarr; PDF document</strong> also generates Big-4-grade PDF executive audit reports with white-paper typography, an executive Key Facts summary grid, print-paginated remediation tables, and clickable primary-source links to ASD ISM, NIST IR 8547, NSA CNSA 2.0, UK NCSC, CCCS, NZISM, CA/B Forum, and Chrome Root Program.
           </p>
         </header>
 
@@ -635,39 +615,106 @@
                 </thead>
                 <tbody>
                   <tr>
-                    <td>CISA BOD 26-04</td>
+                    <td><a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog" target="_blank" rel="noopener noreferrer">CISA BOD 26-04</a></td>
                     <td><code>BOD-26-04</code></td>
                     <td>Internet-facing + CISA KEV + SSVC Automatable=yes &amp; TechnicalImpact=total (prepends 2-24h Forensic Hold when volatile triage is required)</td>
                     <td class="tabular">Forensic hold 2-24h</td>
                     <td class="tabular">72h</td>
                   </tr>
                   <tr>
-                    <td>ASD ISM-2026-12</td>
+                    <td><a href="https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism" target="_blank" rel="noopener noreferrer">ASD ISM-2026-12</a></td>
                     <td><code>ISM-2185</code></td>
                     <td>Known working exploit (KEV or SSVC Exploitation in active/poc) on internet-facing IP</td>
                     <td class="tabular">4h</td>
                     <td class="tabular">24h</td>
                   </tr>
                   <tr>
-                    <td>ASD ISM-2026-12</td>
+                    <td><a href="https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism" target="_blank" rel="noopener noreferrer">ASD ISM-2026-12</a></td>
                     <td><code>ISM-2185</code></td>
                     <td>Known working exploit on non-internet-facing internal IP</td>
                     <td class="tabular">24h</td>
                     <td class="tabular">48h</td>
                   </tr>
                   <tr>
-                    <td>ASD ISM-2026-12</td>
+                    <td><a href="https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism" target="_blank" rel="noopener noreferrer">ASD ISM-2026-12</a></td>
                     <td><code>ISM-2186</code></td>
                     <td>No known working exploit, CVSS &gt;= 9.0</td>
                     <td class="tabular">None</td>
                     <td class="tabular">7d</td>
                   </tr>
                   <tr>
-                    <td>ASD ISM-2026-12</td>
+                    <td><a href="https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism" target="_blank" rel="noopener noreferrer">ASD ISM-2026-12</a></td>
                     <td><code>ISM-2186</code></td>
                     <td>No known working exploit, CVSS &lt; 9.0</td>
                     <td class="tabular">None</td>
                     <td class="tabular">14d</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="sla-clock-panel">
+            <h3>Authoritative primary-source standards &amp; profile references</h3>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Profile / ID</th>
+                    <th>Authority</th>
+                    <th>Official Primary-Source Document</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>asd-ism-2030</code></td>
+                    <td>Australian Signals Directorate</td>
+                    <td><a href="https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism" target="_blank" rel="noopener noreferrer">ASD Information Security Manual (ISM)</a></td>
+                  </tr>
+                  <tr>
+                    <td><code>nist-ir-8547</code></td>
+                    <td>US NIST</td>
+                    <td><a href="https://csrc.nist.gov/pubs/ir/8547/ipd" target="_blank" rel="noopener noreferrer">NIST IR 8547: Transition to Post-Quantum Cryptography Standards</a></td>
+                  </tr>
+                  <tr>
+                    <td><code>nsa-cnsa-2.0</code></td>
+                    <td>US NSA</td>
+                    <td><a href="https://www.nsa.gov/Cybersecurity/Post-Quantum-Cybersecurity-Resources/" target="_blank" rel="noopener noreferrer">NSA Post-Quantum Cybersecurity Resources &amp; CNSA 2.0</a></td>
+                  </tr>
+                  <tr>
+                    <td><code>uk-ncsc-2035</code></td>
+                    <td>UK NCSC</td>
+                    <td><a href="https://www.ncsc.gov.uk/guidance/pqc-migration-timelines" target="_blank" rel="noopener noreferrer">UK NCSC PQC Migration Timelines</a></td>
+                  </tr>
+                  <tr>
+                    <td><code>canada-itsm-40-001</code></td>
+                    <td>Canada CCCS</td>
+                    <td><a href="https://www.cyber.gc.ca/en/guidance/preparing-your-organization-quantum-threat-cryptography-itsap00017" target="_blank" rel="noopener noreferrer">CCCS ITSAP.00.017 / ITSM.40.001 Quantum Threat Guidance</a></td>
+                  </tr>
+                  <tr>
+                    <td><code>nzism-pqc</code></td>
+                    <td>New Zealand GCSB / NCSC</td>
+                    <td><a href="https://www.nzism.gcsb.govt.nz/" target="_blank" rel="noopener noreferrer">New Zealand Information Security Manual (NZISM)</a></td>
+                  </tr>
+                  <tr>
+                    <td><code>cabf-2026</code></td>
+                    <td>CA/Browser Forum</td>
+                    <td><a href="https://cabforum.org/working-groups/server/baseline-requirements/requirements/" target="_blank" rel="noopener noreferrer">CA/Browser Forum TLS Baseline Requirements</a></td>
+                  </tr>
+                  <tr>
+                    <td><code>chrome-164</code></td>
+                    <td>Google Chrome Root Program</td>
+                    <td><a href="https://www.chromium.org/Home/chromium-security/root-ca-policy/" target="_blank" rel="noopener noreferrer">Chrome Root Program Policy</a></td>
+                  </tr>
+                  <tr>
+                    <td><code>cisa-kev</code> / <code>CISA-BOD-26-04</code></td>
+                    <td>US CISA</td>
+                    <td><a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog" target="_blank" rel="noopener noreferrer">CISA Known Exploited Vulnerabilities (KEV) Catalog</a></td>
+                  </tr>
+                  <tr>
+                    <td><code>ietf-tls13</code></td>
+                    <td>IETF</td>
+                    <td><a href="https://datatracker.ietf.org/doc/rfc8446/" target="_blank" rel="noopener noreferrer">IETF RFC 8446 (TLS 1.3)</a></td>
                   </tr>
                 </tbody>
               </table>
@@ -885,17 +932,7 @@ docker compose -f test/interop/compose.yml up --abort-on-container-exit
     <div class="section-shell footer-inner">
       <div class="footer-brand">
         <span class="brand">
-          <svg class="brand-mark" viewBox="0 0 64 64" width="22" height="22" aria-hidden="true">
-            <path d="M32 8L53 20V44L32 56L11 44V20Z" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" />
-            <circle cx="32" cy="32" r="13.5" fill="none" stroke="currentColor" stroke-width="3.5" />
-            <path d="M37.5 37.5L48.5 48.5" fill="none" stroke="currentColor" stroke-width="3.8" stroke-linecap="round" />
-            <path d="M32 25L39 32L32 39L25 32Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" opacity="0.75" />
-            <circle cx="32" cy="25" r="2.3" fill="currentColor" />
-            <circle cx="39" cy="32" r="2.3" fill="currentColor" />
-            <circle cx="32" cy="39" r="2.3" fill="currentColor" />
-            <circle cx="25" cy="32" r="2.3" fill="currentColor" />
-          </svg>
-          <strong>qaudit</strong>
+          <img src="./assets/qaudit-logo.svg" alt="QAudit — Cryptographic Assurance" width="158" height="36">
         </span>
         <p>
           Licensed under the <a href="https://github.com/gofastercloud/qaudit/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache License, Version 2.0</a>. Strictly non-authenticating, non-exploitative cryptographic audit instrumentation.
