@@ -36,7 +36,7 @@ test-fips:
 verify: test test-fips
 
 bench:
-	$(GO) test -run=^$$ -bench=. -benchmem ./pkg/iobuf ./pkg/probers/tlsraw ./pkg/vuln/engine ./pkg/policy
+	$(GO) test -run=^$$ -bench=. -benchmem ./pkg/iobuf ./pkg/probers/tlsraw ./pkg/vuln/engine
 
 ffi:
 	mkdir -p $(BUILD_DIR)

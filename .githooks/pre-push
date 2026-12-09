@@ -18,7 +18,9 @@ echo "[pre-push] running go vet..."
 go vet ./...
 
 echo "[pre-push] building CGO_ENABLED=0 binaries..."
-CGO_ENABLED=0 go build ./cmd/qaudit ./cmd/qauditd ./cmd/qaudit-forge
+for pkg in ./cmd/qaudit ./cmd/qauditd ./cmd/qaudit-forge; do
+  CGO_ENABLED=0 go build -o /dev/null "$pkg"
+done
 
 echo "[pre-push] running CGO_ENABLED=0 unit tests..."
 CGO_ENABLED=0 go test -count=1 ./...

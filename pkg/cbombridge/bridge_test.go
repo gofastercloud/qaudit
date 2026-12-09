@@ -704,3 +704,139 @@ func TestDeriveCryptoPostureFactsAt_LegacyOutboundUnrestrictedProtocols(t *testi
 		}
 	})
 }
+
+func TestDeriveCryptoPostureFactsAt_MTLSClientAuthEndpoints(t *testing.T) {
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	v, err := validate.New()
+	if err != nil {
+		t.Fatalf("validate.New() error = %v", err)
+	}
+
+	t.Run("zero_when_no_mtls_properties", func(t *testing.T) {
+		bom := &cdx.BOM{
+			SerialNumber: "urn:uuid:22222222-2222-2222-2222-222222222201",
+			Components: &[]cdx.Component{
+				{
+					BOMRef: "proto:tls:plain.example.com:443",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "TLS 1.3",
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolTypeTLS,
+							Version: "1.3",
+						},
+					},
+				},
+			},
+		}
+
+		facts, err := DeriveCryptoPostureFactsAt(bom, now)
+		if err != nil {
+			t.Fatalf("DeriveCryptoPostureFactsAt() error = %v", err)
+		}
+		if facts.MTLSClientAuthEndpoints == nil {
+			t.Fatalf("MTLSClientAuthEndpoints = nil, want non-nil pointer to 0")
+		}
+		if *facts.MTLSClientAuthEndpoints != 0 {
+			t.Fatalf("MTLSClientAuthEndpoints = %d, want 0", *facts.MTLSClientAuthEndpoints)
+		}
+	})
+
+	t.Run("counts_distinct_endpoints_without_double_counting", func(t *testing.T) {
+		bom := &cdx.BOM{
+			SerialNumber: "urn:uuid:22222222-2222-2222-2222-222222222202",
+			Components: &[]cdx.Component{
+				{
+					// TLS 1.2 CertificateRequest with multiple mTLS properties -> counts once.
+					BOMRef: "proto:tls:tls12-mtls.example.com:443",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "TLS 1.2 mTLS",
+					Properties: &[]cdx.Property{
+						{Name: "qaudit:tls:mtls_client_cert_requested", Value: "true"},
+						{Name: "qaudit:tls:mtls_client_cert_required", Value: "true"},
+						{Name: "qaudit:tls:mtls_acceptable_ca_dns", Value: "CN=Sector Root CA"},
+					},
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolTypeTLS,
+							Version: "1.2",
+						},
+					},
+				},
+				{
+					// TLS 1.3 handshake CertificateRequest -> counts once.
+					BOMRef: "proto:tls:tls13-mtls.example.com:443",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "TLS 1.3 mTLS",
+					Properties: &[]cdx.Property{
+						{Name: "qaudit:tls:mtls_client_cert_requested", Value: "true"},
+					},
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolTypeTLS,
+							Version: "1.3",
+						},
+					},
+				},
+				{
+					// TLS 1.3 post-handshake auth -> counts once.
+					BOMRef: "proto:tls:tls13-pha.example.com:443",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "TLS 1.3 PHA",
+					Properties: &[]cdx.Property{
+						{Name: "qaudit:tls:mtls_post_handshake_auth", Value: "true"},
+					},
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolTypeTLS,
+							Version: "1.3",
+						},
+					},
+				},
+				{
+					// TLS 1.3 without mTLS (blank acceptable_ca_dns must not count).
+					BOMRef: "proto:tls:no-mtls.example.com:443",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "TLS 1.3 No mTLS",
+					Properties: &[]cdx.Property{
+						{Name: "qaudit:tls:mtls_acceptable_ca_dns", Value: "   "},
+					},
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolTypeTLS,
+							Version: "1.3",
+						},
+					},
+				},
+			},
+		}
+
+		facts, err := DeriveCryptoPostureFactsAt(bom, now)
+		if err != nil {
+			t.Fatalf("DeriveCryptoPostureFactsAt() error = %v", err)
+		}
+		if facts.MTLSClientAuthEndpoints == nil || *facts.MTLSClientAuthEndpoints != 3 {
+			t.Fatalf("MTLSClientAuthEndpoints = %v, want 3", facts.MTLSClientAuthEndpoints)
+		}
+
+		bundle, err := BuildFactBundleAt(testEntityProfile(), bom, "22222222-2222-2222-2222-222222222202", now)
+		if err != nil {
+			t.Fatalf("BuildFactBundleAt() error = %v", err)
+		}
+		if err := bundle.ValidateSemantic(); err != nil {
+			t.Fatalf("bundle.ValidateSemantic() error = %v", err)
+		}
+		raw, err := json.Marshal(bundle)
+		if err != nil {
+			t.Fatalf("json.Marshal(bundle) error = %v", err)
+		}
+		if _, err := v.ValidateFactBundle(raw); err != nil {
+			t.Fatalf("ValidateFactBundle() error = %v", err)
+		}
+	})
+}

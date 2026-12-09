@@ -70,6 +70,7 @@ func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPo
 	mlkem1024Ready := false
 	mldsa87Ready := false
 	legacyProtocols := 0
+	mtlsEndpoints := 0
 
 	for _, c := range components {
 		if hasCSIPPropertyMarker(c.Properties) {
@@ -105,6 +106,9 @@ func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPo
 		case cdx.CryptoAssetTypeProtocol:
 			if isLegacyUnrestrictedProtocol(c) {
 				legacyProtocols++
+			}
+			if isMTLSClientAuthProtocol(c) {
+				mtlsEndpoints++
 			}
 			pp := c.CryptoProperties.ProtocolProperties
 			if pp == nil {
@@ -221,6 +225,7 @@ func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPo
 	facts.FIPSPQCKEMMLKEM1024Ready = &mlkem1024Ready
 	facts.FIPSPQCSigMLDSA87Ready = &mldsa87Ready
 	facts.LegacyOutboundUnrestrictedProtocols = &legacyProtocols
+	facts.MTLSClientAuthEndpoints = &mtlsEndpoints
 
 	return facts, nil
 }
@@ -724,5 +729,24 @@ func isLegacyUnrestrictedProtocol(c cdx.Component) bool {
 		}
 	}
 
+	return false
+}
+
+// isMTLSClientAuthProtocol reports whether a protocol component exhibits TLS
+// CertificateRequest or post-handshake client authentication wire facts.
+func isMTLSClientAuthProtocol(c cdx.Component) bool {
+	if c.Properties == nil {
+		return false
+	}
+	if hasPropertyTrue(c.Properties, "qaudit:tls:mtls_client_cert_requested") ||
+		hasPropertyTrue(c.Properties, "qaudit:tls:mtls_client_cert_required") ||
+		hasPropertyTrue(c.Properties, "qaudit:tls:mtls_post_handshake_auth") {
+		return true
+	}
+	for _, p := range *c.Properties {
+		if p.Name == "qaudit:tls:mtls_acceptable_ca_dns" && strings.TrimSpace(p.Value) != "" {
+			return true
+		}
+	}
 	return false
 }
