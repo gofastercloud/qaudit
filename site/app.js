@@ -281,16 +281,18 @@
     const p = PROTO_PROFILES[state.protocol];
     const policies = state.policies.length ? state.policies : ['cabf-2026'];
     const offline = state.flags.includes('--offline');
+    const discover = state.flags.includes('--discover');
     const chaos = state.flags.includes('--quic-chaos-probe');
     const proxyV2 = state.flags.includes('--send-proxy-v2');
     const aiaChase = state.flags.includes('--aia-chase');
 
     outputCaption.textContent = FORMAT_CAPTIONS[state.format] || 'Output';
     outputAttrNote.textContent = offline
-      ? 'Offline mode: zero remote DNS/EPSS/MMDB lookups'
-      : 'IPinfo + FIRST.org EPSS enrichment active';
+      ? 'Offline mode: zero remote RDAP/DNS/EPSS/MMDB lookups'
+      : 'Wave 0c RDAP + IPinfo + FIRST.org EPSS active';
 
     const extraNotes = [];
+    if (discover) extraNotes.push('Opt-in --discover curated TCP/UDP probes (excludes WireGuard UDP/51820)');
     if (proxyV2) extraNotes.push('PROXY v2 header prepended (28B/52B zero-alloc)');
     if (chaos) extraNotes.push('QUIC ChaosProbe 3-chunk CRYPTO split sent');
     if (aiaChase) extraNotes.push('AIA caIssuers fetched via SSRF ScopePolicy');
@@ -937,8 +939,8 @@
       code: 'make msf\nprintf \'{"jsonrpc":"2.0","id":1,"method":"describe","params":{}}\\n\' | ./build/msf_qaudit_compliance\n# Invokes pkg/engine + pkg/policy strictly non-authenticating',
     },
     ai: {
-      desc: 'Optional multi-provider AI assistant (internal/ai) built into qaudit ui & qauditd: supports Anthropic, OpenAI, Gemini, AWS Bedrock, Antigravity, Claude Code, and Codex with OS keychain / AES-256-GCM local secret storage, redacted settings, and <scan_context>-isolated SSE chat.',
-      code: '# Inspect redacted AI provider settings (never returns raw secrets)\ncurl -s http://127.0.0.1:8080/api/v1/ai/settings\n\n# Stream scan-aware remediation guidance over SSE\ncurl -N -X POST http://127.0.0.1:8080/api/v1/ai/chat \\\n  -H "Content-Type: application/json" \\\n  -d \'{"scan_id":"scan_123","messages":[{"role":"user","content":"Summarize PQC blockers"}]}\'',
+      desc: 'Optional multi-provider AI assistant (internal/ai) built into qaudit ui & qauditd: supports Anthropic, OpenAI, Gemini, AWS Bedrock, Antigravity, Claude Code, Codex, and locally-hosted Ollama (http://127.0.0.1:11434) & LM Studio (http://127.0.0.1:1234) for zero cloud telemetry, with OS keychain / AES-256-GCM local secret storage and <scan_context>-isolated SSE chat.',
+      code: '# Inspect redacted AI provider settings (never returns raw secrets)\ncurl -s http://127.0.0.1:8080/api/v1/ai/settings\n\n# Stream scan-aware remediation guidance over SSE (cloud or local Ollama/LM Studio)\ncurl -N -X POST http://127.0.0.1:8080/api/v1/ai/chat \\\n  -H "Content-Type: application/json" \\\n  -d \'{"scan_id":"scan_123","messages":[{"role":"user","content":"Summarise PQC & HNDL blockers"}]}\'',
     },
     ffi: {
       desc: 'C-ABI shared library (cmd/libqaudit) exporting QAuditScanJSON and QAuditFree for native C, Rust, or Python consumers.',
