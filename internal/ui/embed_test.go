@@ -110,4 +110,15 @@ func TestEmbeddedAssetsHygiene(t *testing.T) {
 	if !strings.Contains(string(cssData), "[hidden]") {
 		t.Errorf("assets/styles.css must explicitly enforce [hidden] { display: none !important; } so flex/grid rules do not override HTML hidden")
 	}
+
+	htmlData, err := fs.ReadFile(embeddedAssets, "assets/index.html")
+	if err != nil {
+		t.Fatalf("read assets/index.html: %v", err)
+	}
+	htmlText := string(htmlData)
+	for _, id := range []string{`id="ai-settings-menu"`, `id="ai-chat-drawer"`, `id="ask-ai-btn"`} {
+		if !strings.Contains(htmlText, id) {
+			t.Errorf("assets/index.html missing %s", id)
+		}
+	}
 }

@@ -24,6 +24,196 @@
     </div>
 
     <div class="topbar-controls">
+      <button
+        type="button"
+        id="ai-settings-trigger"
+        class="btn-secondary"
+        popovertarget="ai-settings-menu"
+        aria-haspopup="dialog"
+      >
+        AI settings
+      </button>
+
+      <div id="ai-settings-menu" class="ai-popover" popover="auto" role="dialog" aria-label="AI provider settings">
+        <form id="ai-settings-form" class="ai-settings-form" novalidate>
+          <div class="field-group">
+            <label for="ai-provider-select" class="field-label">Provider</label>
+            <select id="ai-provider-select" class="native-select">
+              <optgroup label="Cloud APIs">
+                <option value="anthropic">Anthropic</option>
+                <option value="openai">OpenAI</option>
+                <option value="gemini">Google Gemini</option>
+                <option value="bedrock">AWS Bedrock</option>
+              </optgroup>
+              <optgroup label="Local AI (CLI / ACP)">
+                <option value="antigravity">Antigravity (ACP)</option>
+                <option value="claude_code">Claude Code</option>
+                <option value="codex">OpenAI Codex</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <datalist id="ai-model-suggestions"></datalist>
+
+          <div id="ai-cloud-fields" class="ai-field-stack">
+            <div class="field-group">
+              <label for="ai-model-input" class="field-label">Model</label>
+              <input
+                id="ai-model-input"
+                type="text"
+                list="ai-model-suggestions"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Default model"
+              >
+            </div>
+
+            <div class="field-group">
+              <div class="field-label-row">
+                <label for="ai-api-key-input" class="field-label">API key</label>
+                <button type="button" id="ai-clear-secret-btn" class="text-action" hidden>Clear key</button>
+              </div>
+              <input
+                id="ai-api-key-input"
+                type="password"
+                autocomplete="off"
+                placeholder="Enter API key"
+              >
+              <p id="ai-secret-status" class="field-hint"></p>
+            </div>
+          </div>
+
+          <div id="ai-bedrock-fields" class="ai-field-stack" hidden>
+            <div class="ai-two-col">
+              <div class="field-group">
+                <label for="ai-bedrock-region" class="field-label">AWS region</label>
+                <input
+                  id="ai-bedrock-region"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="us-east-1"
+                >
+              </div>
+              <div class="field-group">
+                <label for="ai-bedrock-model" class="field-label">Model ID</label>
+                <input
+                  id="ai-bedrock-model"
+                  type="text"
+                  list="ai-model-suggestions"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="anthropic.claude-..."
+                >
+              </div>
+            </div>
+
+            <fieldset class="segmented-control compact" aria-label="AWS authentication mode">
+              <legend class="sr-only">AWS authentication mode</legend>
+              <label class="segment">
+                <input type="radio" name="aws-auth-mode" value="api_key" checked>
+                <span>API key</span>
+              </label>
+              <label class="segment">
+                <input type="radio" name="aws-auth-mode" value="keys">
+                <span>Access keys</span>
+              </label>
+              <label class="segment">
+                <input type="radio" name="aws-auth-mode" value="profile">
+                <span>AWS profile</span>
+              </label>
+            </fieldset>
+
+            <div id="ai-bedrock-api-key-wrap" class="field-group">
+              <div class="field-label-row">
+                <label for="ai-bedrock-api-key" class="field-label">Bedrock API key</label>
+                <button type="button" id="ai-bedrock-clear-btn" class="text-action" hidden>Clear key</button>
+              </div>
+              <input
+                id="ai-bedrock-api-key"
+                type="password"
+                autocomplete="off"
+                placeholder="Enter Bedrock API key"
+              >
+              <p id="ai-bedrock-key-status" class="field-hint"></p>
+            </div>
+
+            <div id="ai-bedrock-keys-wrap" class="ai-field-stack" hidden>
+              <div class="field-group">
+                <div class="field-label-row">
+                  <label for="ai-aws-access-key" class="field-label">Access Key ID</label>
+                  <button type="button" id="ai-bedrock-keys-clear-btn" class="text-action" hidden>Clear keys</button>
+                </div>
+                <input
+                  id="ai-aws-access-key"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="AKIA..."
+                >
+              </div>
+              <div class="field-group">
+                <label for="ai-aws-secret-key" class="field-label">Secret Access Key</label>
+                <input
+                  id="ai-aws-secret-key"
+                  type="password"
+                  autocomplete="off"
+                  placeholder="Enter secret access key"
+                >
+              </div>
+              <div class="field-group">
+                <label for="ai-aws-session-token" class="field-label">Session Token (optional)</label>
+                <input
+                  id="ai-aws-session-token"
+                  type="password"
+                  autocomplete="off"
+                  placeholder="Optional STS session token"
+                >
+              </div>
+              <p id="ai-bedrock-keys-status" class="field-hint"></p>
+            </div>
+
+            <div id="ai-bedrock-profile-wrap" class="field-group" hidden>
+              <label for="ai-aws-profile" class="field-label">AWS profile</label>
+              <input
+                id="ai-aws-profile"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="default"
+              >
+              <p class="field-hint">Reads credentials from ~/.aws/credentials.</p>
+            </div>
+          </div>
+
+          <div id="ai-local-fields" class="ai-field-stack" hidden>
+            <div class="ai-local-status-box">
+              <p id="ai-local-status" class="ai-local-status"></p>
+              <p class="field-hint">qaudit invokes only the official local CLI/ACP interface using your existing authenticated session.</p>
+            </div>
+            <div class="field-group">
+              <label for="ai-binary-path" class="field-label">Custom binary path</label>
+              <input
+                id="ai-binary-path"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Auto-detect from PATH"
+              >
+            </div>
+          </div>
+
+          <div class="ai-settings-footer">
+            <span id="ai-storage-backend" class="field-hint">OS Keychain</span>
+            <div class="ai-footer-actions">
+              <button type="button" id="ai-test-btn" class="btn-secondary">Test</button>
+              <button type="submit" id="ai-save-btn" class="btn-primary">Save</button>
+            </div>
+          </div>
+          <p id="ai-test-status" class="ai-test-status" aria-live="polite" hidden></p>
+        </form>
+      </div>
+
       <fieldset class="segmented-control" aria-label="Color theme">
         <legend class="sr-only">Color theme</legend>
         <label class="segment">
@@ -164,6 +354,8 @@
               <select id="endpoint-select" class="native-select"></select>
             </div>
 
+            <button type="button" id="ask-ai-btn" class="btn-secondary">Ask AI</button>
+
             <button type="button" id="rescan-btn" class="btn-secondary">Re-scan</button>
 
             <button
@@ -223,6 +415,48 @@
       </article>
     </main>
   </div>
+
+  <div id="chat-backdrop" class="chat-backdrop" hidden></div>
+  <aside id="ai-chat-drawer" class="chat-drawer" aria-label="AI scan assistant" hidden>
+    <header class="chat-header">
+      <div class="chat-header-info">
+        <h2 class="chat-title">Scan assistant</h2>
+        <p id="chat-subtitle" class="chat-subtitle"></p>
+      </div>
+      <div class="chat-header-actions">
+        <button type="button" id="chat-clear-btn" class="text-action">Clear</button>
+        <button type="button" id="chat-close-btn" class="btn-secondary">Close</button>
+      </div>
+    </header>
+
+    <div id="chat-thread" class="chat-thread">
+      <div id="chat-starters" class="chat-starters">
+        <p class="chat-starters-intro">Ask about findings, certificate chains, CVEs, or remediation steps for this scan.</p>
+        <div class="chat-starter-grid">
+          <button type="button" class="chat-starter-btn" data-prompt="Explain critical findings">Explain critical findings</button>
+          <button type="button" class="chat-starter-btn" data-prompt="Prioritize remediation">Prioritize remediation</button>
+          <button type="button" class="chat-starter-btn" data-prompt="Draft executive summary">Draft executive summary</button>
+          <button type="button" class="chat-starter-btn" data-prompt="Assess PQC readiness">Assess PQC readiness</button>
+        </div>
+      </div>
+
+      <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+    </div>
+
+    <form id="chat-form" class="chat-composer" novalidate>
+      <label for="chat-input" class="sr-only">Ask about findings, certificates, CVEs, or remediation</label>
+      <textarea
+        id="chat-input"
+        class="chat-input"
+        rows="2"
+        placeholder="Ask about findings, certificates, CVEs, or remediation..."
+      ></textarea>
+      <div class="chat-composer-actions">
+        <span class="field-hint">Enter to send, Shift+Enter for newline</span>
+        <button type="submit" id="chat-send-btn" class="btn-primary">Send</button>
+      </div>
+    </form>
+  </aside>
 
   <output id="status-toast" class="toast" aria-live="polite" hidden></output>
 </body>

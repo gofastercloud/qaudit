@@ -12,6 +12,13 @@ const state = {
   reportQuery: "",
   allExpanded: false,
   pendingAutoSelectJobId: null,
+  aiSettings: null,
+  aiSelectedProvider: "anthropic",
+  chatOpen: false,
+  chatHistory: new Map(),
+  chatAbortController: null,
+  chatStreaming: false,
+  chatCloseTimer: null,
 };
 
 const els = {
@@ -44,6 +51,50 @@ const els = {
   toggleFoldBtn: document.getElementById("toggle-fold-btn"),
   reportSections: document.getElementById("report-sections"),
   toast: document.getElementById("status-toast"),
+  aiSettingsTrigger: document.getElementById("ai-settings-trigger"),
+  aiSettingsMenu: document.getElementById("ai-settings-menu"),
+  aiSettingsForm: document.getElementById("ai-settings-form"),
+  aiProviderSelect: document.getElementById("ai-provider-select"),
+  aiModelSuggestions: document.getElementById("ai-model-suggestions"),
+  aiCloudFields: document.getElementById("ai-cloud-fields"),
+  aiModelInput: document.getElementById("ai-model-input"),
+  aiApiKeyInput: document.getElementById("ai-api-key-input"),
+  aiClearSecretBtn: document.getElementById("ai-clear-secret-btn"),
+  aiSecretStatus: document.getElementById("ai-secret-status"),
+  aiBedrockFields: document.getElementById("ai-bedrock-fields"),
+  aiBedrockRegion: document.getElementById("ai-bedrock-region"),
+  aiBedrockModel: document.getElementById("ai-bedrock-model"),
+  aiBedrockApiKeyWrap: document.getElementById("ai-bedrock-api-key-wrap"),
+  aiBedrockApiKey: document.getElementById("ai-bedrock-api-key"),
+  aiBedrockClearBtn: document.getElementById("ai-bedrock-clear-btn"),
+  aiBedrockKeyStatus: document.getElementById("ai-bedrock-key-status"),
+  aiBedrockKeysWrap: document.getElementById("ai-bedrock-keys-wrap"),
+  aiAwsAccessKey: document.getElementById("ai-aws-access-key"),
+  aiAwsSecretKey: document.getElementById("ai-aws-secret-key"),
+  aiAwsSessionToken: document.getElementById("ai-aws-session-token"),
+  aiBedrockKeysClearBtn: document.getElementById("ai-bedrock-keys-clear-btn"),
+  aiBedrockKeysStatus: document.getElementById("ai-bedrock-keys-status"),
+  aiBedrockProfileWrap: document.getElementById("ai-bedrock-profile-wrap"),
+  aiAwsProfile: document.getElementById("ai-aws-profile"),
+  aiLocalFields: document.getElementById("ai-local-fields"),
+  aiLocalStatus: document.getElementById("ai-local-status"),
+  aiBinaryPath: document.getElementById("ai-binary-path"),
+  aiStorageBackend: document.getElementById("ai-storage-backend"),
+  aiTestBtn: document.getElementById("ai-test-btn"),
+  aiSaveBtn: document.getElementById("ai-save-btn"),
+  aiTestStatus: document.getElementById("ai-test-status"),
+  askAiBtn: document.getElementById("ask-ai-btn"),
+  chatBackdrop: document.getElementById("chat-backdrop"),
+  aiChatDrawer: document.getElementById("ai-chat-drawer"),
+  chatSubtitle: document.getElementById("chat-subtitle"),
+  chatClearBtn: document.getElementById("chat-clear-btn"),
+  chatCloseBtn: document.getElementById("chat-close-btn"),
+  chatThread: document.getElementById("chat-thread"),
+  chatStarters: document.getElementById("chat-starters"),
+  chatMessages: document.getElementById("chat-messages"),
+  chatForm: document.getElementById("chat-form"),
+  chatInput: document.getElementById("chat-input"),
+  chatSendBtn: document.getElementById("chat-send-btn"),
 };
 
 function esc(value) {
@@ -539,9 +590,17 @@ async function loadScan(scanId, siblingScanIds = []) {
     els.reportSearch.value = "";
     els.toggleFoldBtn.textContent = "Expand all";
 
+    if (state.chatAbortController) {
+      state.chatAbortController.abort();
+      state.chatAbortController = null;
+      setChatStreaming(false);
+    }
+
     renderQueueList();
     renderHistoryList();
     renderReport();
+    renderChatSubtitle();
+    renderChatThread();
   } catch {
     showToast("Error loading scan report");
   }
@@ -1468,6 +1527,766 @@ function initEvents() {
       renderReport();
     }
   });
+
+  initAISettingsEvents();
+  initChatEvents();
+}
+
+function getAIProvider(id) {
+  const providers = state.aiSettings?.providers;
+  if (!Array.isArray(providers)) return null;
+  return providers.find((p) => p.id === id) || null;
+}
+
+async function fetchAISettings() {
+  try {
+    const res = await fetch("/api/v1/ai/settings");
+    if (!res.ok) return;
+    const data = await res.json();
+    state.aiSettings = data;
+    if (data.active_provider) {
+      state.aiSelectedProvider = data.active_provider;
+    } else if (Array.isArray(data.providers) && data.providers.length > 0) {
+      state.aiSelectedProvider = data.providers[0].id;
+    }
+    renderAISettingsForm();
+    renderChatSubtitle();
+  } catch {
+    // AI settings endpoint may not be ready yet.
+  }
+}
+
+function formatSecretStatus(prov) {
+  if (!prov) return "Not configured";
+  if (prov.secret_source === "keychain") {
+    return prov.secret_hint ? `Stored in Keychain (${prov.secret_hint})` : "Stored in Keychain";
+  }
+  if (prov.secret_source === "encrypted_file") {
+    return prov.secret_hint ? `Stored in encrypted file (${prov.secret_hint})` : "Stored in encrypted file";
+  }
+  if (prov.secret_source === "env") {
+    return "Using environment variable";
+  }
+  if (prov.secret_source === "cli") {
+    return "Using local CLI session";
+  }
+  return "Not configured";
+}
+
+function hasStoredLocalSecret(prov) {
+  return prov?.secret_source === "keychain" || prov?.secret_source === "encrypted_file";
+}
+
+function setAITestStatus(message, kind = "") {
+  if (!message) {
+    els.aiTestStatus.hidden = true;
+    els.aiTestStatus.textContent = "";
+    els.aiTestStatus.className = "ai-test-status";
+    return;
+  }
+  els.aiTestStatus.hidden = false;
+  els.aiTestStatus.textContent = message;
+  els.aiTestStatus.className = kind ? `ai-test-status is-${kind}` : "ai-test-status";
+}
+
+function syncBedrockAuthModeUI(mode, prov) {
+  els.aiBedrockApiKeyWrap.hidden = mode !== "api_key";
+  els.aiBedrockKeysWrap.hidden = mode !== "keys";
+  els.aiBedrockProfileWrap.hidden = mode !== "profile";
+
+  const localStored = hasStoredLocalSecret(prov);
+  els.aiBedrockClearBtn.hidden = !localStored;
+  els.aiBedrockKeysClearBtn.hidden = !localStored;
+  els.aiBedrockKeyStatus.textContent = formatSecretStatus(prov);
+
+  if (prov?.aws_access_key_hint || prov?.aws_secret_key_hint) {
+    const parts = [prov.aws_access_key_hint, prov.aws_secret_key_hint].filter(Boolean);
+    els.aiBedrockKeysStatus.textContent = `Saved keys: ${parts.join(" / ")}`;
+  } else {
+    els.aiBedrockKeysStatus.textContent = formatSecretStatus(prov);
+  }
+}
+
+function renderAISettingsForm() {
+  const id = state.aiSelectedProvider;
+  els.aiProviderSelect.value = id;
+
+  const backend = state.aiSettings?.storage_backend === "encrypted_file"
+    ? "Encrypted local file (0600)"
+    : "OS Keychain";
+  els.aiStorageBackend.textContent = backend;
+
+  const prov = getProviderConfig(id);
+  els.aiModelSuggestions.textContent = "";
+  const suggestions = Array.isArray(prov?.suggested_models) ? prov.suggested_models : [];
+  suggestions.forEach((m) => {
+    const opt = document.createElement("option");
+    opt.value = m;
+    els.aiModelSuggestions.appendChild(opt);
+  });
+
+  if (id === "bedrock") {
+    els.aiCloudFields.hidden = true;
+    els.aiBedrockFields.hidden = false;
+    els.aiLocalFields.hidden = true;
+
+    els.aiBedrockRegion.value = prov?.region || "us-east-1";
+    els.aiBedrockModel.value = prov?.model || "";
+    els.aiBedrockModel.placeholder = prov?.default_model || "anthropic.claude-...";
+    els.aiBedrockApiKey.value = "";
+    els.aiAwsAccessKey.value = "";
+    els.aiAwsSecretKey.value = "";
+    els.aiAwsSessionToken.value = "";
+    els.aiAwsProfile.value = prov?.aws_profile || "";
+
+    const mode = prov?.aws_auth_mode || "api_key";
+    document.querySelectorAll('input[name="aws-auth-mode"]').forEach((r) => {
+      r.checked = r.value === mode;
+    });
+    syncBedrockAuthModeUI(mode, prov);
+    return;
+  }
+
+  if (prov?.kind === "local" || id === "antigravity" || id === "claude_code" || id === "codex") {
+    els.aiCloudFields.hidden = true;
+    els.aiBedrockFields.hidden = true;
+    els.aiLocalFields.hidden = false;
+
+    const available = Boolean(prov?.available);
+    if (available) {
+      els.aiLocalStatus.textContent = prov?.detected_binary
+        ? `Detected: ${prov.detected_binary}`
+        : (prov?.status_note || "Available");
+    } else {
+      els.aiLocalStatus.textContent = prov?.status_note || "Not found on PATH";
+    }
+    els.aiLocalStatus.classList.toggle("is-unavailable", !available);
+    els.aiBinaryPath.value = prov?.binary_path || "";
+    return;
+  }
+
+  els.aiCloudFields.hidden = false;
+  els.aiBedrockFields.hidden = true;
+  els.aiLocalFields.hidden = true;
+
+  els.aiModelInput.value = prov?.model || "";
+  els.aiModelInput.placeholder = prov?.default_model || "Default model";
+  els.aiApiKeyInput.value = "";
+  els.aiSecretStatus.textContent = formatSecretStatus(prov);
+  els.aiClearSecretBtn.hidden = !hasStoredLocalSecret(prov);
+}
+
+function getProviderConfig(id) {
+  return getAIProvider(id);
+}
+
+async function clearProviderSecret() {
+  const id = state.aiSelectedProvider;
+  setAITestStatus("");
+  try {
+    const res = await fetch("/api/v1/ai/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider: id, clear_secret: true }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setAITestStatus(data.error || `Failed to clear credentials (HTTP ${res.status})`, "error");
+      return;
+    }
+    state.aiSettings = data;
+    renderAISettingsForm();
+    renderChatSubtitle();
+    setAITestStatus("Stored credentials cleared.", "ok");
+  } catch {
+    setAITestStatus("Failed to clear credentials.", "error");
+  }
+}
+
+async function handleAISettingsSave(ev) {
+  ev.preventDefault();
+  setAITestStatus("");
+  const id = state.aiSelectedProvider;
+  const prov = getProviderConfig(id);
+  const payload = {};
+  let hasProviderChanges = false;
+
+  if (id !== state.aiSettings?.active_provider) {
+    payload.active_provider = id;
+  }
+
+  if (id === "bedrock") {
+    const region = els.aiBedrockRegion.value.trim();
+    const model = els.aiBedrockModel.value.trim();
+    const authMode = document.querySelector('input[name="aws-auth-mode"]:checked')?.value || "api_key";
+
+    if (region !== (prov?.region || "")) {
+      payload.region = region;
+      hasProviderChanges = true;
+    }
+    if (model !== (prov?.model || "")) {
+      payload.model = model;
+      hasProviderChanges = true;
+    }
+    if (authMode !== (prov?.aws_auth_mode || "api_key")) {
+      payload.aws_auth_mode = authMode;
+      hasProviderChanges = true;
+    }
+
+    if (authMode === "api_key") {
+      const apiKey = els.aiBedrockApiKey.value.trim();
+      if (apiKey) {
+        payload.api_key = apiKey;
+        hasProviderChanges = true;
+      }
+    } else if (authMode === "keys") {
+      const accessKey = els.aiAwsAccessKey.value.trim();
+      const secretKey = els.aiAwsSecretKey.value.trim();
+      const sessionToken = els.aiAwsSessionToken.value.trim();
+      if (accessKey) {
+        payload.aws_access_key_id = accessKey;
+        hasProviderChanges = true;
+      }
+      if (secretKey) {
+        payload.aws_secret_access_key = secretKey;
+        hasProviderChanges = true;
+      }
+      if (sessionToken) {
+        payload.aws_session_token = sessionToken;
+        hasProviderChanges = true;
+      }
+    } else if (authMode === "profile") {
+      const profile = els.aiAwsProfile.value.trim();
+      if (profile !== (prov?.aws_profile || "")) {
+        payload.aws_profile = profile;
+        hasProviderChanges = true;
+      }
+    }
+  } else if (prov?.kind === "local" || id === "antigravity" || id === "claude_code" || id === "codex") {
+    const binaryPath = els.aiBinaryPath.value.trim();
+    if (binaryPath !== (prov?.binary_path || "")) {
+      payload.binary_path = binaryPath;
+      hasProviderChanges = true;
+    }
+  } else {
+    const model = els.aiModelInput.value.trim();
+    const apiKey = els.aiApiKeyInput.value.trim();
+    if (model !== (prov?.model || "")) {
+      payload.model = model;
+      hasProviderChanges = true;
+    }
+    if (apiKey) {
+      payload.api_key = apiKey;
+      hasProviderChanges = true;
+    }
+  }
+
+  if (hasProviderChanges) {
+    payload.provider = id;
+  }
+
+  if (Object.keys(payload).length === 0) {
+    setAITestStatus("No changes to save.");
+    return;
+  }
+
+  els.aiSaveBtn.disabled = true;
+  try {
+    const res = await fetch("/api/v1/ai/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setAITestStatus(data.error || `Failed to save settings (HTTP ${res.status})`, "error");
+      return;
+    }
+    state.aiSettings = data;
+    renderAISettingsForm();
+    renderChatSubtitle();
+    setAITestStatus("Settings saved.", "ok");
+  } catch {
+    setAITestStatus("Failed to save settings.", "error");
+  } finally {
+    els.aiSaveBtn.disabled = false;
+  }
+}
+
+async function handleAITest() {
+  const id = state.aiSelectedProvider;
+  els.aiTestBtn.disabled = true;
+  setAITestStatus("Testing connection...");
+  try {
+    const res = await fetch("/api/v1/ai/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider: id }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      setAITestStatus(data.message || data.error || `Test failed (HTTP ${res.status})`, "error");
+      return;
+    }
+    const latency = Number.isFinite(data.latency_ms) ? ` (${data.latency_ms} ms)` : "";
+    const detail = data.message || data.model || "Connected";
+    setAITestStatus(`Connected${latency}: ${detail}`, "ok");
+  } catch {
+    setAITestStatus("Connection test failed.", "error");
+  } finally {
+    els.aiTestBtn.disabled = false;
+  }
+}
+
+function initAISettingsEvents() {
+  els.aiSettingsMenu.addEventListener("beforetoggle", (ev) => {
+    if (ev.newState === "open") {
+      setAITestStatus("");
+      if (!state.aiSettings) {
+        fetchAISettings();
+      } else {
+        renderAISettingsForm();
+      }
+      if (!CSS.supports("anchor-name", "--a")) {
+        const rect = els.aiSettingsTrigger.getBoundingClientRect();
+        els.aiSettingsMenu.style.top = `${rect.bottom + 6}px`;
+        els.aiSettingsMenu.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
+        els.aiSettingsMenu.style.left = "auto";
+      }
+    }
+  });
+
+  els.aiProviderSelect.addEventListener("change", () => {
+    state.aiSelectedProvider = els.aiProviderSelect.value;
+    setAITestStatus("");
+    renderAISettingsForm();
+  });
+
+  document.querySelectorAll('input[name="aws-auth-mode"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      if (radio.checked) {
+        syncBedrockAuthModeUI(radio.value, getProviderConfig("bedrock"));
+      }
+    });
+  });
+
+  els.aiClearSecretBtn.addEventListener("click", clearProviderSecret);
+  els.aiBedrockClearBtn.addEventListener("click", clearProviderSecret);
+  els.aiBedrockKeysClearBtn.addEventListener("click", clearProviderSecret);
+  els.aiTestBtn.addEventListener("click", handleAITest);
+  els.aiSettingsForm.addEventListener("submit", handleAISettingsSave);
+}
+
+function renderChatSubtitle() {
+  if (!els.chatSubtitle) return;
+  els.chatSubtitle.textContent = "";
+
+  const scan = state.activeScan;
+  const host = scan?.target?.fqdn || scan?.target?.ip || "";
+  const port = scan?.target?.port || 443;
+  const targetLabel = host ? `${host}:${port}` : "No active scan";
+
+  const targetSpan = document.createElement("span");
+  targetSpan.className = "mono";
+  targetSpan.textContent = targetLabel;
+  els.chatSubtitle.appendChild(targetSpan);
+
+  const activeId = state.aiSettings?.active_provider;
+  const prov = activeId ? getProviderConfig(activeId) : null;
+  const ready = prov && (prov.configured || prov.available);
+
+  const sep = document.createElement("span");
+  sep.textContent = "·";
+  els.chatSubtitle.appendChild(sep);
+
+  if (ready) {
+    const model = prov.model || prov.default_model || "";
+    const provSpan = document.createElement("span");
+    provSpan.textContent = model ? `${prov.label} · ${model}` : prov.label;
+    els.chatSubtitle.appendChild(provSpan);
+  } else {
+    const configBtn = document.createElement("button");
+    configBtn.type = "button";
+    configBtn.className = "text-action";
+    configBtn.textContent = "Configure AI";
+    configBtn.addEventListener("click", () => {
+      if (typeof els.aiSettingsMenu.showPopover === "function") {
+        els.aiSettingsMenu.showPopover();
+      }
+    });
+    els.chatSubtitle.appendChild(configBtn);
+  }
+}
+
+function openChatDrawer() {
+  clearTimeout(state.chatCloseTimer);
+  state.chatOpen = true;
+  els.chatBackdrop.hidden = false;
+  els.aiChatDrawer.hidden = false;
+  renderChatSubtitle();
+  renderChatThread();
+
+  requestAnimationFrame(() => {
+    els.chatBackdrop.classList.add("is-open");
+    els.aiChatDrawer.classList.add("is-open");
+    els.chatInput.focus();
+  });
+}
+
+function closeChatDrawer() {
+  if (!state.chatOpen) return;
+  state.chatOpen = false;
+  els.chatBackdrop.classList.remove("is-open");
+  els.aiChatDrawer.classList.remove("is-open");
+
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const delay = reduced ? 0 : 220;
+  clearTimeout(state.chatCloseTimer);
+  state.chatCloseTimer = setTimeout(() => {
+    if (!state.chatOpen) {
+      els.chatBackdrop.hidden = true;
+      els.aiChatDrawer.hidden = true;
+    }
+  }, delay);
+}
+
+function setChatStreaming(streaming) {
+  state.chatStreaming = streaming;
+  els.chatSendBtn.textContent = streaming ? "Stop" : "Send";
+  els.chatSendBtn.type = streaming ? "button" : "submit";
+}
+
+function getActiveChatMessages() {
+  if (!state.activeScanId) return [];
+  if (!state.chatHistory.has(state.activeScanId)) {
+    state.chatHistory.set(state.activeScanId, []);
+  }
+  return state.chatHistory.get(state.activeScanId);
+}
+
+function appendInlineFormatted(parent, text) {
+  const tokenRe = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  let lastIndex = 0;
+  let match;
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parent.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+    }
+    const token = match[0];
+    if (token.startsWith("`") && token.endsWith("`")) {
+      const code = document.createElement("code");
+      code.textContent = token.slice(1, -1);
+      parent.appendChild(code);
+    } else if (token.startsWith("**") && token.endsWith("**")) {
+      const strong = document.createElement("strong");
+      strong.textContent = token.slice(2, -2);
+      parent.appendChild(strong);
+    }
+    lastIndex = tokenRe.lastIndex;
+  }
+  if (lastIndex < text.length) {
+    parent.appendChild(document.createTextNode(text.slice(lastIndex)));
+  }
+}
+
+function renderSafeMarkdown(text) {
+  const frag = document.createDocumentFragment();
+  const lines = String(text ?? "").replaceAll("\r\n", "\n").split("\n");
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (line.trimStart().startsWith("```")) {
+      const codeLines = [];
+      i++;
+      while (i < lines.length && !lines[i].trimStart().startsWith("```")) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      const pre = document.createElement("pre");
+      pre.className = "chat-code-block";
+      const code = document.createElement("code");
+      code.textContent = codeLines.join("\n");
+      pre.appendChild(code);
+      frag.appendChild(pre);
+      continue;
+    }
+
+    if (line.trim() === "") {
+      i++;
+      continue;
+    }
+
+    const headingMatch = /^(#{1,3})\s+(.*)$/.exec(line);
+    if (headingMatch) {
+      const tag = headingMatch[1].length <= 2 ? "h3" : "h4";
+      const h = document.createElement(tag);
+      appendInlineFormatted(h, headingMatch[2]);
+      frag.appendChild(h);
+      i++;
+      continue;
+    }
+
+    if (/^\s*[-*]\s+/.test(line)) {
+      const ul = document.createElement("ul");
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+        const li = document.createElement("li");
+        appendInlineFormatted(li, lines[i].replace(/^\s*[-*]\s+/, ""));
+        ul.appendChild(li);
+        i++;
+      }
+      frag.appendChild(ul);
+      continue;
+    }
+
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const ol = document.createElement("ol");
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        const li = document.createElement("li");
+        appendInlineFormatted(li, lines[i].replace(/^\s*\d+\.\s+/, ""));
+        ol.appendChild(li);
+        i++;
+      }
+      frag.appendChild(ol);
+      continue;
+    }
+
+    const paraLines = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() !== "" &&
+      !lines[i].trimStart().startsWith("```") &&
+      !/^#{1,3}\s+/.test(lines[i]) &&
+      !/^\s*[-*]\s+/.test(lines[i]) &&
+      !/^\s*\d+\.\s+/.test(lines[i])
+    ) {
+      paraLines.push(lines[i]);
+      i++;
+    }
+    const p = document.createElement("p");
+    appendInlineFormatted(p, paraLines.join(" "));
+    frag.appendChild(p);
+  }
+
+  return frag;
+}
+
+function createChatMessageElement(msg) {
+  const wrap = document.createElement("div");
+  if (msg.role === "user") {
+    wrap.className = "chat-msg chat-msg-user";
+    wrap.textContent = msg.content;
+  } else if (msg.role === "error") {
+    wrap.className = "chat-msg chat-msg-error";
+    wrap.textContent = msg.content;
+  } else {
+    wrap.className = "chat-msg chat-msg-assistant";
+    wrap.appendChild(renderSafeMarkdown(msg.content));
+  }
+  return wrap;
+}
+
+function renderChatThread() {
+  const messages = getActiveChatMessages();
+  els.chatStarters.hidden = messages.length > 0;
+  els.chatMessages.textContent = "";
+  messages.forEach((msg) => {
+    els.chatMessages.appendChild(createChatMessageElement(msg));
+  });
+  els.chatThread.scrollTop = els.chatThread.scrollHeight;
+}
+
+async function sendChatMessage(rawPrompt) {
+  const prompt = rawPrompt.trim();
+  if (!prompt || state.chatStreaming) return;
+  if (!state.activeScanId) {
+    showToast("Open a scan report first");
+    return;
+  }
+
+  const messages = getActiveChatMessages();
+  messages.push({ role: "user", content: prompt });
+  els.chatStarters.hidden = true;
+  els.chatMessages.appendChild(createChatMessageElement({ role: "user", content: prompt }));
+
+  const assistantMsg = { role: "assistant", content: "" };
+  messages.push(assistantMsg);
+  const assistantEl = createChatMessageElement(assistantMsg);
+  els.chatMessages.appendChild(assistantEl);
+  els.chatThread.scrollTop = els.chatThread.scrollHeight;
+
+  const controller = new AbortController();
+  state.chatAbortController = controller;
+  setChatStreaming(true);
+
+  const apiMessages = messages
+    .filter((m) => (m.role === "user" || m.role === "assistant") && m.content !== "")
+    .map((m) => ({ role: m.role, content: m.content }));
+
+  try {
+    const res = await fetch("/api/v1/ai/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        scan_id: state.activeScanId,
+        provider: state.aiSettings?.active_provider || state.aiSelectedProvider,
+        messages: apiMessages,
+      }),
+    });
+
+    if (!res.ok) {
+      let errMsg = `Request failed (HTTP ${res.status})`;
+      try {
+        const errData = await res.json();
+        if (errData.error) errMsg = errData.error;
+      } catch {
+        // ignore non-JSON error body
+      }
+      throw new Error(errMsg);
+    }
+
+    if (!res.body) {
+      throw new Error("Streaming response unavailable.");
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let eventName = "message";
+    let dataLines = [];
+
+    const dispatchEvent = () => {
+      if (dataLines.length === 0) return;
+      const rawData = dataLines.join("\n");
+      const currentEvent = eventName;
+      eventName = "message";
+      dataLines = [];
+
+      let parsed = null;
+      try {
+        parsed = JSON.parse(rawData);
+      } catch {
+        return;
+      }
+
+      if (currentEvent === "delta" && typeof parsed.text === "string") {
+        assistantMsg.content += parsed.text;
+        assistantEl.textContent = "";
+        assistantEl.appendChild(renderSafeMarkdown(assistantMsg.content));
+        els.chatThread.scrollTop = els.chatThread.scrollHeight;
+      } else if (currentEvent === "error") {
+        const errText = parsed.error || "Assistant error";
+        assistantEl.className = "chat-msg chat-msg-error";
+        assistantEl.textContent = errText;
+        assistantMsg.role = "error";
+        assistantMsg.content = errText;
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? "";
+
+      for (const line of lines) {
+        if (line === "") {
+          dispatchEvent();
+        } else if (line.startsWith("event:")) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith("data:")) {
+          dataLines.push(line.slice(5).trimStart());
+        }
+      }
+    }
+    if (dataLines.length > 0) {
+      dispatchEvent();
+    }
+  } catch (err) {
+    if (err.name === "AbortError") {
+      if (!assistantMsg.content) {
+        messages.pop();
+        assistantEl.remove();
+      }
+    } else {
+      const errText = err.message || "Failed to reach AI assistant.";
+      assistantEl.className = "chat-msg chat-msg-error";
+      assistantEl.textContent = errText;
+      assistantMsg.role = "error";
+      assistantMsg.content = errText;
+    }
+  } finally {
+    if (state.chatAbortController === controller) {
+      state.chatAbortController = null;
+      setChatStreaming(false);
+    }
+  }
+}
+
+function initChatEvents() {
+  els.askAiBtn.addEventListener("click", () => {
+    if (state.chatOpen) {
+      closeChatDrawer();
+    } else {
+      openChatDrawer();
+    }
+  });
+
+  els.chatBackdrop.addEventListener("click", closeChatDrawer);
+  els.chatCloseBtn.addEventListener("click", closeChatDrawer);
+
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && state.chatOpen) {
+      closeChatDrawer();
+    }
+  });
+
+  els.chatClearBtn.addEventListener("click", () => {
+    if (state.chatAbortController) {
+      state.chatAbortController.abort();
+      state.chatAbortController = null;
+      setChatStreaming(false);
+    }
+    if (state.activeScanId) {
+      state.chatHistory.set(state.activeScanId, []);
+    }
+    renderChatThread();
+  });
+
+  els.chatThread.querySelectorAll(".chat-starter-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      sendChatMessage(btn.dataset.prompt || btn.textContent);
+    });
+  });
+
+  els.chatInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey) {
+      ev.preventDefault();
+      if (!state.chatStreaming) {
+        const val = els.chatInput.value;
+        els.chatInput.value = "";
+        sendChatMessage(val);
+      }
+    }
+  });
+
+  els.chatSendBtn.addEventListener("click", () => {
+    if (state.chatStreaming && state.chatAbortController) {
+      state.chatAbortController.abort();
+    }
+  });
+
+  els.chatForm.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (state.chatStreaming) return;
+    const val = els.chatInput.value;
+    els.chatInput.value = "";
+    sendChatMessage(val);
+  });
 }
 
 initTheme();
@@ -1475,6 +2294,7 @@ initEvents();
 fetchHealth();
 fetchQueue();
 fetchHistory();
+fetchAISettings();
 connectQueueEvents();
 
 const initialScanId = getScanIdFromHash();

@@ -35,6 +35,10 @@ For local interactive use, launch the self-hosted web UI directly from the CLI v
 - `DELETE /api/v1/queue/{id}` — cancels a pending queued job and updates remaining queue positions
 - `POST /api/v1/cbom/diff` — diffs two CycloneDX CBOMs with Mosca HNDL scoring
 - `POST /api/v1/vulns/reevaluate` — retroactively re-evaluates stored scans against updated KEV/QDB data
+- `GET /api/v1/ai/settings` — returns configured AI providers and redacted credential hints (never raw secrets)
+- `PUT /api/v1/ai/settings` — updates active AI provider, model, endpoint, or credentials and returns redacted settings
+- `POST /api/v1/ai/test` — tests connectivity for the specified (`{"provider": "..."}`) or active AI provider
+- `POST /api/v1/ai/chat` — streams scan-aware AI chat responses over SSE (`delta`, `done`, and `error` events; attaches stored `ScanResult` when `scan_id` is provided)
 - `/mcp` & `/.well-known/oauth-protected-resource` — optional mounted Streamable HTTP MCP handler
 - `/` — embedded self-hosted web UI (unless `--no-ui` is set; unknown `/api/*` routes return JSON `404`)
 

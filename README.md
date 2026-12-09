@@ -15,6 +15,8 @@
   - Zero-network-IO `vulndb.qdb` correlation + wire-confirmed CVEs, CISA BOD 26-04 (72h + forensic hold), and Australia ASD ISM-2185/2186 clocks.
 - **Multiple Interfaces (`cmd/`, `internal/`, `integrations/`)**:
   - CLI (`qaudit`), long-running daemon (`qauditd`), cyber-range verifier (`qaudit-forge`), C-ABI shared library (`libqaudit.so`), HTTP/2 REST+SSE, gRPC, JSON-RPC 2.0, MCP (`stdio` + Streamable HTTP), Nmap NSE, Burp Suite Montoya, and Metasploit external module.
+- **Optional AI Assistant (`internal/ai`, `qaudit ui`)**:
+  - Optional AI settings and scan-aware SSE chat drawer supporting Anthropic, OpenAI, Gemini, AWS Bedrock, Antigravity, Claude Code, and Codex with redacted credential views.
 
 ## Quick Start
 

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gofastercloud/qaudit/internal/ai"
 	"github.com/gofastercloud/qaudit/internal/ui"
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/governance"
@@ -27,6 +28,7 @@ type Server struct {
 	Scanner    *engine.Scanner
 	Store      *Store
 	Correlator engine.VulnCorrelator
+	AIManager  *ai.Manager
 	MCPHandler http.Handler
 	UIHandler  http.Handler
 
@@ -45,6 +47,7 @@ func NewServer(version string, scanner *engine.Scanner, store *Store) *Server {
 		Version:   version,
 		Scanner:   scanner,
 		Store:     store,
+		AIManager: ai.NewDefaultManager(),
 		UIHandler: ui.Handler(),
 		mem:       make(map[string]model.ScanResult),
 		events:    make(map[string][]string),
@@ -77,6 +80,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/queue/{id}", s.handleCancelQueueJob)
 	mux.HandleFunc("POST /api/v1/cbom/diff", s.handleDiffCBOM)
 	mux.HandleFunc("POST /api/v1/vulns/reevaluate", s.handleReevaluateKEV)
+	mux.HandleFunc("GET /api/v1/ai/settings", s.handleGetAISettings)
+	mux.HandleFunc("PUT /api/v1/ai/settings", s.handleUpdateAISettings)
+	mux.HandleFunc("POST /api/v1/ai/test", s.handleTestAI)
+	mux.HandleFunc("POST /api/v1/ai/chat", s.handleAIChat)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "API endpoint not found")
 	})
