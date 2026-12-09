@@ -50,7 +50,7 @@
         {
           "action": "pause",
           "ms": 4500,
-          "narrate": "Meet qaudit: a high-throughput, FIPS 140-3 compatible auditor for post-quantum cryptography, WebPKI compliance, and wire-level vulnerability checks."
+          "narrate": "Meet Q-audit: a high-throughput, FIPS 140-3 compatible auditor for post-quantum cryptography, WebPKI compliance, and wire-level vulnerability checks."
         }
       ]
     },
@@ -70,7 +70,7 @@
         {
           "action": "pause",
           "ms": 7500,
-          "narrate": "Enforcement deadlines are already arriving: 200-day certificates in March 2026, Chrome 164 distrusting P-256 CAs in March 2027, and classical plus ML-KEM-768 sunsets by the end of 2030 across ASD ISM and CNSA 2.0."
+          "narrate": "Enforcement deadlines are already arriving: 200-day certificates in March 2026, Chrome 164 distrusting P-256 CAs in March 2027, and classical plus ML-KEM-768 sunsets by the end of 2030 across A-S-D I-S-M and C-N-S-A 2.0."
         }
       ]
     },
@@ -103,7 +103,7 @@
           "text": "./build/qaudit-forge verify -perf-bank 55",
           "cadence": "smooth",
           "enter": true,
-          "narrate": "First, qaudit-forge boots 73 synthetic cyber-range personas and verifies 100 percent recall with zero false positives in under half a second."
+          "narrate": "First, Q-audit forge boots 73 synthetic cyber-range personas and verifies 100 percent recall with zero false positives in under half a second."
         },
         { "action": "pause", "ms": 2200 },
         {
@@ -111,7 +111,7 @@
           "text": "./build/qaudit scan davebarton.cc --policy cabf-2026,chrome-164,nist-ir-8547,asd-ism-2030",
           "cadence": "brisk",
           "enter": true,
-          "narrate": "Next, a live CLI scan of davebarton.cc audits all four Cloudflare Anycast endpoints, confirming TLS 1.3 with hybrid X25519 ML-KEM-768 and flagging seven policy findings."
+          "narrate": "Next, a live CLI scan of davebarton dot C-C audits all four Cloudflare Anycast endpoints, confirming TLS 1.3 with hybrid X25519 ML-KEM-768 and flagging seven policy findings."
         },
         { "action": "pause", "ms": 3400 }
       ]
@@ -132,7 +132,7 @@
         {
           "action": "pause",
           "ms": 900,
-          "narrate": "For interactive triage, launch the self-hosted web interface with qaudit ui."
+          "narrate": "For interactive triage, launch the self-hosted web interface with Q-audit U-I."
         },
         {
           "action": "click",
@@ -216,7 +216,7 @@
         {
           "action": "pause",
           "ms": 3800,
-          "narrate": "qaudit is open source under Apache 2.0. Build it locally and start auditing in seconds."
+          "narrate": "Q-audit is open source under Apache 2.0. Build it locally and start auditing in seconds."
         }
       ]
     }
