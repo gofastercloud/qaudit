@@ -142,6 +142,7 @@ type scanFlags struct {
 	tlp              string
 	qdbPath          string
 	vrpPath          string
+	sslblPath        string
 	gentle           bool
 	offline          bool
 	timeout          time.Duration
@@ -171,6 +172,7 @@ func newScanCmd(streams ioStreams) *cobra.Command {
 	cmd.Flags().StringVar(&f.tlp, "tlp", "", "TLP classification for CycloneDX 1.7 CBOM: CLEAR|GREEN|AMBER|RED")
 	cmd.Flags().StringVar(&f.qdbPath, "qdb", "", "Path to compiled vulndb.qdb")
 	cmd.Flags().StringVar(&f.vrpPath, "vrp", "", "Path to RPKI VRP rpki.json file")
+	cmd.Flags().StringVar(&f.sslblPath, "sslbl", "", "Path to offline abuse.ch SSLBL sslblacklist.csv file")
 	cmd.Flags().BoolVar(&f.gentle, "gentle", false, "Throttle per-IP concurrency to GentleMaxConnsPerIP (2)")
 	cmd.Flags().BoolVar(&f.offline, "offline", false, "Disable live DNS and fallback enrichment queries")
 	cmd.Flags().DurationVar(&f.timeout, "timeout", 3*time.Second, "Per-probe network timeout")
@@ -259,6 +261,15 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 		vrpTable = vt
 	}
 
+	var sslblStore *intel.SSLBLStore
+	if f.sslblPath != "" {
+		st, err := intel.LoadSSLBLFile(f.sslblPath)
+		if err != nil {
+			return newCLIError(exitRuntimeError, fmt.Errorf("load sslbl %s: %w", f.sslblPath, err))
+		}
+		sslblStore = st
+	}
+
 	var postHooks []engine.PostProbeHook
 	if f.aiaChase {
 		postHooks = append(postHooks, func(hctx context.Context, res *model.ScanResult) {
@@ -318,6 +329,7 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 		Policies:       f.policies,
 		VulnCorrelator: correlator,
 		VRPTable:       vrpTable,
+		SSLBL:          sslblStore,
 		PostHooks:      postHooks,
 	})
 	if err != nil {
@@ -732,20 +744,22 @@ func newDBCmd(streams ioStreams) *cobra.Command {
 		vulns     bool
 		trust     bool
 		vrp       bool
+		sslbl     bool
 		offline   bool
 		dataDir   string
 		kevURL    string
 		epssURL   string
 		vrpURL    string
+		sslblURL  string
 		ccadbURL  string
 		oneCRLURL string
 		crlSetURL string
 	)
 	updateCmd := &cobra.Command{
 		Use:   "update",
-		Short: "Download or verify offline vulnerability (KEV/EPSS), WebPKI truststore, and RPKI VRP datasets",
+		Short: "Download or verify offline vulnerability (KEV/EPSS), WebPKI truststore, RPKI VRP, and abuse.ch SSLBL datasets",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if !vulns && !trust && !vrp {
+			if !vulns && !trust && !vrp && !sslbl {
 				vulns, trust, vrp = true, true, true
 			}
 			if dataDir == "" {
@@ -865,6 +879,26 @@ func newDBCmd(streams ioStreams) *cobra.Command {
 				}
 			}
 
+			if sslbl {
+				sslblPath := filepath.Join(dataDir, "sslblacklist.csv")
+				if offline {
+					if st, err := intel.LoadSSLBLFile(sslblPath); err == nil {
+						report["sslbl"] = map[string]any{"status": "verified_offline", "path": sslblPath, "count": st.Count()}
+					} else {
+						report["sslbl"] = map[string]any{"status": "not_present_offline", "path": sslblPath, "error": err.Error()}
+					}
+				} else {
+					if err := intel.DownloadAtomic(cmd.Context(), client, sslblURL, sslblPath, func(tmp string) error {
+						_, err := intel.LoadSSLBLFile(tmp)
+						return err
+					}); err != nil {
+						return newCLIError(exitRuntimeError, err)
+					}
+					st, _ := intel.LoadSSLBLFile(sslblPath)
+					report["sslbl"] = map[string]any{"status": "updated", "path": sslblPath, "count": st.Count()}
+				}
+			}
+
 			enc := json.NewEncoder(streams.out)
 			enc.SetIndent("", "  ")
 			return enc.Encode(report)
@@ -873,11 +907,13 @@ func newDBCmd(streams ioStreams) *cobra.Command {
 	updateCmd.Flags().BoolVar(&vulns, "vulns", false, "Update CISA KEV + FIRST EPSS vulndb.qdb")
 	updateCmd.Flags().BoolVar(&trust, "trust", false, "Update CCADB / OneCRL / CRLSet truststore artifacts")
 	updateCmd.Flags().BoolVar(&vrp, "vrp", false, "Update RPKI Validated ROA Payload (rpki.json)")
+	updateCmd.Flags().BoolVar(&sslbl, "sslbl", false, "Update abuse.ch SSLBL malicious TLS certificate CSV (sslblacklist.csv)")
 	updateCmd.Flags().BoolVar(&offline, "offline", false, "Verify local database artifacts without network I/O")
 	updateCmd.Flags().StringVar(&dataDir, "data-dir", "", "Directory to store/verify local databases")
 	updateCmd.Flags().StringVar(&kevURL, "kev-url", compiler.CISAKEVFeedURL, "CISA KEV JSON feed URL")
 	updateCmd.Flags().StringVar(&epssURL, "epss-url", compiler.EmpiricalSecurityEPSSURL, "FIRST/Empirical Security EPSS CSV.gz URL")
 	updateCmd.Flags().StringVar(&vrpURL, "vrp-url", "", "RPKI VRP rpki.json URL (e.g., https://rpki.cloudflare.com/rpki.json)")
+	updateCmd.Flags().StringVar(&sslblURL, "sslbl-url", intel.DefaultSSLBLURL, "abuse.ch SSLBL CSV URL")
 	updateCmd.Flags().StringVar(&ccadbURL, "ccadb-url", "", "CCADB v5 CSV URL")
 	updateCmd.Flags().StringVar(&oneCRLURL, "onecrl-url", "", "Mozilla OneCRL JSON URL")
 	updateCmd.Flags().StringVar(&crlSetURL, "crlset-url", "", "Chrome CRLSet JSON URL")
@@ -1007,6 +1043,7 @@ type uiFlags struct {
 	dbPath     string
 	qdbPath    string
 	vrpPath    string
+	sslblPath  string
 	policies   []string
 	timeout    time.Duration
 	gentle     bool
@@ -1036,6 +1073,7 @@ func newUICmd(streams ioStreams) *cobra.Command {
 	cmd.Flags().StringVar(&f.dbPath, "db", "", "Path to bbolt scan history database (defaults to user cache dir; use 'memory' for ephemeral)")
 	cmd.Flags().StringVar(&f.qdbPath, "qdb", "", "Optional path to compiled vulndb.qdb")
 	cmd.Flags().StringVar(&f.vrpPath, "vrp", "", "Optional path to RPKI VRP rpki.json")
+	cmd.Flags().StringVar(&f.sslblPath, "sslbl", "", "Optional path to offline abuse.ch SSLBL sslblacklist.csv")
 	cmd.Flags().StringSliceVar(&f.policies, "policy", f.policies, "Compliance policy profiles to evaluate")
 	cmd.Flags().DurationVar(&f.timeout, "timeout", f.timeout, "Per-probe network timeout")
 	cmd.Flags().BoolVar(&f.gentle, "gentle", false, "Throttle per-IP concurrency to GentleMaxConnsPerIP (2)")
@@ -1084,6 +1122,15 @@ func execUI(ctx context.Context, f uiFlags, streams ioStreams) error {
 		vrpTable = vt
 	}
 
+	var sslblStore *intel.SSLBLStore
+	if f.sslblPath != "" {
+		st, err := intel.LoadSSLBLFile(f.sslblPath)
+		if err != nil {
+			return newCLIError(exitRuntimeError, fmt.Errorf("load sslbl %s: %w", f.sslblPath, err))
+		}
+		sslblStore = st
+	}
+
 	scanner, err := engine.NewScanner(engine.Config{
 		Timeout:        f.timeout,
 		Gentle:         f.gentle,
@@ -1091,6 +1138,7 @@ func execUI(ctx context.Context, f uiFlags, streams ioStreams) error {
 		Policies:       f.policies,
 		VulnCorrelator: correlator,
 		VRPTable:       vrpTable,
+		SSLBL:          sslblStore,
 	})
 	if err != nil {
 		return newCLIError(exitRuntimeError, err)

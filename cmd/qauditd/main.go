@@ -71,6 +71,7 @@ func main() {
 		dbPath       = flag.String("db", "qauditd.db", "bbolt historical scan database path")
 		qdbPath      = flag.String("qdb", "", "Path to compiled vulndb.qdb")
 		vrpPath      = flag.String("vrp", "", "Path to RPKI VRP rpki.json")
+		sslblPath    = flag.String("sslbl", "", "Path to offline abuse.ch SSLBL sslblacklist.csv")
 		ctTail       = flag.String("ct-tail", "", "Optional CT Static/RFC6962 log monitoring URL to tail")
 		policiesRaw  = flag.String("policies", strings.Join(policy.DefaultPolicies, ","), "Comma-separated compliance policies")
 		timeout      = flag.Duration("timeout", 3*time.Second, "Per-probe network timeout")
@@ -117,6 +118,16 @@ func main() {
 		vrpTable = vt
 	}
 
+	var sslblStore *intel.SSLBLStore
+	if *sslblPath != "" {
+		st, err := intel.LoadSSLBLFile(*sslblPath)
+		if err != nil {
+			logger.Error("failed loading SSLBL file", "path", *sslblPath, "err", err)
+			os.Exit(1)
+		}
+		sslblStore = st
+	}
+
 	var policies []string
 	for _, p := range strings.Split(*policiesRaw, ",") {
 		p = strings.TrimSpace(p)
@@ -133,6 +144,7 @@ func main() {
 		Policies:       policies,
 		VulnCorrelator: holder,
 		VRPTable:       vrpTable,
+		SSLBL:          sslblStore,
 	})
 	if err != nil {
 		logger.Error("failed initializing scanner", "err", err)
