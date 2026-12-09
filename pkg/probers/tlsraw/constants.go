@@ -126,6 +126,7 @@ var knownCipherSuites = map[uint16]CipherSuiteMeta{
 	0xC030: {0xC030, "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384", true, true, false, ""},
 	0xC02B: {0xC02B, "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256", true, true, false, ""},
 	0xC02C: {0xC02C, "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", true, true, false, ""},
+	0xC0AE: {0xC0AE, "TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8", true, true, false, ""},
 	0xCCA8: {0xCCA8, "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256", true, true, false, ""},
 	0xCCA9: {0xCCA9, "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256", true, true, false, ""},
 	0x009E: {0x009E, "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256", true, true, false, ""},
