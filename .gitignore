@@ -1,5 +1,7 @@
 # Build & test artifacts
 /build/
+integrations/burpsuite/.gradle/
+integrations/burpsuite/build/
 *.test
 *.out
 *.prof
