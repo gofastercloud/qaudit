@@ -398,6 +398,118 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .discover-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .discover-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--ink-muted);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .discover-check input[type="checkbox"] {
+    accent-color: var(--accent);
+    inline-size: 0.95rem;
+    block-size: 0.95rem;
+    cursor: pointer;
+  }
+
+  .btn-ghost-sm {
+    padding: 0.25rem 0.6rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background-color: transparent;
+    color: var(--ink-muted);
+    font-size: var(--text-xs, 0.75rem);
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+  }
+
+  .btn-ghost-sm:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--ink);
+  }
+
+  .btn-ghost-sm:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .discover-preview {
+    padding: 0.55rem 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background-color: var(--surface-raised);
+    font-size: var(--text-xs, 0.75rem);
+  }
+
+  .discover-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .discover-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding-block-end: 0.35rem;
+    border-block-end: 1px solid var(--line);
+  }
+
+  .discover-item:last-child {
+    padding-block-end: 0;
+    border-block-end: none;
+  }
+
+  .discover-item-main {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .discover-endpoint,
+  .discover-policies {
+    font-size: 0.72rem;
+    color: var(--ink-subtle);
+  }
+
+  .discover-status,
+  .discover-note {
+    margin: 0;
+    color: var(--ink-subtle);
+    line-height: 1.4;
+  }
+
+  .discover-note {
+    margin-block-start: 0.45rem;
+    font-size: 0.7rem;
+  }
+
+  .discover-status.error {
+    color: var(--sev-critical);
+  }
+
+  .policy-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+  }
+
   .btn-primary,
   .btn-secondary {
     display: inline-flex;
@@ -741,6 +853,38 @@
     font-size: var(--text-sm);
     color: var(--ink-muted);
     font-variant-numeric: tabular-nums;
+  }
+
+  .report-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin-block-start: 0.55rem;
+  }
+
+  .service-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.18rem 0.55rem;
+    border: 1px solid color-mix(in oklch, var(--accent) 45%, transparent);
+    border-radius: 999px;
+    background-color: color-mix(in oklch, var(--accent) 14%, transparent);
+    color: var(--ink);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+
+  .policy-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.16rem 0.5rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background-color: var(--surface-raised);
+    color: var(--ink-muted);
+    font-size: 0.72rem;
   }
 
   .report-actions {

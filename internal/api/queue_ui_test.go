@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -435,6 +436,13 @@ func TestWriteMarkdownReportComprehensive(t *testing.T) {
 				},
 			},
 		},
+		Service: &model.DetectedService{
+			Role:       model.ServiceRoleVPNSSL,
+			Product:    "Cisco AnyConnect",
+			Confidence: 0.95,
+			Signals:    []string{"http_header=X-Aggregate-Auth", "path=/+CSCOE+/"},
+		},
+		EvaluatedPolicies: []string{"asd-ism-2030"},
 		Fingerprint: model.FingerprintResult{
 			JARM: "27d40d40d29d40d1dc42d43d00041d",
 			JA4Plus: map[string]string{
@@ -494,6 +502,8 @@ func TestWriteMarkdownReportComprehensive(t *testing.T) {
 		"JA4+ (ja4s)",
 		"Anycast | PoP `SJC`",
 		"Valid (maxLength loose)",
+		"Detected Service",
+		"Evaluated Policies",
 	}
 	for _, want := range checks {
 		if !strings.Contains(md, want) {
@@ -518,5 +528,96 @@ func TestQueueCancelPendingJob(t *testing.T) {
 	_, code, err = q.cancel(j.ID)
 	if err == nil || code != http.StatusConflict {
 		t.Fatalf("expected 409 conflict on double cancel, got code=%d err=%v", code, err)
+	}
+}
+
+func TestQueueDiscoverAndAutoPolicy(t *testing.T) {
+	host, port := startLocalTLSServerForAPI(t)
+
+	sc, err := engine.NewScanner(engine.Config{
+		Timeout:         2 * time.Second,
+		Concurrency:     2,
+		Offline:         true,
+		SkipClassical:   true,
+		SkipFingerprint: true,
+	})
+	if err != nil {
+		t.Fatalf("NewScanner: %v", err)
+	}
+	defer sc.Close()
+
+	srv := NewServer("2026.12.0-test", sc, nil)
+	defer srv.Close()
+
+	srv.DiscoverFunc = func(_ context.Context, _ string, _ engine.DiscoverOptions) ([]model.Target, error) {
+		return []model.Target{
+			{
+				FQDN:      "queued.local",
+				IP:        host,
+				Port:      port,
+				Transport: model.TransportTLS,
+				Tags:      map[string]string{"discovered_hint": "vpn-ssl:Cisco AnyConnect"},
+			},
+		}, nil
+	}
+
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	client := ts.Client()
+
+	resp, err := client.Post(ts.URL+"/api/v1/queue", "application/json", strings.NewReader(`{"target":"queued.local","discover":true,"policies":["auto"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var enqueued ScanJob
+	if err := json.NewDecoder(resp.Body).Decode(&enqueued); err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusAccepted || !enqueued.Discover {
+		t.Fatalf("POST /api/v1/queue discover failed: status=%d job=%+v", resp.StatusCode, enqueued)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	var final ScanJob
+	for time.Now().Before(deadline) {
+		r, err := client.Get(ts.URL + "/api/v1/queue/" + enqueued.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&final)
+		_ = r.Body.Close()
+		if final.Status == JobStatusCompleted || final.Status == JobStatusFailed {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	if final.Status != JobStatusCompleted {
+		t.Fatalf("queued discover job status = %s (err=%q), want completed", final.Status, final.Error)
+	}
+	if final.Summary == nil || !reflect.DeepEqual(final.Summary.Services, []string{"vpn-ssl"}) {
+		t.Fatalf("expected summary.services=[vpn-ssl], got %+v", final.Summary)
+	}
+	if !reflect.DeepEqual(final.Summary.EvaluatedPolicies, []string{"nist-ir-8547"}) {
+		t.Fatalf("expected summary.evaluated_policies=[nist-ir-8547], got %+v", final.Summary.EvaluatedPolicies)
+	}
+}
+
+func TestUIEmbedServesDiscoverAndAutoPolicyControls(t *testing.T) {
+	srv := NewServer("2026.12.0-test", nil, nil)
+	defer srv.Close()
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET / status = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{`id="discover-toggle"`, `id="discover-preview-btn"`, `id="policy-select"`, `id="jurisdiction-select"`, `id="report-badges"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("GET / HTML missing %s", want)
+		}
 	}
 }

@@ -116,7 +116,7 @@ func TestEmbeddedAssetsHygiene(t *testing.T) {
 		t.Fatalf("read assets/index.html: %v", err)
 	}
 	htmlText := string(htmlData)
-	for _, id := range []string{`id="ai-settings-menu"`, `id="ai-chat-drawer"`, `id="ask-ai-btn"`} {
+	for _, id := range []string{`id="ai-settings-menu"`, `id="ai-chat-drawer"`, `id="ask-ai-btn"`, `id="discover-toggle"`, `id="discover-preview-btn"`, `id="policy-select"`, `id="jurisdiction-select"`, `id="report-badges"`} {
 		if !strings.Contains(htmlText, id) {
 			t.Errorf("assets/index.html missing %s", id)
 		}

@@ -32,28 +32,33 @@ const (
 
 // JobSummary holds compact outcome counters for queue and history views.
 type JobSummary struct {
-	TotalFindings  int            `json:"total_findings"`
-	MaxSeverity    model.Severity `json:"max_severity,omitempty"`
-	DurationMs     int64          `json:"duration_ms"`
-	VulnCount      int            `json:"vuln_count"`
-	ActiveKEVCount int            `json:"active_kev_count"`
-	TargetCount    int            `json:"target_count"`
+	TotalFindings     int            `json:"total_findings"`
+	MaxSeverity       model.Severity `json:"max_severity,omitempty"`
+	DurationMs        int64          `json:"duration_ms"`
+	VulnCount         int            `json:"vuln_count"`
+	ActiveKEVCount    int            `json:"active_kev_count"`
+	TargetCount       int            `json:"target_count"`
+	Services          []string       `json:"services,omitempty"`
+	EvaluatedPolicies []string       `json:"evaluated_policies,omitempty"`
 }
 
 // ScanJob tracks a single queued domain or IP scan request.
 type ScanJob struct {
-	ID          string      `json:"id"`
-	Target      string      `json:"target"`
-	Port        uint16      `json:"port"`
-	Status      JobStatus   `json:"status"`
-	Position    int         `json:"position,omitempty"`
-	CreatedAt   time.Time   `json:"created_at"`
-	StartedAt   *time.Time  `json:"started_at,omitempty"`
-	CompletedAt *time.Time  `json:"completed_at,omitempty"`
-	ScanID      string      `json:"scan_id,omitempty"`
-	ScanIDs     []string    `json:"scan_ids,omitempty"`
-	Error       string      `json:"error,omitempty"`
-	Summary     *JobSummary `json:"summary,omitempty"`
+	ID                string      `json:"id"`
+	Target            string      `json:"target"`
+	Port              uint16      `json:"port"`
+	Discover          bool        `json:"discover,omitempty"`
+	DiscoverTimeoutMs int         `json:"discover_timeout_ms,omitempty"`
+	Policies          []string    `json:"policies,omitempty"`
+	Status            JobStatus   `json:"status"`
+	Position          int         `json:"position,omitempty"`
+	CreatedAt         time.Time   `json:"created_at"`
+	StartedAt         *time.Time  `json:"started_at,omitempty"`
+	CompletedAt       *time.Time  `json:"completed_at,omitempty"`
+	ScanID            string      `json:"scan_id,omitempty"`
+	ScanIDs           []string    `json:"scan_ids,omitempty"`
+	Error             string      `json:"error,omitempty"`
+	Summary           *JobSummary `json:"summary,omitempty"`
 }
 
 // scanQueue manages FIFO execution of single-target scan jobs and broadcasts SSE updates.
@@ -128,14 +133,21 @@ func (q *scanQueue) broadcast(job ScanJob) {
 }
 
 func (q *scanQueue) enqueue(target string, port uint16) ScanJob {
+	return q.enqueueWithOptions(target, port, false, 0, nil)
+}
+
+func (q *scanQueue) enqueueWithOptions(target string, port uint16, discover bool, discoverTimeoutMs int, policies []string) ScanJob {
 	id := fmt.Sprintf("job-%d-%d", time.Now().UTC().UnixMilli(), q.seq.Add(1))
 	now := time.Now().UTC()
 	job := &ScanJob{
-		ID:        id,
-		Target:    target,
-		Port:      port,
-		Status:    JobStatusQueued,
-		CreatedAt: now,
+		ID:                id,
+		Target:            target,
+		Port:              port,
+		Discover:          discover,
+		DiscoverTimeoutMs: discoverTimeoutMs,
+		Policies:          append([]string(nil), policies...),
+		Status:            JobStatusQueued,
+		CreatedAt:         now,
 	}
 
 	q.mu.Lock()
@@ -338,18 +350,40 @@ func (q *scanQueue) executeJob(s *Server, job *ScanJob) {
 	ctx, cancel := context.WithTimeout(baseCtx, 90*time.Second)
 	defer cancel()
 
-	targets, err := engine.ExpandTargets(ctx, []string{job.Target}, []uint16{job.Port}, nil)
-	if err != nil {
-		q.finishFailed(job, err.Error())
-		return
-	}
-	if len(targets) == 0 {
-		q.finishFailed(job, "no targets resolved for input")
-		return
+	var targets []model.Target
+	var err error
+	policies := append([]string(nil), job.Policies...)
+	if job.Discover {
+		opts := engine.DiscoverOptions{}
+		if job.DiscoverTimeoutMs > 0 {
+			opts.Timeout = time.Duration(job.DiscoverTimeoutMs) * time.Millisecond
+		}
+		targets, err = s.discoverServices(ctx, job.Target, opts)
+		if err != nil {
+			q.finishFailed(job, err.Error())
+			return
+		}
+		if len(targets) == 0 {
+			q.finishFailed(job, "no services discovered for target")
+			return
+		}
+		if len(policies) == 0 {
+			policies = []string{"auto"}
+		}
+	} else {
+		targets, err = engine.ExpandTargets(ctx, []string{job.Target}, []uint16{job.Port}, nil)
+		if err != nil {
+			q.finishFailed(job, err.Error())
+			return
+		}
+		if len(targets) == 0 {
+			q.finishFailed(job, "no targets resolved for input")
+			return
+		}
 	}
 
 	var results []model.ScanResult
-	for res := range s.Scanner.ScanAll(ctx, targets) {
+	for res := range s.Scanner.ScanAllWithPolicies(ctx, targets, policies) {
 		s.saveResult(res)
 		results = append(results, res)
 	}
@@ -359,6 +393,8 @@ func (q *scanQueue) executeJob(s *Server, job *ScanJob) {
 	}
 
 	scanIDs := make([]string, 0, len(results))
+	svcSeen := make(map[string]bool)
+	polSeen := make(map[string]bool)
 	summary := &JobSummary{
 		TargetCount: len(results),
 		MaxSeverity: model.SeverityInfo,
@@ -369,6 +405,19 @@ func (q *scanQueue) executeJob(s *Server, job *ScanJob) {
 		summary.TotalFindings += r.Summary.TotalFindings
 		summary.DurationMs += r.Summary.DurationMs
 		summary.VulnCount += len(r.Vulnerabilities)
+		if r.Service != nil && r.Service.Role != "" {
+			role := string(r.Service.Role)
+			if !svcSeen[role] {
+				svcSeen[role] = true
+				summary.Services = append(summary.Services, role)
+			}
+		}
+		for _, p := range r.EvaluatedPolicies {
+			if !polSeen[p] {
+				polSeen[p] = true
+				summary.EvaluatedPolicies = append(summary.EvaluatedPolicies, p)
+			}
+		}
 		for _, v := range r.Vulnerabilities {
 			if v.KEV != nil && !v.Suppressed {
 				summary.ActiveKEVCount++
@@ -417,11 +466,20 @@ func cloneJob(j *ScanJob) ScanJob {
 		t := *j.CompletedAt
 		cp.CompletedAt = &t
 	}
+	if len(j.Policies) > 0 {
+		cp.Policies = append([]string(nil), j.Policies...)
+	}
 	if len(j.ScanIDs) > 0 {
 		cp.ScanIDs = append([]string(nil), j.ScanIDs...)
 	}
 	if j.Summary != nil {
 		sum := *j.Summary
+		if len(j.Summary.Services) > 0 {
+			sum.Services = append([]string(nil), j.Summary.Services...)
+		}
+		if len(j.Summary.EvaluatedPolicies) > 0 {
+			sum.EvaluatedPolicies = append([]string(nil), j.Summary.EvaluatedPolicies...)
+		}
 		cp.Summary = &sum
 	}
 	return cp
@@ -526,8 +584,11 @@ func isValidHostname(h string) bool {
 }
 
 type enqueueReq struct {
-	Target string `json:"target"`
-	Port   uint16 `json:"port,omitempty"`
+	Target            string   `json:"target"`
+	Port              uint16   `json:"port,omitempty"`
+	Discover          bool     `json:"discover,omitempty"`
+	DiscoverTimeoutMs int      `json:"discover_timeout_ms,omitempty"`
+	Policies          []string `json:"policies,omitempty"`
 }
 
 func (s *Server) handleEnqueueScan(w http.ResponseWriter, r *http.Request) {
@@ -542,7 +603,7 @@ func (s *Server) handleEnqueueScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.queue.ensureWorker(s)
-	job := s.queue.enqueue(host, port)
+	job := s.queue.enqueueWithOptions(host, port, req.Discover, req.DiscoverTimeoutMs, req.Policies)
 	writeJSON(w, http.StatusAccepted, job)
 }
 

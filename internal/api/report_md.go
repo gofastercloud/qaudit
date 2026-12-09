@@ -24,6 +24,21 @@ func WriteMarkdownReport(w io.Writer, version string, res model.ScanResult) erro
 		fmt.Fprintf(&b, "| Resolved IP | `%s` |\n", res.Target.IP)
 	}
 	fmt.Fprintf(&b, "| Transport | `%s` (port %d) |\n", res.Target.Transport, res.Target.Port)
+	if res.Service != nil {
+		svcDesc := fmt.Sprintf("`%s`", res.Service.Role)
+		if res.Service.Product != "" {
+			svcDesc += fmt.Sprintf(" (%s, %.0f%% confidence)", mdEscape(res.Service.Product), res.Service.Confidence*100)
+		} else if res.Service.Confidence > 0 {
+			svcDesc += fmt.Sprintf(" (%.0f%% confidence)", res.Service.Confidence*100)
+		}
+		fmt.Fprintf(&b, "| Detected Service | %s |\n", svcDesc)
+		if len(res.Service.Signals) > 0 {
+			fmt.Fprintf(&b, "| Detection Signals | `%s` |\n", mdEscape(strings.Join(res.Service.Signals, "`, `")))
+		}
+	}
+	if len(res.EvaluatedPolicies) > 0 {
+		fmt.Fprintf(&b, "| Evaluated Policies | `%s` |\n", mdEscape(strings.Join(res.EvaluatedPolicies, "`, `")))
+	}
 	fmt.Fprintf(&b, "| Scan ID | `%s` |\n", res.ScanID)
 	if !res.CompletedAt.IsZero() {
 		fmt.Fprintf(&b, "| Completed | %s |\n", res.CompletedAt.UTC().Format(time.RFC3339))

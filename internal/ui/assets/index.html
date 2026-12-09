@@ -300,6 +300,36 @@
             <p id="target-error" class="field-error" role="alert" hidden></p>
           </div>
 
+          <div class="discover-row">
+            <label class="discover-check">
+              <input type="checkbox" id="discover-toggle" name="discover">
+              <span>Auto-detect services</span>
+            </label>
+            <button type="button" id="discover-preview-btn" class="btn-ghost-sm" title="Probe curated ports and preview detected services">Preview</button>
+          </div>
+          <div id="discover-preview" class="discover-preview" hidden aria-live="polite"></div>
+
+          <div class="policy-row">
+            <div class="field-group">
+              <label for="policy-select" class="field-label">Policy baseline</label>
+              <select id="policy-select" name="policy" class="native-select">
+                <option value="standard">Standard WebPKI (CABF + Chrome + NIST)</option>
+                <option value="auto">Auto (by service)</option>
+              </select>
+            </div>
+            <div id="jurisdiction-wrap" class="field-group" hidden>
+              <label for="jurisdiction-select" class="field-label">PQC jurisdiction</label>
+              <select id="jurisdiction-select" name="jurisdiction" class="native-select">
+                <option value="">Default (NIST IR 8547)</option>
+                <option value="asd-ism-2030">ASD ISM 2030 (AU)</option>
+                <option value="uk-ncsc-2035">UK NCSC 2035</option>
+                <option value="nsa-cnsa-2.0">NSA CNSA 2.0</option>
+                <option value="canada-itsm-40-001">Canada ITSM.40.001</option>
+                <option value="nzism-pqc">NZISM PQC</option>
+              </select>
+            </div>
+          </div>
+
           <div class="form-row">
             <div class="field-group port-field">
               <label for="port-input" class="field-label">Port</label>
@@ -391,6 +421,7 @@
           <div class="report-title-block">
             <h1 id="report-target" class="report-target"></h1>
             <p id="report-meta" class="report-meta"></p>
+            <div id="report-badges" class="report-badges" hidden></div>
           </div>
 
           <div class="report-actions">

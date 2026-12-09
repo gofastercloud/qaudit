@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/fips140"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -412,5 +414,142 @@ func TestHealthzFIPSEnforcedWhenGODEBUGFIPSOnly(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("FIPS subprocess failed: %v\n%s", err, string(out))
+	}
+}
+
+func TestAPIDiscoverAndAutoPolicyScans(t *testing.T) {
+	host, port := startLocalTLSServerForAPI(t)
+
+	sc, err := engine.NewScanner(engine.Config{
+		Timeout:         2 * time.Second,
+		Concurrency:     2,
+		Offline:         true,
+		SkipClassical:   true,
+		SkipFingerprint: true,
+	})
+	if err != nil {
+		t.Fatalf("NewScanner: %v", err)
+	}
+	defer sc.Close()
+
+	srv := NewServer("2026.12.0-test", sc, nil)
+	defer srv.Close()
+
+	srv.DiscoverFunc = func(_ context.Context, targetHost string, _ engine.DiscoverOptions) ([]model.Target, error) {
+		return []model.Target{
+			{
+				FQDN:      targetHost,
+				IP:        host,
+				Port:      22,
+				Transport: model.TransportSSH,
+				Tags:      map[string]string{"discovered_hint": "ssh"},
+			},
+			{
+				FQDN:      targetHost,
+				IP:        host,
+				Port:      8443,
+				Transport: model.TransportTLS,
+				Tags:      map[string]string{"discovered_hint": "vpn-ssl:Cisco AnyConnect"},
+			},
+			{
+				FQDN:      targetHost,
+				IP:        host,
+				Port:      443,
+				Transport: model.TransportTLS,
+				Tags:      map[string]string{"discovered_hint": "web-public"},
+			},
+		}, nil
+	}
+
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	client := ts.Client()
+
+	// 1. POST /api/v1/discover
+	resp, err := client.Post(ts.URL+"/api/v1/discover", "application/json", strings.NewReader(`{"target":"https://vpn.example.test:443/login"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var discResp struct {
+		Target   string `json:"target"`
+		Count    int    `json:"count"`
+		Services []struct {
+			Target              model.Target           `json:"target"`
+			Service             *model.DetectedService `json:"service"`
+			RecommendedPolicies []string               `json:"recommended_policies"`
+		} `json:"services"`
+		WireGuardNote string `json:"wireguard_note"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&discResp); err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/v1/discover status = %d, want 200", resp.StatusCode)
+	}
+	if discResp.Target != "vpn.example.test" || discResp.Count != 3 {
+		t.Fatalf("unexpected discover response: target=%q count=%d", discResp.Target, discResp.Count)
+	}
+	if !strings.Contains(discResp.WireGuardNote, "51820") {
+		t.Fatalf("expected wireguard_note mentioning 51820, got %q", discResp.WireGuardNote)
+	}
+
+	gotRoles := []model.ServiceRole{
+		discResp.Services[0].Service.Role,
+		discResp.Services[1].Service.Role,
+		discResp.Services[2].Service.Role,
+	}
+	wantRoles := []model.ServiceRole{
+		model.ServiceRoleSSH,
+		model.ServiceRoleVPNSSL,
+		model.ServiceRoleWebPublic,
+	}
+	if !reflect.DeepEqual(gotRoles, wantRoles) {
+		t.Fatalf("discovered roles = %v, want %v", gotRoles, wantRoles)
+	}
+	if discResp.Services[1].Service.Product != "Cisco AnyConnect" {
+		t.Fatalf("expected Cisco AnyConnect product, got %q", discResp.Services[1].Service.Product)
+	}
+	if !reflect.DeepEqual(discResp.Services[0].RecommendedPolicies, []string{"nist-ir-8547"}) {
+		t.Fatalf("SSH recommended policies = %v, want [nist-ir-8547]", discResp.Services[0].RecommendedPolicies)
+	}
+	if !reflect.DeepEqual(discResp.Services[2].RecommendedPolicies, []string{"cabf-2026", "chrome-164", "nist-ir-8547"}) {
+		t.Fatalf("web-public recommended policies = %v, want [cabf-2026 chrome-164 nist-ir-8547]", discResp.Services[2].RecommendedPolicies)
+	}
+
+	// 2. POST /api/v1/scans with discover: true and policies: ["auto", "asd-ism-2030"]
+	srv.DiscoverFunc = func(_ context.Context, _ string, _ engine.DiscoverOptions) ([]model.Target, error) {
+		return []model.Target{
+			{
+				FQDN:      "edge.local",
+				IP:        host,
+				Port:      port,
+				Transport: model.TransportTLS,
+				Tags:      map[string]string{"discovered_hint": "vpn-ssl:Cisco AnyConnect"},
+			},
+		}, nil
+	}
+	resp, err = client.Post(ts.URL+"/api/v1/scans", "application/json", strings.NewReader(`{"targets":["edge.local"],"discover":true,"policies":["auto","asd-ism-2030"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var scanResp struct {
+		TargetCount int                `json:"target_count"`
+		Results     []model.ScanResult `json:"results"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&scanResp); err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated || scanResp.TargetCount != 1 {
+		t.Fatalf("POST /api/v1/scans discover failed: status=%d count=%d", resp.StatusCode, scanResp.TargetCount)
+	}
+	if scanResp.Results[0].Service == nil || scanResp.Results[0].Service.Role != model.ServiceRoleVPNSSL {
+		t.Fatalf("expected vpn-ssl service on scan result, got %+v", scanResp.Results[0].Service)
+	}
+	if !reflect.DeepEqual(scanResp.Results[0].EvaluatedPolicies, []string{"asd-ism-2030"}) {
+		t.Fatalf("expected evaluated_policies=[asd-ism-2030], got %v", scanResp.Results[0].EvaluatedPolicies)
 	}
 }
