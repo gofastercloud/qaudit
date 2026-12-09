@@ -1475,14 +1475,40 @@
     min-inline-size: 0;
   }
 
+  .demo-showcase-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));
+    gap: 1.75rem;
+    align-items: start;
+  }
+
   .demo-showcase-frame {
-    margin: 0 auto;
-    max-inline-size: 64rem;
+    margin: 0;
     border-radius: var(--radius-lg);
     overflow: hidden;
     border: 1px solid var(--border-strong);
     background-color: var(--bg-obsidian);
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  }
+
+  .demo-showcase-caption {
+    padding: 1rem 1.25rem;
+    border-block-end: 1px solid var(--border-hairline);
+    background-color: var(--surface-1);
+  }
+
+  .demo-showcase-caption h3 {
+    margin: 0 0 0.3rem;
+    font-size: var(--text-base);
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .demo-showcase-caption p {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    line-height: 1.45;
   }
 
   .demo-video-player {

@@ -1,0 +1,38 @@
+WEBVTT
+
+00:00:00.617 --> 00:00:08.294
+qaudit is built for wire-speed scanning and plugs
+directly into the security tools and AI agents your
+team already runs.
+
+00:00:08.294 --> 00:00:23.860
+Every hot path is engineered for zero heap
+allocations: under twenty nanoseconds to patch a
+post-quantum ClientHello, under eight nanoseconds
+for certificate memo hits, and under half a second
+to verify all 73 Forge range personas.
+
+00:00:23.860 --> 00:00:35.985
+Running the Go benchmarks live confirms nanosecond
+latency and zero bytes allocated per operation
+across wire patching, policy evaluation, and
+vulnerability correlation.
+
+00:00:39.718 --> 00:00:54.580
+Around the core engine, qaudit ships a Burp Suite
+Montoya extension over HTTP 2 REST, a Metasploit
+external module, an Nmap NSE script over Unix
+sockets, and a stateless MCP server for AI
+agents.
+
+00:00:54.580 --> 00:01:11.105
+Our live integration suite boots the Forge range and
+daemon, then verifies Nmap NSE, Burp Montoya
+REST, Metasploit, C-ABI shared-library FFI, and
+gRPC plus MCP Streamable HTTP end-to-end in three
+seconds.
+
+00:01:15.841 --> 00:01:25.441
+Build the CLI, daemon, FFI library, and MCP
+server from source today at
+github.com/gofastercloud/qaudit.
