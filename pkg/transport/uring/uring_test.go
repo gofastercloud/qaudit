@@ -4,6 +4,7 @@ import (
 	"io"
 	"net"
 	"testing"
+	"time"
 )
 
 func TestBatchSenderAndFallback(t *testing.T) {
@@ -53,8 +54,15 @@ func TestBatchSenderAndFallback(t *testing.T) {
 		}
 	}
 
-	got1 := <-received
-	got2 := <-received
+	var got [2]string
+	for i := range got {
+		select {
+		case got[i] = <-received:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for payload %d (possible leaked socket FD in BatchSender)", i+1)
+		}
+	}
+	got1, got2 := got[0], got[1]
 	if (got1 != "hello-1" && got1 != "hello-2") || (got2 != "hello-1" && got2 != "hello-2") || got1 == got2 {
 		t.Fatalf("unexpected received payloads: %q, %q", got1, got2)
 	}
