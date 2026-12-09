@@ -422,6 +422,8 @@
       </section>
 
       <article id="report-view" class="report-view" hidden>
+        <header id="print-report-header" class="print-report-header" aria-label="Audit report header"></header>
+
         <header class="report-header">
           <div class="report-title-block">
             <h1 id="report-target" class="report-target"></h1>
@@ -476,6 +478,8 @@
 
         <section class="summary-strip" id="summary-strip" aria-label="Executive posture summary"></section>
 
+        <section id="key-facts" class="key-facts" aria-label="Key facts executive summary"></section>
+
         <nav class="report-toolbar" aria-label="Report sections and filters">
           <div class="jump-links" id="jump-links">
             <a href="#sec-vulns">Vulnerabilities</a>
@@ -484,6 +488,7 @@
             <a href="#sec-certs">Certificates</a>
             <a href="#sec-dns">DNS</a>
             <a href="#sec-telemetry">Telemetry</a>
+            <a href="#sec-references">Standards</a>
           </div>
           <div class="toolbar-right">
             <label for="report-search" class="sr-only">Filter report content</label>
@@ -493,6 +498,8 @@
         </nav>
 
         <div id="report-sections" class="report-sections"></div>
+
+        <footer id="print-report-footer" class="print-report-footer"></footer>
       </article>
     </main>
   </div>
