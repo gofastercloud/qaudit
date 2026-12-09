@@ -16,7 +16,7 @@ builds:
       - -trimpath
       - -pgo=cmd/qaudit/default.pgo
     ldflags:
-      - -s -w -X main.version={{.Version}}
+      - -s -w -X main.Version={{.Version}}
     # Explicitly exclude ja4plus_noncommercial from default Apache-2.0 release binaries.
     tags:
       - netgo
@@ -40,7 +40,7 @@ builds:
       - -trimpath
       - -pgo=cmd/qaudit/default.pgo
     ldflags:
-      - -s -w -X main.version={{.Version}}
+      - -s -w -X main.Version={{.Version}}
     tags:
       - netgo
     goos:

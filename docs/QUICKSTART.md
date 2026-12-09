@@ -12,8 +12,11 @@ Requires **Go 1.27.5+** (with FIPS 140-3 module support).
 git clone https://github.com/gofastercloud/qaudit.git
 cd qaudit
 
-# Build static CLI (qaudit), daemon (qauditd), and cyber-range (qaudit-forge) binaries
+# Build static CLI (qaudit) and daemon (qauditd) binaries
 make build
+
+# Optional: build the local cyber-range oracle (qaudit-forge)
+make forge
 
 # Run the full verification suite (go vet, unit tests, JA4+ tag gate, and strict FIPS 140-3 tests)
 make verify

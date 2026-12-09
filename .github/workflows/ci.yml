@@ -15,6 +15,15 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.5"
+      - name: Cache Gradle dependencies for Burp Montoya integration test
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('integrations/burpsuite/*.gradle.kts') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
       - name: Go vet
         run: go vet ./...
       - name: Run full test suite with -race
@@ -30,6 +39,15 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.5"
+      - name: Cache Gradle dependencies for Burp Montoya integration test
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('integrations/burpsuite/*.gradle.kts') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
       - name: Run suite under GOFIPS140=v1.0.0 GODEBUG=fips140=only
         env:
           GOFIPS140: v1.0.0

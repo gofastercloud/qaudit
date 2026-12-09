@@ -9,8 +9,8 @@ This document summarizes the automated test suite, `make verify` verification ga
 - **Toolchain**: Go `1.27.5` (`linux/arm64` Raspberry Pi 4 verification host)
 - **Built Artifacts (`build/`)**: `qaudit` (`21M`, built with `-pgo=cmd/qaudit/default.pgo`), `qauditd` (`25M`), `qaudit-forge` (`14M`), `libqaudit.so` (`21M`) + `libqaudit.h` (`2.1K`), `msf_qaudit_compliance` (`14M`)
 - **Automated Test Inventory**:
-  - **40** `*_test.go` files
-  - **90** top-level `Test*` functions
+  - **47** `*_test.go` files
+  - **118** top-level `Test*` functions
   - **14** native Go `Fuzz*` targets
   - **10** `Benchmark*` functions
 
@@ -20,12 +20,12 @@ This document summarizes the automated test suite, `make verify` verification ga
 |---|---|---:|---:|---:|
 | Architecture & Go 1.27 Hygiene | `pkg/arch_test.go` | 2 | 0 | 0 |
 | Wire Probers (`tlsraw`, `quicdtls`, `sshraw`, `ikev2`, `appframing`, `dnscrypto`, `httpdowngrade`) | 10 files | 16 | 8 | 1 |
-| Transport, Slab Buffers & Engine | 6 files | 12 | 0 | 4 |
-| PKI, Policy, Governance, Intel, Fingerprint & Model | 8 files | 17 | 3 | 3 |
+| Transport, Slab Buffers & Engine | 8 files | 15 | 0 | 4 |
+| PKI, Policy, Governance, Intel, Fingerprint & Model | 12 files | 29 | 3 | 3 |
 | Vulnerability Correlation (`compiler`, `engine`, `vercmp`) | 3 files | 3 | 3 | 2 |
-| CLI, Preflight, HTTP/SSE API, Embedded UI, AI Assistant, gRPC/JSON-RPC & MCP | 9 files | 37 | 0 | 0 |
+| CLI, Preflight, HTTP/SSE API, Embedded UI, AI Assistant, gRPC/JSON-RPC & MCP | 10 files | 50 | 0 | 0 |
 | Ground-Truth Range, OpenSSL Interop & Live Tool Integrations (`test/forge`, `test/interop`, `test/integrations`) | 3 files | 3 | 0 | 0 |
-| **Total** | **40 files** | **90** | **14** | **10** |
+| **Total** | **47 files** | **118** | **14** | **10** |
 
 ---
 
@@ -140,10 +140,10 @@ make verify
 
 ## 7. Tracked Gaps & GitHub Issues
 
-| Issue | Scope | Reason Not Closed on Pi 4 Host |
+| Issue | Scope | Status / Remaining Work |
 |---|---|---|
-| [#2 — Optimize cold `VulnCorrelateSingleHost`](https://github.com/gofastercloud/qaudit/issues/2) | `NFR-PERF-06` (`pkg/vuln/engine`) | Cold path takes `10.34 us/op` / `25 allocs/op` (memo hit is `163.2 ns/op` / `0 allocs/op`). |
+| [#2 — Optimize cold `VulnCorrelateSingleHost`](https://github.com/gofastercloud/qaudit/issues/2) | `NFR-PERF-06` (`pkg/vuln/engine`) | Improved from `10.34 us/op` (`25 allocs/op`) on Pi 4 to `488.6 ns/op` (`4 allocs/op`) on Apple M5; memo hit is `17.19 ns/op` (`0 allocs/op`). Remaining 4 cold-path slice/string allocs tracked. |
 | [#3 — Run x86_64 `GOAMD64=v3`, `wan-40ms` `tc netem`, 10GbE AF_XDP & `io_uring` benchmarks](https://github.com/gofastercloud/qaudit/issues/3) | `NFR-PERF-01..03, 05` | Needs `x86_64` `GOAMD64=v3` hardware, `CAP_NET_RAW`/`CAP_NET_ADMIN`, and 10GbE NIC. |
-| [#4 — Validate Firecracker v1.18 KVM microVM & macOS `vfkit` runners](https://github.com/gofastercloud/qaudit/issues/4) | `FR-FORGE-01..03` | KVM/Firecracker and macOS `vfkit` absent on Pi host (loopback oracle verified `100%`/`0%` FP). |
-| [#5 — Run containerized Nmap binary & Java/Gradle Burp Montoya build tests](https://github.com/gofastercloud/qaudit/issues/5) | `test/integrations`, `integrations/` | `docker`, `nmap`, and `javac`/`gradle` absent on Pi host (`5/5` Go integration tests pass). |
-| [#6 — Push GitHub Actions workflows & verify `-race`, `goroutineleak`, FIPS `v1.0.0`, 14 fuzzers](https://github.com/gofastercloud/qaudit/issues/6) | `.github/workflows/` | Active `gh` OAuth token lacks `workflow` scope; 39-bit VMA Pi kernel cannot run TSan `-race`. |
+| [#4 — Validate Firecracker v1.18 KVM microVM & macOS `vfkit` runners](https://github.com/gofastercloud/qaudit/issues/4) | `FR-FORGE-01..03` | KVM/Firecracker and macOS `vfkit` runners still to be validated (loopback oracle verified `100%` recall / `0%` FP). |
+| [#5 — Run containerized Nmap binary & Java/Gradle Burp Montoya build tests](https://github.com/gofastercloud/qaudit/issues/5) | `test/integrations`, `integrations/` | Burp Montoya `GradleCompileJava` now runs in GitHub Actions CI (with Gradle dependency caching); containerized `nmap` binary run remains optional. |
+| [#6 — Push GitHub Actions workflows & verify `-race`, `goroutineleak`, FIPS `v1.0.0`, 14 fuzzers](https://github.com/gofastercloud/qaudit/issues/6) | `.github/workflows/` | **Completed in CI**: `.github/workflows/ci.yml`, `pages.yml`, and `release.yml` are active on `main` covering `-race`, `goroutineleak`, FIPS `v1.0.0`, and all 14 fuzz targets. |
