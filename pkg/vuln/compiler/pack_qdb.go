@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"sort"
 	"strings"
 	"time"
@@ -119,14 +118,67 @@ type CVERecord struct {
 }
 
 // ProductKeyHash computes the FNV-1a 64-bit hash for (ecosystem, vendor, product).
+func asciiLower(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
+}
+
+func fnv1aLower(h uint64, s string) uint64 {
+	const prime64 = 1099511628211
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(asciiLower(s[i]))
+		h *= prime64
+	}
+	return h
+}
+
 func ProductKeyHash(ecosystem, vendor, product string) uint64 {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(strings.ToLower(ecosystem)))
-	_, _ = h.Write([]byte{'|'})
-	_, _ = h.Write([]byte(strings.ToLower(vendor)))
-	_, _ = h.Write([]byte{'|'})
-	_, _ = h.Write([]byte(strings.ToLower(product)))
-	return h.Sum64()
+	const (
+		offset64 = 14695981039346656037
+		prime64  = 1099511628211
+	)
+	h := fnv1aLower(offset64, ecosystem)
+	h ^= '|'
+	h *= prime64
+	h = fnv1aLower(h, vendor)
+	h ^= '|'
+	h *= prime64
+	return fnv1aLower(h, product)
+}
+
+func equalProductKey(name, ecosystem, vendor, product string) bool {
+	if len(name) != len(ecosystem)+1+len(vendor)+1+len(product) {
+		return false
+	}
+	off := 0
+	for i := 0; i < len(ecosystem); i++ {
+		if name[off+i] != asciiLower(ecosystem[i]) {
+			return false
+		}
+	}
+	off += len(ecosystem)
+	if name[off] != '|' {
+		return false
+	}
+	off++
+	for i := 0; i < len(vendor); i++ {
+		if name[off+i] != asciiLower(vendor[i]) {
+			return false
+		}
+	}
+	off += len(vendor)
+	if name[off] != '|' {
+		return false
+	}
+	off++
+	for i := 0; i < len(product); i++ {
+		if name[off+i] != asciiLower(product[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // CompileQDB builds a deterministic vulndb.qdb binary blob from rules and metadata.
@@ -348,6 +400,10 @@ type QDBReader struct {
 	ranges   []RangeEntry
 	cves     []CVERecord
 	meta     []QDBMetadataJSON
+	cwes     [][]string
+	epss     []*model.EPSSMetadata
+	kevs     []*model.KEVMetadata
+	ssvcs    []*model.SSVCVector
 	strings  string
 }
 
@@ -440,6 +496,10 @@ func OpenQDBBytes(raw []byte) (*QDBReader, error) {
 	cves := make([]CVERecord, cveCount)
 	strTable := string(strBytes)
 	metas := make([]QDBMetadataJSON, cveCount)
+	cwes := make([][]string, cveCount)
+	epss := make([]*model.EPSSMetadata, cveCount)
+	epssModelVer := strings.TrimRight(string(raw[104:116]), "\x00")
+	epssScoreDate := strings.TrimRight(string(raw[116:128]), "\x00")
 	for i := range cves {
 		b := raw[int(cveOff)+i*qdbCVERecSize:]
 		cves[i] = CVERecord{
@@ -456,10 +516,65 @@ func OpenQDBBytes(raw []byte) (*QDBReader, error) {
 			MetaOff:    binary.LittleEndian.Uint32(b[26:30]),
 			MetaLen:    binary.LittleEndian.Uint16(b[30:32]),
 		}
+		if cves[i].CWELen > 0 {
+			end := uint64(cves[i].CWEOff) + uint64(cves[i].CWELen)
+			if end <= uint64(len(strTable)) {
+				cwes[i] = strings.Split(strTable[cves[i].CWEOff:end], ",")
+			}
+		}
+		if cves[i].EPSSu32 > 0 {
+			epss[i] = &model.EPSSMetadata{
+				Score:        float64(cves[i].EPSSu32) / 1e9,
+				Percentile:   float64(cves[i].EPSSPctU32) / 1e9,
+				ModelVersion: epssModelVer,
+				ScoreDate:    epssScoreDate,
+			}
+		}
 		if cves[i].MetaLen > 0 {
 			end := uint64(cves[i].MetaOff) + uint64(cves[i].MetaLen)
 			if end <= uint64(len(strTable)) {
 				_ = json.Unmarshal([]byte(strTable[cves[i].MetaOff:end]), &metas[i])
+			}
+		}
+	}
+
+	kevs := make([]*model.KEVMetadata, rangeCount)
+	ssvcs := make([]*model.SSVCVector, rangeCount)
+	for i, rng := range ranges {
+		meta := metas[rng.CVERecordIdx]
+		if (rng.Flags & FlagIsKEV) != 0 {
+			rw := "Unknown"
+			if (rng.Flags & FlagRansomware) != 0 {
+				rw = "Known"
+			}
+			kevs[i] = &model.KEVMetadata{
+				CatalogVersion:             meta.KEVCatalog,
+				DateAdded:                  meta.KEVDateAdded,
+				DueDate:                    meta.KEVDueDate,
+				RequiredAction:             meta.ReqAction,
+				KnownRansomwareCampaignUse: rw,
+				ForensicTriageRequired:     (rng.Flags & FlagForensicHold) != 0,
+			}
+		}
+		if (rng.Flags & (FlagSSVCActive | FlagSSVCPoC | FlagSSVCAuto | FlagSSVCTotal)) != 0 {
+			exp := "none"
+			if (rng.Flags & FlagSSVCActive) != 0 {
+				exp = "active"
+			} else if (rng.Flags & FlagSSVCPoC) != 0 {
+				exp = "poc"
+			}
+			auto := "no"
+			if (rng.Flags & FlagSSVCAuto) != 0 {
+				auto = "yes"
+			}
+			imp := "partial"
+			if (rng.Flags & FlagSSVCTotal) != 0 {
+				imp = "total"
+			}
+			ssvcs[i] = &model.SSVCVector{
+				Exploitation:    exp,
+				Automatable:     auto,
+				TechnicalImpact: imp,
 			}
 		}
 	}
@@ -470,8 +585,8 @@ func OpenQDBBytes(raw []byte) (*QDBReader, error) {
 			SchemaVersion:  schemaVer,
 			BuildTimestamp: time.Unix(ts, 0).UTC(),
 			KEVCatalogVer:  strings.TrimRight(string(raw[84:104]), "\x00"),
-			EPSSModelVer:   strings.TrimRight(string(raw[104:116]), "\x00"),
-			EPSSScoreDate:  strings.TrimRight(string(raw[116:128]), "\x00"),
+			EPSSModelVer:   epssModelVer,
+			EPSSScoreDate:  epssScoreDate,
 			RecordCount:    cveCount,
 			SHA256:         hex.EncodeToString(gotSum[:]),
 		},
@@ -480,8 +595,64 @@ func OpenQDBBytes(raw []byte) (*QDBReader, error) {
 		ranges:   ranges,
 		cves:     cves,
 		meta:     metas,
+		cwes:     cwes,
+		epss:     epss,
+		kevs:     kevs,
+		ssvcs:    ssvcs,
 		strings:  strTable,
 	}, nil
+}
+
+// LookupProductRangeBounds returns the start index and RangeEntry slice for
+// (ecosystem, vendor, product) in O(log P) with zero allocations.
+func (r *QDBReader) LookupProductRangeBounds(ecosystem, vendor, product string) (uint32, []RangeEntry) {
+	if r == nil || len(r.products) == 0 {
+		return 0, nil
+	}
+	h := ProductKeyHash(ecosystem, vendor, product)
+	idx := sort.Search(len(r.products), func(i int) bool {
+		return r.products[i].KeyHash >= h
+	})
+	for i := idx; i < len(r.products) && r.products[i].KeyHash == h; i++ {
+		p := r.products[i]
+		name, ok := r.ReadString(p.NameOff, p.NameLen)
+		if ok && equalProductKey(name, ecosystem, vendor, product) {
+			return p.RangeStart, r.ranges[p.RangeStart : p.RangeStart+p.RangeCount]
+		}
+	}
+	return 0, nil
+}
+
+// GetRangeKEV returns pre-decoded KEV metadata for absolute RangeEntry index in O(1).
+func (r *QDBReader) GetRangeKEV(rangeIdx uint32) *model.KEVMetadata {
+	if int(rangeIdx) >= len(r.kevs) {
+		return nil
+	}
+	return r.kevs[rangeIdx]
+}
+
+// GetRangeSSVC returns pre-decoded SSVC metadata for absolute RangeEntry index in O(1).
+func (r *QDBReader) GetRangeSSVC(rangeIdx uint32) *model.SSVCVector {
+	if int(rangeIdx) >= len(r.ssvcs) {
+		return nil
+	}
+	return r.ssvcs[rangeIdx]
+}
+
+// GetCWESlice returns pre-split CWE identifiers for CVERecord idx in O(1) with zero allocations.
+func (r *QDBReader) GetCWESlice(idx uint32) []string {
+	if int(idx) >= len(r.cwes) {
+		return nil
+	}
+	return r.cwes[idx]
+}
+
+// GetEPSS returns pre-decoded EPSS metadata for CVERecord idx in O(1) with zero allocations.
+func (r *QDBReader) GetEPSS(idx uint32) *model.EPSSMetadata {
+	if int(idx) >= len(r.epss) {
+		return nil
+	}
+	return r.epss[idx]
 }
 
 // GetCVEMeta returns pre-decoded extended metadata for CVERecord idx in O(1).
@@ -497,7 +668,6 @@ func (r *QDBReader) LookupProductRanges(ecosystem, vendor, product string) []Ran
 	if r == nil || len(r.products) == 0 {
 		return nil
 	}
-	targetKey := strings.ToLower(ecosystem) + "|" + strings.ToLower(vendor) + "|" + strings.ToLower(product)
 	h := ProductKeyHash(ecosystem, vendor, product)
 	idx := sort.Search(len(r.products), func(i int) bool {
 		return r.products[i].KeyHash >= h
@@ -505,7 +675,7 @@ func (r *QDBReader) LookupProductRanges(ecosystem, vendor, product string) []Ran
 	for i := idx; i < len(r.products) && r.products[i].KeyHash == h; i++ {
 		p := r.products[i]
 		name, ok := r.ReadString(p.NameOff, p.NameLen)
-		if ok && name == targetKey {
+		if ok && equalProductKey(name, ecosystem, vendor, product) {
 			return r.ranges[p.RangeStart : p.RangeStart+p.RangeCount]
 		}
 	}

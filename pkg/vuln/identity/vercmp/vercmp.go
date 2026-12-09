@@ -12,20 +12,28 @@ import (
 func CompareSemVer(a, b string) int {
 	a = strings.TrimPrefix(strings.TrimSpace(a), "v")
 	b = strings.TrimPrefix(strings.TrimSpace(b), "v")
-	aCore, aPre, _ := strings.Cut(strings.SplitN(a, "+", 2)[0], "-")
-	bCore, bPre, _ := strings.Cut(strings.SplitN(b, "+", 2)[0], "-")
+	aCore, aPre, _ := strings.Cut(a, "-")
+	if plus := strings.IndexByte(aCore, '+'); plus >= 0 {
+		aCore = aCore[:plus]
+	}
+	if plus := strings.IndexByte(aPre, '+'); plus >= 0 {
+		aPre = aPre[:plus]
+	}
+	bCore, bPre, _ := strings.Cut(b, "-")
+	if plus := strings.IndexByte(bCore, '+'); plus >= 0 {
+		bCore = bCore[:plus]
+	}
+	if plus := strings.IndexByte(bPre, '+'); plus >= 0 {
+		bPre = bPre[:plus]
+	}
 
-	ap := strings.Split(aCore, ".")
-	bp := strings.Split(bCore, ".")
-	n := max(len(ap), len(bp))
-	for i := 0; i < n; i++ {
-		var ai, bi int
-		if i < len(ap) {
-			ai, _ = strconv.Atoi(ap[i])
-		}
-		if i < len(bp) {
-			bi, _ = strconv.Atoi(bp[i])
-		}
+	ar, br := aCore, bCore
+	for ar != "" || br != "" {
+		var aPart, bPart string
+		aPart, ar, _ = strings.Cut(ar, ".")
+		bPart, br, _ = strings.Cut(br, ".")
+		ai, _ := strconv.Atoi(aPart)
+		bi, _ := strconv.Atoi(bPart)
 		if ai != bi {
 			return cmpInt(ai, bi)
 		}
@@ -86,29 +94,35 @@ func CompareOpenSSL(a, b string) int {
 
 func parseOpenSSL(v string) (maj, minVal, pat, letterRank int) {
 	v = strings.TrimSpace(strings.TrimPrefix(v, "OpenSSL_"))
-	v = strings.ReplaceAll(v, "_", ".")
 	// Strip optional suffix like -fips
 	if idx := strings.IndexAny(v, "-+"); idx > 0 {
 		v = v[:idx]
 	}
-	parts := strings.Split(v, ".")
-	if len(parts) > 0 {
-		maj, _ = strconv.Atoi(parts[0])
-	}
-	if len(parts) > 1 {
-		minVal, _ = strconv.Atoi(parts[1])
-	}
-	if len(parts) > 2 {
-		p := parts[2]
-		i := 0
-		for i < len(p) && p[i] >= '0' && p[i] <= '9' {
-			i++
+	cutSep := func(s string) (head, rest string, ok bool) {
+		for i := 0; i < len(s); i++ {
+			if s[i] == '.' || s[i] == '_' {
+				return s[:i], s[i+1:], true
+			}
 		}
-		if i > 0 {
-			pat, _ = strconv.Atoi(p[:i])
-		}
-		if i < len(p) {
-			letterRank = opensslLetterRank(p[i:])
+		return s, "", false
+	}
+	p0, rest, ok := cutSep(v)
+	maj, _ = strconv.Atoi(p0)
+	if ok {
+		p1, rest2, ok2 := cutSep(rest)
+		minVal, _ = strconv.Atoi(p1)
+		if ok2 {
+			p, _, _ := cutSep(rest2)
+			i := 0
+			for i < len(p) && p[i] >= '0' && p[i] <= '9' {
+				i++
+			}
+			if i > 0 {
+				pat, _ = strconv.Atoi(p[:i])
+			}
+			if i < len(p) {
+				letterRank = opensslLetterRank(p[i:])
+			}
 		}
 	}
 	return maj, minVal, pat, letterRank
@@ -145,12 +159,11 @@ func parseOpenSSH(v string) (maj, minVal, p int) {
 		v = v[:idx]
 	}
 	core, pStr, hasP := strings.Cut(v, "p")
-	parts := strings.Split(core, ".")
-	if len(parts) > 0 {
-		maj, _ = strconv.Atoi(parts[0])
-	}
-	if len(parts) > 1 {
-		minVal, _ = strconv.Atoi(parts[1])
+	majStr, minStr, hasDot := strings.Cut(core, ".")
+	maj, _ = strconv.Atoi(majStr)
+	if hasDot {
+		minPart, _, _ := strings.Cut(minStr, ".")
+		minVal, _ = strconv.Atoi(minPart)
 	}
 	if hasP {
 		i := 0

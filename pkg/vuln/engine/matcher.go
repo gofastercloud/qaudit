@@ -149,20 +149,24 @@ func (m *Matcher) lookupCoordMemoized(coord identity.ComponentCoord) []model.Vul
 
 func (m *Matcher) lookupCoordUncached(coord identity.ComponentCoord) []model.VulnFinding {
 	// Query both distro ecosystem key and upstream product key if distro is present
-	ecosystems := []string{coord.Ecosystem}
+	var ecoBuf [2]string
+	ecoBuf[0] = coord.Ecosystem
+	ecosystems := ecoBuf[:1]
 	if coord.Distro != "" {
 		if coord.Product == "openssh" {
-			ecosystems = append(ecosystems, "openssh")
+			ecoBuf[1] = "openssh"
+			ecosystems = ecoBuf[:2]
 		} else if coord.Product == "openssl" {
-			ecosystems = append(ecosystems, "openssl")
+			ecoBuf[1] = "openssl"
+			ecosystems = ecoBuf[:2]
 		}
 	}
 
 	var out []model.VulnFinding
-	seen := make(map[string]bool)
+	compName := ""
 	for _, eco := range ecosystems {
-		ranges := m.qdb.LookupProductRanges(eco, coord.Vendor, coord.Product)
-		for _, rng := range ranges {
+		rangeStart, ranges := m.qdb.LookupProductRangeBounds(eco, coord.Vendor, coord.Product)
+		for ri, rng := range ranges {
 			distroHint, _ := m.qdb.ReadString(rng.DistroHintOff, uint32(rng.DistroHintLen))
 			if distroHint != "" && coord.Distro != "" && !strings.EqualFold(distroHint, coord.Distro) {
 				continue
@@ -180,7 +184,14 @@ func (m *Matcher) lookupCoordUncached(coord identity.ComponentCoord) []model.Vul
 				continue
 			}
 			cveID, _ := m.qdb.ReadString(cveRec.CVEIDOff, uint32(cveRec.CVEIDLen))
-			if seen[cveID] {
+			dup := false
+			for i := range out {
+				if out[i].CVEID == cveID {
+					dup = true
+					break
+				}
+			}
+			if dup {
 				continue
 			}
 
@@ -188,22 +199,22 @@ func (m *Matcher) lookupCoordUncached(coord identity.ComponentCoord) []model.Vul
 			if !matched {
 				continue
 			}
-			seen[cveID] = true
 
-			cweStr, _ := m.qdb.ReadString(cveRec.CWEOff, uint32(cveRec.CWELen))
-			var cwes []string
-			if cweStr != "" {
-				cwes = strings.Split(cweStr, ",")
+			if out == nil {
+				out = make([]model.VulnFinding, 0, min(len(ranges)+2, 8))
+				compName = coord.Product + " " + coord.Version
 			}
+
 			meta := m.qdb.GetCVEMeta(rng.CVERecordIdx)
+			absRangeIdx := rangeStart + uint32(ri)
 
 			vf := model.VulnFinding{
 				CVEID:            cveID,
 				Aliases:          meta.Aliases,
-				CWEs:             cwes,
+				CWEs:             m.qdb.GetCWESlice(rng.CVERecordIdx),
 				MatchedCPE:       coord.CPE,
 				MatchedPURL:      coord.PURL,
-				ComponentName:    coord.Product + " " + coord.Version,
+				ComponentName:    compName,
 				SourceName:       meta.SourceName,
 				SourceURL:        meta.SourceURL,
 				Tier:             tier,
@@ -214,52 +225,9 @@ func (m *Matcher) lookupCoordUncached(coord identity.ComponentCoord) []model.Vul
 				CVSSv4:           float32(cveRec.CVSSv4x10) / 10.0,
 				CVSSv3:           float32(cveRec.CVSSv3x10) / 10.0,
 				Suppressed:       suppressed,
-			}
-
-			if cveRec.EPSSu32 > 0 {
-				vf.EPSS = &model.EPSSMetadata{
-					Score:        float64(cveRec.EPSSu32) / 1e9,
-					Percentile:   float64(cveRec.EPSSPctU32) / 1e9,
-					ModelVersion: m.qdb.Header.EPSSModelVer,
-					ScoreDate:    m.qdb.Header.EPSSScoreDate,
-				}
-			}
-
-			if (rng.Flags & compiler.FlagIsKEV) != 0 {
-				rw := "Unknown"
-				if (rng.Flags & compiler.FlagRansomware) != 0 {
-					rw = "Known"
-				}
-				vf.KEV = &model.KEVMetadata{
-					CatalogVersion:             meta.KEVCatalog,
-					DateAdded:                  meta.KEVDateAdded,
-					DueDate:                    meta.KEVDueDate,
-					RequiredAction:             meta.ReqAction,
-					KnownRansomwareCampaignUse: rw,
-					ForensicTriageRequired:     (rng.Flags & compiler.FlagForensicHold) != 0,
-				}
-			}
-
-			if (rng.Flags & (compiler.FlagSSVCActive | compiler.FlagSSVCPoC | compiler.FlagSSVCAuto | compiler.FlagSSVCTotal)) != 0 {
-				exp := "none"
-				if (rng.Flags & compiler.FlagSSVCActive) != 0 {
-					exp = "active"
-				} else if (rng.Flags & compiler.FlagSSVCPoC) != 0 {
-					exp = "poc"
-				}
-				auto := "no"
-				if (rng.Flags & compiler.FlagSSVCAuto) != 0 {
-					auto = "yes"
-				}
-				imp := "partial"
-				if (rng.Flags & compiler.FlagSSVCTotal) != 0 {
-					imp = "total"
-				}
-				vf.SSVC = &model.SSVCVector{
-					Exploitation:    exp,
-					Automatable:     auto,
-					TechnicalImpact: imp,
-				}
+				EPSS:             m.qdb.GetEPSS(rng.CVERecordIdx),
+				KEV:              m.qdb.GetRangeKEV(absRangeIdx),
+				SSVC:             m.qdb.GetRangeSSVC(absRangeIdx),
 			}
 
 			out = append(out, vf)
