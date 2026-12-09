@@ -73,7 +73,7 @@ func sampleScanResult(ipInfo bool) ScanResult {
 	}
 }
 
-func TestCycloneDX16CBOM(t *testing.T) {
+func TestCycloneDX17CBOM(t *testing.T) {
 	var buf bytes.Buffer
 	if err := WriteCycloneDX(&buf, "1.0.0", sampleScanResult(true)); err != nil {
 		t.Fatalf("WriteCycloneDX failed: %v", err)
@@ -87,7 +87,7 @@ func TestCycloneDX16CBOM(t *testing.T) {
 	if parsed["bomFormat"] != "CycloneDX" {
 		t.Fatalf("unexpected bomFormat: %v", parsed["bomFormat"])
 	}
-	if parsed["specVersion"] != "1.6" {
+	if parsed["specVersion"] != "1.7" {
 		t.Fatalf("unexpected specVersion: %v", parsed["specVersion"])
 	}
 	if !strings.HasPrefix(parsed["serialNumber"].(string), "urn:uuid:") {
