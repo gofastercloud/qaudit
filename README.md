@@ -49,6 +49,7 @@ Or run the FlightDeck verification script directly:
 - [Compliance Policy & SLA Matrix](docs/POLICY_MATRIX.md)
 - [FR/NFR Testing Scorecard & Verification Summary](docs/TESTING_SCORECARD.md)
 - [Linux Tuning & Kernel Preflight](docs/LINUX_TUNING.md)
+- [macOS Development & Runtime Quirks](docs/MACOS_DEV.md)
 - [Daemon, MCP, RPC, FFI & External Integrations](docs/INTEGRATIONS.md)
 - [Security Policy & Guardrails](SECURITY.md)
 - [Third-Party Notices & Attributions](THIRD_PARTY_NOTICES.md)

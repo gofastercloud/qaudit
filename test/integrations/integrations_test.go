@@ -177,8 +177,13 @@ func startIntegrationStack(t *testing.T) *integrationStack {
 		Scanner: scanner,
 	}
 
-	// Unix socket JSON-RPC 2.0 server.
-	sockPath := filepath.Join(tmpDir, "qaudit.sock")
+	// Unix socket JSON-RPC 2.0 server (keep path short for macOS 104-byte sun_path limit).
+	sockDir, err := os.MkdirTemp("/tmp", "qaudit-int-*")
+	if err != nil {
+		t.Fatalf("MkdirTemp sockDir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	sockPath := filepath.Join(sockDir, "qaudit.sock")
 	udsErrCh := make(chan error, 1)
 	go func() {
 		udsErrCh <- rpcHandler.ListenAndServeUnix(ctx, sockPath)

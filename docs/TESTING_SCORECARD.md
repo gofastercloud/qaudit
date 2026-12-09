@@ -49,9 +49,10 @@ FLIGHTDECK_TEST_CMD="./scripts/flightdeck_test.sh" /home/pi/.local/bin/flightdec
 ## 3. Live Cyber-Range (`qaudit-forge`) & Multi-Tool Integration Runs
 
 ### Signed Oracle Recall & Zero-FP Check
-- **Command**: `./build/qaudit-forge verify --json --perf-bank 8`
-- **Result**: `signature_valid: true`, `persona_count: 23`, `expected_checks: 13`, `matched_checks: 13`, `false_positives: 0`, **`recall_pct: 100`**, **`false_positive_pct: 0`**, **`passed: true`**.
-- **Automated Suite (`test/forge/forge_test.go`)**: Verifies Ed25519 manifest signing + tamper rejection, QUIC v2 (`0x6b3343cf`) out-of-order CRYPTO frame decoding, `SSH_MSG_SERVICE_REQUEST` absence on delta persona `10.254.0.67`, inbound HAProxy PROXY v2 header detection on `10.254.0.68`, and RPKI loose `maxLength` detection (`RPKI_LOOSE_MAXLENGTH_HIJACK_SURFACE`).
+- **Command**: `./build/qaudit-forge verify -perf-bank 55`
+- **Result**: `signature_valid: true`, `persona_count: 73` (`9` core + `55` perf-bank + `6` delta + `3` extended: SMTP STARTTLS, DTLS 1.2 cookie exchange, legacy TLS 1.0/CBC), `expected_checks: 17`, `matched_checks: 17`, `false_positives: 0`, **`recall_pct: 100`**, **`false_positive_pct: 0`**, **`passed: true`**.
+- **Automated Suite (`test/forge/forge_test.go`)**: Verifies Ed25519 manifest signing + tamper rejection, QUIC v2 (`0x6b3343cf`) out-of-order CRYPTO frame decoding, `SSH_MSG_SERVICE_REQUEST` absence on delta persona `10.254.0.67`, inbound HAProxy PROXY v2 header detection on `10.254.0.68`, RPKI loose `maxLength` detection (`RPKI_LOOSE_MAXLENGTH_HIJACK_SURFACE`), live SMTP STARTTLS upgrade (`ext-starttls-smtp`), DTLS 1.2 `HelloVerifyRequest` cookie exchange (`ext-dtls12-cookie`), and deprecated TLS 1.0 + weak CBC detection (`ext-legacy-tls10-cbc`).
+- **Real OpenSSL Interop (`test/interop/openssl_interop_test.go`)**: Boots local `openssl s_server` on loopback and verifies TLS 1.3 + live PQC negotiation (`X25519MLKEM768`, `SecP256r1MLKEM768`) and certificate extraction.
 
 ### Live End-to-End Range Scan (`qaudit` CLI)
 - Booted `./build/qaudit-forge serve --bind 127.0.0.1 --manifest /tmp/forge.manifest.json --perf-bank 2`.
@@ -91,26 +92,27 @@ FLIGHTDECK_TEST_CMD="./scripts/flightdeck_test.sh" /home/pi/.local/bin/flightdec
 | **NFR-PERF-03** | `<= 1` write syscall per `1,024` L7 probes (`io_uring` on Linux `>= 5.11`) | **Implemented; syscall ratio unmeasured** | `gouring` 1,024-socket registered batch sender + automatic fallback tested in `pkg/transport/uring/`; needs high-FD Linux kernel `strace`/perf check ([issue #3](https://github.com/gofastercloud/qaudit/issues/3)). |
 | **NFR-PERF-04** | Zero ephemeral port starvation, `TIME_WAIT` buildup, or 40 ms Delayed-ACK stalls | **Verified** | `IP_BIND_ADDRESS_NO_PORT`, `TCP_NODELAY`, `TCP_QUICKACK`, `SO_LINGER=0` (with `--gentle` FIN override) tested in `pkg/transport/`. |
 | **NFR-PERF-05** | ClientHello `<= 100 ns` (`0 allocs`), BART `<= 15 ns` (`0 allocs`), Cert memo `<= 25 ns` | **0 allocs MET; Pi 4 `ns/op` > x86_64** | Zero-allocation invariant verified across all 5 hot-path benchmarks below; raw `ns/op` reflects Raspberry Pi 4 ARM64 and needs `GOAMD64=v3` timing verification ([issue #3](https://github.com/gofastercloud/qaudit/issues/3)). |
-| **NFR-PERF-06** | `0 ms` extra network I/O; `<= 5 us` CPU & `0 allocs/op` per component lookup | **Memo MET; cold path > target** | `0 ms` network I/O verified. `BenchmarkVulnCorrelateMemoHit-4`: **`163.2 ns/op` (`0.16 us`), `0 B/op`, `0 allocs/op`**. Cold `BenchmarkVulnCorrelateSingleHost-4`: **`10.34 us/op`, `1696 B/op`, `25 allocs/op`** ([issue #2](https://github.com/gofastercloud/qaudit/issues/2)). |
+| **NFR-PERF-06** | `0 ms` extra network I/O; `<= 5 us` CPU & `0 allocs/op` per component lookup | **Memo MET; cold CPU MET (4 allocs)** | `0 ms` network I/O verified. Apple M5 `BenchmarkVulnCorrelateMemoHit-10`: **`17.19 ns/op` (`0.017 us`), `0 B/op`, `0 allocs/op`**. Cold `BenchmarkVulnCorrelateSingleHost-10`: **`488.6 ns/op` (`0.49 us`), `1088 B/op`, `4 allocs/op`** (down from `825.9 ns/op`, `25 allocs/op`; remaining slice/string allocs tracked in [issue #2](https://github.com/gofastercloud/qaudit/issues/2)). |
 | **NFR-SAFE-01** | Zero target DoS; zero goroutine/memory leaks | **Verified locally; CI gates ready** | Per-IP token bucket + `--gentle` mode verified (`pkg/transport/ratelimit.go`); `goroutineleak` pprof gate and `-race` wired in `.github/workflows/ci.yml` ([issue #6](https://github.com/gofastercloud/qaudit/issues/6)). |
 | **NFR-SAFE-02** | Strictly non-authenticating, non-exploitative discovery | **Verified** | Immediate teardown after negotiation; Forge asserts zero `SSH_MSG_SERVICE_REQUEST` transmission on persona `.67` and zero exploit payloads on wire CVE checks. |
 | **NFR-DELTA-01** | Go `1.27.5+`, `crypto/mldsa`, `encoding/json/v2`, no removed `GODEBUG` tokens | **Verified** | Built on `go1.27.5`; `pkg/arch_test.go` asserts absence of removed `GODEBUG` tokens across the tree. |
 | **NFR-DELTA-02** | `crypto/fips140.WithoutEnforcement` scoped strictly to target wire inspection | **Verified** | Full suite passes under `GOFIPS140=latest GODEBUG=fips140=only`; `internal/api/api_test.go` asserts `/healthz` reports `fips_enforced == true`. |
 | **NFR-DELTA-03** | `SetMultipathTCP(false)` on listeners + kernel CVE-2026-98432/97524 preflight | **Verified** | Verified via `internal/preflight/preflight_test.go`, live `./build/qaudit preflight`, and daemon/RPC listeners. |
 
-### Measured Hot-Path Benchmarks (`linux/arm64`, Go `1.27.5`)
+### Measured Hot-Path Benchmarks (`darwin/arm64` Apple M5 vs `linux/arm64` Pi 4, Go `1.27.5`)
 
-| Benchmark | Result | B/op | Allocs/op |
-|---|---:|---:|---:|
-| `BenchmarkClientHelloPatch-4` | `169.3 ns/op` | `0` | `0` |
-| `BenchmarkBARTLookupIPv4-4` | `138.0 ns/op` | `0` | `0` |
-| `BenchmarkMMDBCursorLookup-4` | `740.8 ns/op` | `0` | `0` |
-| `BenchmarkProxyV2Encode-4` | `46.82 ns/op` | `0` | `0` |
-| `BenchmarkCertMemoCacheHit-4` | `104.3 ns/op` | `0` | `0` |
-| `BenchmarkVulnCorrelateMemoHit-4` | `163.2 ns/op` | `0` | `0` |
-| `BenchmarkVulnCorrelateSingleHost-4` (cold uncached) | `10343 ns/op` (`10.34 us/op`) | `1696` | `25` |
-
-*(Additional defined benchmarks: `BenchmarkEngineLocalScan`, `BenchmarkSlabCheckoutRelease`, `BenchmarkKeyRingNext`.)*
+| Benchmark | Apple M5 (`darwin/arm64`) | Pi 4 (`linux/arm64`) | B/op | Allocs/op |
+|---|---:|---:|---:|---:|
+| `BenchmarkClientHelloPatch` | `19.85 ns/op` | `169.3 ns/op` | `0` | `0` |
+| `BenchmarkBARTLookupIPv4` | `16.56 ns/op` | `138.0 ns/op` | `0` | `0` |
+| `BenchmarkMMDBCursorLookup` | `72.67 ns/op` | `740.8 ns/op` | `0` | `0` |
+| `BenchmarkProxyV2Encode` | `5.12 ns/op` | `46.82 ns/op` | `0` | `0` |
+| `BenchmarkCertMemoCacheHit` | `7.55 ns/op` | `104.3 ns/op` | `0` | `0` |
+| `BenchmarkVulnCorrelateMemoHit` | `17.19 ns/op` | `163.2 ns/op` | `0` | `0` |
+| `BenchmarkVulnCorrelateSingleHost` (cold) | `488.6 ns/op` | `10,343 ns/op` (pre-opt) | `1,088` | `4` |
+| `BenchmarkSlabCheckoutRelease` | `7.19 ns/op` | — | `0` | `0` |
+| `BenchmarkKeyRingNext` | `1.63 ns/op` | — | `0` | `0` |
+| `BenchmarkEngineLocalScan` | `782.1 us/op` | — | `486,657` | `3,671` |
 
 ---
 

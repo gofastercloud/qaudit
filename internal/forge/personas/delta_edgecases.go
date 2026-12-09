@@ -99,6 +99,33 @@ func StartDeltaPersonas(ctx context.Context, bindIP string) (*DeltaPersonaBundle
 	bundle.VRPTable = vrp
 	bundle.CloseFns = append(bundle.CloseFns, bp68Proxy.CloseFn, bp68SPIFFE.CloseFn)
 
+	// .69: Live SMTP STARTTLS -> TLS 1.3 with 250d cert + P-256 CA
+	bp69, err := startPersona69StartTLSSMTP(ctx, lc, bindIP)
+	if err != nil {
+		bundle.Close()
+		return nil, err
+	}
+	bundle.Bound = append(bundle.Bound, bp69)
+	bundle.CloseFns = append(bundle.CloseFns, bp69.CloseFn)
+
+	// .70: Live UDP DTLS 1.2 responder with HelloVerifyRequest cookie exchange
+	bp70, err := startPersona70DTLS12Cookie(ctx, lc, bindIP)
+	if err != nil {
+		bundle.Close()
+		return nil, err
+	}
+	bundle.Bound = append(bundle.Bound, bp70)
+	bundle.CloseFns = append(bundle.CloseFns, bp70.CloseFn)
+
+	// .71: Deprecated TLS 1.0 + weak CBC suite responder
+	bp71, err := startPersona71LegacyTLS10CBC(ctx, lc, bindIP)
+	if err != nil {
+		bundle.Close()
+		return nil, err
+	}
+	bundle.Bound = append(bundle.Bound, bp71)
+	bundle.CloseFns = append(bundle.CloseFns, bp71.CloseFn)
+
 	return bundle, nil
 }
 

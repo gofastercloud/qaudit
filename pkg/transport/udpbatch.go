@@ -27,6 +27,7 @@ func (u *UDPBatchConn) WriteBatch(addr net.Addr, payloads [][]byte) (int, error)
 	if len(payloads) == 0 {
 		return 0, nil
 	}
+	sent := 0
 	if u.p4 != nil {
 		msgs := make([]ipv4.Message, len(payloads))
 		for i, p := range payloads {
@@ -35,13 +36,18 @@ func (u *UDPBatchConn) WriteBatch(addr net.Addr, payloads [][]byte) (int, error)
 				Addr:    addr,
 			}
 		}
-		n, err := u.p4.WriteBatch(msgs, 0)
-		if err == nil {
-			return n, nil
+		for sent < len(msgs) {
+			n, err := u.p4.WriteBatch(msgs[sent:], 0)
+			if err != nil || n <= 0 {
+				break
+			}
+			sent += n
+		}
+		if sent == len(msgs) {
+			return sent, nil
 		}
 	}
-	sent := 0
-	for _, p := range payloads {
+	for _, p := range payloads[sent:] {
 		if _, err := u.raw.WriteTo(p, addr); err != nil {
 			return sent, err
 		}

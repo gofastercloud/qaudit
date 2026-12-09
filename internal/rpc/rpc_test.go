@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,8 +34,13 @@ func TestJSONRPCStreamAndUnixSocket(t *testing.T) {
 		t.Fatalf("unexpected health output: %s", out.String())
 	}
 
-	// 2. Unix Domain Socket round-trip
-	sock := filepath.Join(t.TempDir(), "qaudit.sock")
+	// 2. Unix Domain Socket round-trip (keep path short for macOS 104-byte sun_path limit)
+	sockDir, err := os.MkdirTemp("/tmp", "qaudit-rpc-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	sock := filepath.Join(sockDir, "qaudit.sock")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = h.ListenAndServeUnix(ctx, sock) }()

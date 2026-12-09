@@ -1,8 +1,6 @@
 package engine
 
 import (
-	"fmt"
-
 	"github.com/gofastercloud/qaudit/pkg/model"
 	"github.com/gofastercloud/qaudit/pkg/vuln/compiler"
 	"github.com/gofastercloud/qaudit/pkg/vuln/identity"
@@ -38,11 +36,11 @@ func ClassifyMatch(coord identity.ComponentCoord, rng compiler.RangeEntry, minVe
 		}
 		if coord.LibcHint == "glibc" || ((flags&compiler.FlagNoPAM) != 0 && coord.HasPAMHint) {
 			return true, model.Tier2CEnvMismatch, 0.92, "not_affected", "requires_environment",
-				fmt.Sprintf("Requires musl-without-PAM environment; banner proves %s/%s.", coord.Distro, coord.LibcHint), true
+				"Requires musl-without-PAM environment; banner proves " + coord.Distro + "/" + coord.LibcHint + ".", true
 		}
 		if coord.LibcHint == "musl" {
 			return true, model.Tier2ADistroVuln, 0.91, "exploitable", "",
-				fmt.Sprintf("Alpine/musl target %s matches vulnerable range.", coord.RawBanner), false
+				"Alpine/musl target " + coord.RawBanner + " matches vulnerable range.", false
 		}
 		return true, model.Tier3UpstreamInferred, 0.65, "in_triage", "",
 			"Upstream version matches; libc/PAM runtime unknown.", false
@@ -67,10 +65,10 @@ func ClassifyMatch(coord identity.ComponentCoord, rng compiler.RangeEntry, minVe
 			cmp := vercmp.Compare(coord.Ecosystem, coord.DistroPkgVer, fixedAdv)
 			if cmp >= 0 {
 				return true, model.Tier2BBackportPatched, 0.94, "resolved_with_pedigree", "",
-					fmt.Sprintf("Distro revision %s >= fixed %s (backport patched).", coord.DistroPkgVer, fixedAdv), true
+					"Distro revision " + coord.DistroPkgVer + " >= fixed " + fixedAdv + " (backport patched).", true
 			}
 			return true, model.Tier2ADistroVuln, 0.90, "exploitable", "",
-				fmt.Sprintf("Distro revision %s < fixed %s.", coord.DistroPkgVer, fixedAdv), false
+				"Distro revision " + coord.DistroPkgVer + " < fixed " + fixedAdv + ".", false
 		}
 	}
 
@@ -79,7 +77,7 @@ func ClassifyMatch(coord identity.ComponentCoord, rng compiler.RangeEntry, minVe
 		return false, 0, 0, "", "", "", false
 	}
 	return true, model.Tier3UpstreamInferred, 0.60, "in_triage", "",
-		fmt.Sprintf("Upstream version %s matched without distro backport suffix; verify distro patch pedigree.", coord.Version), false
+		"Upstream version " + coord.Version + " matched without distro backport suffix; verify distro patch pedigree.", false
 }
 
 func versionInRange(ecosystem, ver, minVer, maxVer string, flags uint32) bool {

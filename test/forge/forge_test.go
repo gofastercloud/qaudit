@@ -97,6 +97,16 @@ func TestForgeGroundTruthRecallAndZeroFalsePositives(t *testing.T) {
 	if !delta.ProxyV2HeaderSeen.Load() {
 		t.Fatal("PROXY v2 persona did not receive binary PROXY v2 preamble")
 	}
+	// Assert persona 69 upgraded SMTP via STARTTLS
+	smtpRes := resultsByName["ext-starttls-smtp"]
+	if smtpRes.Transcript.TLS == nil || !smtpRes.Transcript.TLS.StartTLSSucceeded {
+		t.Fatalf("expected StartTLSSucceeded on ext-starttls-smtp, got %+v", smtpRes.Transcript.TLS)
+	}
+	// Assert persona 70 completed DTLS 1.2 HelloVerifyRequest cookie exchange
+	dtlsRes := resultsByName["ext-dtls12-cookie"]
+	if dtlsRes.Transcript.DTLS == nil || !dtlsRes.Transcript.DTLS.CookieExchange || dtlsRes.Transcript.DTLS.NegotiatedVersion != "DTLS 1.2" {
+		t.Fatalf("expected DTLS 1.2 + CookieExchange on ext-dtls12-cookie, got %+v", dtlsRes.Transcript.DTLS)
+	}
 	// Assert mock VRP RPKI loose maxLength finding emits cleanly when ASN is populated
 	rov := delta.VRPTable.EvaluateROV(netip.MustParsePrefix("10.254.0.0/20"), 64512)
 	if rov.State != "Valid" || !rov.LooseMaxLength {
