@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -80,6 +81,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/queue/{id}", s.handleCancelQueueJob)
 	mux.HandleFunc("POST /api/v1/cbom/diff", s.handleDiffCBOM)
 	mux.HandleFunc("POST /api/v1/vulns/reevaluate", s.handleReevaluateKEV)
+	mux.HandleFunc("GET /api/v1/keys/reuse", s.handleGetKeyReuse)
 	mux.HandleFunc("GET /api/v1/ai/settings", s.handleGetAISettings)
 	mux.HandleFunc("PUT /api/v1/ai/settings", s.handleUpdateAISettings)
 	mux.HandleFunc("POST /api/v1/ai/test", s.handleTestAI)
@@ -354,6 +356,36 @@ func (s *Server) handleReevaluateKEV(w http.ResponseWriter, _ *http.Request) {
 		"updated_scans":    updated,
 		"newly_kev_active": newlyKEV,
 	})
+}
+
+func (s *Server) handleGetKeyReuse(w http.ResponseWriter, r *http.Request) {
+	minEndpoints := 2
+	if raw := strings.TrimSpace(r.URL.Query().Get("min_endpoints")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid min_endpoints")
+			return
+		}
+		if n > 1 {
+			minEndpoints = n
+		}
+	}
+	if s.Store != nil {
+		rep, err := s.Store.FindKeyReuse(minEndpoints)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, rep)
+		return
+	}
+	index := make(map[string]map[string]KeyEndpointRef)
+	s.mu.RLock()
+	for _, res := range s.mem {
+		collectScanSPKI(index, res)
+	}
+	s.mu.RUnlock()
+	writeJSON(w, http.StatusOK, buildKeyReuseReport(index, minEndpoints, time.Now().UTC()))
 }
 
 func (s *Server) saveResult(res model.ScanResult) {
