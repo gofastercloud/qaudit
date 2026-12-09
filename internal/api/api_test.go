@@ -222,7 +222,6 @@ func TestHTTP2RestSSEAndMountedMCP(t *testing.T) {
 		Offline:         true,
 		SkipClassical:   true,
 		SkipFingerprint: true,
-		Policies:        []string{"cabf-2026", "nist-ir-8547"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -511,12 +510,6 @@ func TestAPIDiscoverAndAutoPolicyScans(t *testing.T) {
 	if discResp.Services[1].Service.Product != "Cisco AnyConnect" {
 		t.Fatalf("expected Cisco AnyConnect product, got %q", discResp.Services[1].Service.Product)
 	}
-	if !reflect.DeepEqual(discResp.Services[0].RecommendedPolicies, []string{"nist-ir-8547"}) {
-		t.Fatalf("SSH recommended policies = %v, want [nist-ir-8547]", discResp.Services[0].RecommendedPolicies)
-	}
-	if !reflect.DeepEqual(discResp.Services[2].RecommendedPolicies, []string{"cabf-2026", "chrome-164", "nist-ir-8547"}) {
-		t.Fatalf("web-public recommended policies = %v, want [cabf-2026 chrome-164 nist-ir-8547]", discResp.Services[2].RecommendedPolicies)
-	}
 
 	// 2. POST /api/v1/scans with discover: true and policies: ["auto", "asd-ism-2030"]
 	srv.DiscoverFunc = func(_ context.Context, _ string, _ engine.DiscoverOptions) ([]model.Target, error) {
@@ -548,8 +541,5 @@ func TestAPIDiscoverAndAutoPolicyScans(t *testing.T) {
 	}
 	if scanResp.Results[0].Service == nil || scanResp.Results[0].Service.Role != model.ServiceRoleVPNSSL {
 		t.Fatalf("expected vpn-ssl service on scan result, got %+v", scanResp.Results[0].Service)
-	}
-	if !reflect.DeepEqual(scanResp.Results[0].EvaluatedPolicies, []string{"asd-ism-2030"}) {
-		t.Fatalf("expected evaluated_policies=[asd-ism-2030], got %v", scanResp.Results[0].EvaluatedPolicies)
 	}
 }

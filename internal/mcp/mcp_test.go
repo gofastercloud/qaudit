@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/gofastercloud/qaudit/pkg/model"
-	"github.com/gofastercloud/qaudit/pkg/policy"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -427,8 +426,8 @@ func TestHTTPCancellationPropagationOnAbortedPOST(t *testing.T) {
 }
 
 func TestGeneratePolicyScenariosAndValidation(t *testing.T) {
-	validSet := make(map[string]bool, len(policy.DefaultPolicies))
-	for _, p := range policy.DefaultPolicies {
+	validSet := make(map[string]bool, len(legacyDefaultPolicies))
+	for _, p := range legacyDefaultPolicies {
 		validSet[p] = true
 	}
 

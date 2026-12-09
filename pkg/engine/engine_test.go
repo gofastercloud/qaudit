@@ -142,9 +142,8 @@ func TestScannerTwoWaveAndGoroutineLeakCheck(t *testing.T) {
 	defer closeSSH()
 
 	sc, err := NewScanner(Config{
-		Timeout:  2 * time.Second,
-		Offline:  true,
-		Policies: []string{"cabf-2026", "chrome-164", "nist-ir-8547"},
+		Timeout: 2 * time.Second,
+		Offline: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -175,7 +174,6 @@ func TestScannerTwoWaveAndGoroutineLeakCheck(t *testing.T) {
 		SkipClassical:   true,
 		SkipFingerprint: true,
 		KeyRing:         sc.cfg.KeyRing,
-		Policies:        []string{"cabf-2026"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +202,6 @@ func BenchmarkEngineLocalScan(b *testing.B) {
 		Offline:         true,
 		SkipClassical:   true,
 		SkipFingerprint: true,
-		Policies:        []string{"cabf-2026", "nist-ir-8547"},
 	})
 	if err != nil {
 		b.Fatal(err)

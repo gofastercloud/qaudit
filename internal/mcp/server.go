@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/gofastercloud/qaudit/pkg/engine"
-	"github.com/gofastercloud/qaudit/pkg/intel"
 	"github.com/gofastercloud/qaudit/pkg/model"
 	"github.com/gofastercloud/qaudit/pkg/probers/dnscrypto"
 	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
@@ -85,8 +84,6 @@ type Config struct {
 	Scope            *ScopePolicy
 	Artifacts        ArtifactStore
 	Tasks            *TaskManager
-	CloudTrie        *intel.CloudTrie
-	GeoReader        *intel.GeoReader
 	DNSResolver      *dnscrypto.Resolver
 	VulnMatcher      *vulnengine.Matcher
 	DefaultTimeout   time.Duration
@@ -115,8 +112,6 @@ type Server struct {
 	scope           *ScopePolicy
 	tasks           *TaskManager
 	artifacts       ArtifactStore
-	cloudTrie       *intel.CloudTrie
-	geoReader       *intel.GeoReader
 	dnsResolver     *dnscrypto.Resolver
 	vulnMatcher     *vulnengine.Matcher
 	defaultTimeout  time.Duration
@@ -156,8 +151,6 @@ func NewServer(cfg Config) *Server {
 		scope:           scope,
 		tasks:           tasks,
 		artifacts:       artifacts,
-		cloudTrie:       cfg.CloudTrie,
-		geoReader:       cfg.GeoReader,
 		dnsResolver:     cfg.DNSResolver,
 		vulnMatcher:     cfg.VulnMatcher,
 		defaultTimeout:  timeout,
@@ -195,17 +188,12 @@ func NewServer(cfg Config) *Server {
 }
 
 func (s *Server) getScanner(policies []string, offline, gentle bool) (*engine.Scanner, error) {
-	pols := policies
-	if len(pols) == 0 {
-		pols = s.defaultPolicies
-	}
+	_ = policies
+	_ = s.defaultPolicies
 	cfg := engine.Config{
 		Timeout:     s.defaultTimeout,
 		Gentle:      gentle,
 		Offline:     offline,
-		Policies:    pols,
-		CloudTrie:   s.cloudTrie,
-		GeoReader:   s.geoReader,
 		DNSResolver: s.dnsResolver,
 	}
 	if s.vulnMatcher != nil {

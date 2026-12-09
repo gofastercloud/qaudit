@@ -13,7 +13,6 @@ import (
 
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/model"
-	"github.com/gofastercloud/qaudit/pkg/policy"
 	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
 )
 
@@ -52,9 +51,6 @@ func QAuditScanJSON(reqJSON *C.char) *C.char {
 	if len(req.Ports) == 0 {
 		req.Ports = []uint16{443}
 	}
-	if len(req.Policies) == 0 {
-		req.Policies = policy.DefaultPolicies
-	}
 	timeout := 3 * time.Second
 	if req.TimeoutMs > 0 {
 		timeout = time.Duration(req.TimeoutMs) * time.Millisecond
@@ -88,7 +84,6 @@ func QAuditScanJSON(reqJSON *C.char) *C.char {
 		Concurrency:    req.Concurrency,
 		Offline:        req.Offline,
 		ProxyURL:       req.ProxyURL,
-		Policies:       req.Policies,
 		VulnCorrelator: correlator,
 	})
 	if err != nil {

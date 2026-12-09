@@ -17,7 +17,6 @@ import (
 
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/model"
-	"github.com/gofastercloud/qaudit/pkg/policy"
 )
 
 type rpcRequest struct {
@@ -188,7 +187,7 @@ func buildDescribeMetadata() moduleMetadata {
 	return moduleMetadata{
 		Name: "qaudit Post-Quantum Cryptography & Compliance Auditor",
 		Description: "Strictly non-exploitative Five Eyes PQC (ML-KEM / ML-DSA / RFC 9370 ADDKE), " +
-			"CA/B Forum 2026, Chrome 164, and protocol hygiene compliance module backed by qaudit pkg/engine and pkg/policy. " +
+			"CA/B Forum 2026, Chrome 164, and protocol hygiene probe module backed by qaudit pkg/engine. " +
 			"Performs read-only cryptographic handshakes and never attempts authentication or exploitation.",
 		License: "Apache-2.0",
 		Authors: []string{"qaudit Contributors"},
@@ -222,9 +221,9 @@ func buildDescribeMetadata() moduleMetadata {
 			},
 			"policies": {
 				Type:        "string",
-				Description: "Comma-separated compliance policies to evaluate",
+				Description: "Deprecated compliance policies option (no-op; use gridmap assess)",
 				Required:    false,
-				Default:     strings.Join(policy.DefaultPolicies, ","),
+				Default:     "",
 			},
 			"transport": {
 				Type:        "enum",
@@ -258,7 +257,6 @@ func buildDescribeMetadata() moduleMetadata {
 func parseRunConfig(raw json.RawMessage) (runConfig, error) {
 	cfg := runConfig{
 		Port:      443,
-		Policies:  append([]string(nil), policy.DefaultPolicies...),
 		Transport: "auto",
 		Timeout:   3 * time.Second,
 		Offline:   true,
@@ -341,10 +339,9 @@ func parseRunConfig(raw json.RawMessage) (runConfig, error) {
 
 func runScanner(ctx context.Context, cfg runConfig) ([]model.ScanResult, error) {
 	sc, err := engine.NewScanner(engine.Config{
-		Timeout:  cfg.Timeout,
-		Gentle:   cfg.Gentle,
-		Offline:  cfg.Offline,
-		Policies: cfg.Policies,
+		Timeout: cfg.Timeout,
+		Gentle:  cfg.Gentle,
+		Offline: cfg.Offline,
 	})
 	if err != nil {
 		return nil, err
@@ -362,14 +359,8 @@ func runScanner(ctx context.Context, cfg runConfig) ([]model.ScanResult, error) 
 		}
 	}
 
-	eval := policy.NewEvaluator(policy.NewCertMemoCache())
-	now := time.Now().UTC()
-
 	var results []model.ScanResult
 	for res := range sc.ScanAll(ctx, targets) {
-		if len(res.Findings) == 0 {
-			res.Findings = eval.Evaluate(now, res.Target, &res.Transcript, cfg.Policies)
-		}
 		results = append(results, res)
 	}
 	return results, nil

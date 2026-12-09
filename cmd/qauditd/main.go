@@ -5,11 +5,13 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -20,9 +22,7 @@ import (
 	"github.com/gofastercloud/qaudit/internal/preflight"
 	"github.com/gofastercloud/qaudit/internal/rpc"
 	"github.com/gofastercloud/qaudit/pkg/engine"
-	"github.com/gofastercloud/qaudit/pkg/intel"
 	"github.com/gofastercloud/qaudit/pkg/model"
-	"github.com/gofastercloud/qaudit/pkg/policy"
 	"github.com/gofastercloud/qaudit/pkg/transport"
 	"github.com/gofastercloud/qaudit/pkg/vuln/compiler"
 	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
@@ -70,10 +70,6 @@ func main() {
 		rpcStdio     = flag.Bool("rpc-stdio", false, "Serve JSON-RPC 2.0 over stdin/stdout")
 		dbPath       = flag.String("db", "qauditd.db", "bbolt historical scan database path")
 		qdbPath      = flag.String("qdb", "", "Path to compiled vulndb.qdb")
-		vrpPath      = flag.String("vrp", "", "Path to RPKI VRP rpki.json")
-		sslblPath    = flag.String("sslbl", "", "Path to offline abuse.ch SSLBL sslblacklist.csv")
-		ctTail       = flag.String("ct-tail", "", "Optional CT Static/RFC6962 log monitoring URL to tail")
-		policiesRaw  = flag.String("policies", strings.Join(policy.DefaultPolicies, ","), "Comma-separated compliance policies")
 		timeout      = flag.Duration("timeout", 3*time.Second, "Per-probe network timeout")
 		concurrency  = flag.Int("concurrency", 32, "Maximum concurrent target probes")
 		offline      = flag.Bool("offline", false, "Disable live DNS/fallback enrichment and remote daily vuln sync")
@@ -108,43 +104,12 @@ func main() {
 		holder.Set(m)
 	}
 
-	var vrpTable *intel.VRPTable
-	if *vrpPath != "" {
-		vt, err := intel.LoadVRPFile(*vrpPath)
-		if err != nil {
-			logger.Error("failed loading VRP file", "path", *vrpPath, "err", err)
-			os.Exit(1)
-		}
-		vrpTable = vt
-	}
-
-	var sslblStore *intel.SSLBLStore
-	if *sslblPath != "" {
-		st, err := intel.LoadSSLBLFile(*sslblPath)
-		if err != nil {
-			logger.Error("failed loading SSLBL file", "path", *sslblPath, "err", err)
-			os.Exit(1)
-		}
-		sslblStore = st
-	}
-
-	var policies []string
-	for _, p := range strings.Split(*policiesRaw, ",") {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			policies = append(policies, p)
-		}
-	}
-
 	scanner, err := engine.NewScanner(engine.Config{
 		Timeout:        *timeout,
 		Concurrency:    *concurrency,
 		Offline:        *offline,
 		Gentle:         *gentle,
-		Policies:       policies,
 		VulnCorrelator: holder,
-		VRPTable:       vrpTable,
-		SSLBL:          sslblStore,
 	})
 	if err != nil {
 		logger.Error("failed initializing scanner", "err", err)
@@ -172,11 +137,10 @@ func main() {
 	// Optional MCP Streamable HTTP server
 	if *mcpHTTP != "" {
 		mcpSrv := mcp.NewServer(mcp.Config{
-			Version:         Version,
-			VulnMatcher:     holder.Get(),
-			DefaultTimeout:  *timeout,
-			DefaultPolicies: policies,
-			Logger:          logger,
+			Version:        Version,
+			VulnMatcher:    holder.Get(),
+			DefaultTimeout: *timeout,
+			Logger:         logger,
 		})
 		mcpHandler, err := mcpSrv.HTTPHandler(mcp.HTTPOptions{
 			BindAddress:          *mcpHTTP,
@@ -263,15 +227,6 @@ func main() {
 			if err := rpcHandler.ServeStream(ctx, os.Stdin, os.Stdout); err != nil && ctx.Err() == nil {
 				errCh <- fmt.Errorf("rpc-stdio: %w", err)
 			}
-		}()
-	}
-
-	// Optional CT log tailer
-	if *ctTail != "" {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			runCTTailLoop(ctx, *ctTail, logger)
 		}()
 	}
 
@@ -413,7 +368,7 @@ func syncOnce(
 		return
 	}
 	if qdbPath != "" {
-		if err := intel.AtomicWriteFile(qdbPath, bytes.NewReader(raw), func(tmp string) error {
+		if err := atomicWriteFile(qdbPath, bytes.NewReader(raw), func(tmp string) error {
 			_, err := vulnengine.OpenQDBFile(tmp)
 			return err
 		}); err != nil {
@@ -442,28 +397,45 @@ func syncOnce(
 	}
 }
 
-func runCTTailLoop(ctx context.Context, targetURL string, logger *slog.Logger) {
-	tailer := intel.NewCTTailer(&http.Client{Timeout: 15 * time.Second})
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
-
-	poll := func() {
-		if cp, err := tailer.FetchStaticCTCheckpoint(ctx, targetURL); err == nil {
-			logger.Info("ct-tail checkpoint", "origin", cp.Origin, "size", cp.N)
-			return
+func atomicWriteFile(dstPath string, r io.Reader, verify func(tmpPath string) error) error {
+	dir := filepath.Dir(dstPath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".qaudit-db-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
 		}
-		if size, err := tailer.FetchLegacySTH(ctx, targetURL); err == nil {
-			logger.Info("ct-tail legacy STH", "url", targetURL, "tree_size", size)
+	}()
+
+	n, err := io.Copy(tmp, r)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("atomic update: empty payload for %s", dstPath)
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if verify != nil {
+		if err := verify(tmpPath); err != nil {
+			return err
 		}
 	}
-
-	poll()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			poll()
-		}
+	if err := os.Rename(tmpPath, dstPath); err != nil {
+		return err
 	}
+	cleanup = false
+	return nil
 }

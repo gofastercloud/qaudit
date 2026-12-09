@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gofastercloud/qaudit/pkg/policy"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -167,7 +166,7 @@ func (s *Server) handleReadPolicyProfile(_ context.Context, req *mcpsdk.ReadReso
 	}
 	prof := strings.TrimPrefix(uri, prefix)
 	found := false
-	for _, p := range policy.DefaultPolicies {
+	for _, p := range legacyDefaultPolicies {
 		if p == prof {
 			found = true
 			break
@@ -178,7 +177,7 @@ func (s *Server) handleReadPolicyProfile(_ context.Context, req *mcpsdk.ReadReso
 	}
 	body, _ := json.MarshalIndent(map[string]any{
 		"profile_id":         prof,
-		"available_profiles": policy.DefaultPolicies,
+		"available_profiles": legacyDefaultPolicies,
 		"source":             "qaudit built-in policy engine",
 	}, "", "  ")
 	return &mcpsdk.ReadResourceResult{

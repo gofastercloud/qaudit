@@ -143,14 +143,6 @@ func EvaluateRecallAndFP(manifest *TruthManifest, resultsByName map[string]model
 			}
 		}
 
-		for _, exp := range p.ExpectedRules {
-			rep.ExpectedChecks++
-			if slices.Contains(seenRules, exp) {
-				rep.MatchedChecks++
-			} else {
-				rep.Failures = append(rep.Failures, fmt.Sprintf("%s: missed expected rule %s (saw=%v)", p.Name, exp, seenRules))
-			}
-		}
 		for _, expCVE := range p.ExpectedCVEs {
 			rep.ExpectedChecks++
 			if slices.Contains(seenCVEs, expCVE) {
