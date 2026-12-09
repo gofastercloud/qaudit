@@ -112,6 +112,11 @@ In the Web UI:
      - **Ollama**: default `base_url` `http://127.0.0.1:11434` (optional `OLLAMA_API_KEY`).
      - **LM Studio**: default `base_url` `http://127.0.0.1:1234` (optional `LMSTUDIO_API_KEY`).
      - Both support `/v1/models` discovery and streaming `/v1/chat/completions` SSE directly from **Settings → AI Assistant**.
+4. Export a **Big-4-Grade PDF Executive Audit Report** via **Export report → PDF document**:
+   - **White-paper editorial layout & QAudit branding**: Clean print-optimised A4/Letter typography with QAudit header/footer lockup and page numbering.
+   - **Executive Key Facts summary grid**: At-a-glance posture cards covering overall verdict, PQC key exchange, Mosca/HNDL & crypto-agility tier, negotiated cipher suite, leaf certificate validity, and domain age / threat intelligence.
+   - **Print-paginated findings remediation table**: Cleanly broken tables with repeating headers and severity-ordered remediation guidance.
+   - **Clickable authoritative standards links**: Every evaluated compliance profile links directly to its primary-source specification (ASD ISM, NIST IR 8547, NSA CNSA 2.0, UK NCSC, CCCS, NZISM, CA/B Forum, Chrome Root Program, and CISA KEV).
 
 ### Cross-Endpoint SPKI Key Reuse
 

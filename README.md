@@ -23,6 +23,7 @@
 - **Compliance & Governance (`pkg/policy`, `pkg/governance`)**:
   - Built-in policy packs: `cabf-2026` (SC-081v3 / SC-098v2 / ZLint v3), `chrome-164` (P-256 CA distrust), `nist-ir-8547`, `nsa-cnsa-2.0`, `asd-ism-2030`, `uk-ncsc-2035`, `canada-itsm-40-001`, `nzism-pqc`.
   - ECMA-424 2nd Edition **CycloneDX v1.7** (and v1.6) CBOM, **OASIS SARIF v2.1.0**, **OpenVEX**, NDJSON, CBOM drift + Mosca HNDL scoring, and transparent SWG/SASE TLS proxy interception detection.
+  - **Big-4-Grade PDF Executive Audit Reports** (`qaudit ui` **Export report → PDF document**): White-paper editorial layout with QAudit branding, an executive **Key Facts** posture grid, print-paginated remediation tables, and clickable primary-source links to official compliance profiles (ASD ISM, NIST IR 8547, NSA CNSA 2.0, UK NCSC, CCCS, NZISM, CA/B Forum, Chrome Root Program, and CISA KEV).
 - **Vulnerability Correlation & Regulatory SLAs (`pkg/vuln`, `pkg/policy/sla`)**:
   - Zero-network-IO `vulndb.qdb` correlation + wire-confirmed CVEs, CISA BOD 26-04 (72h + forensic hold), and Australia ASD ISM-2185/2186 clocks.
 - **Multiple Interfaces (`cmd/`, `internal/`, `integrations/`)**:

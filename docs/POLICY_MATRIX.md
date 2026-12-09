@@ -9,14 +9,14 @@ All `DefaultPolicies`: `cabf-2026`, `chrome-164`, `nist-ir-8547`, `nsa-cnsa-2.0`
 
 | Profile ID | Authority / Standard | Key Rules & Thresholds | Sunset / Enforcement Dates |
 | :--- | :--- | :--- | :--- |
-| `cabf-2026` | CA/B Forum Ballot SC-081v3, SC-098v2, TLS BR / ZLint v3 | Max leaf validity & SAN DCV reuse caps (`notAfter - notBefore <= maxDays * 24h`): `398d` (pre-gate) -> `200d` -> `100d` -> `47d` (`10d` DCV). ZLint v3 error/fatal check (`CABF-ZLINT-ERRORS`). CAA `accounturi` readiness (`CABF-SC098-CAA-ACCOUNTURI`). SPIFFE X.509-SVID (`spiffe-svid`) suppresses WebPKI lints and checks SVID constraints. | SC-081: `2026-03-15` (200d), `2027-03-15` (100d), `2029-03-15` (47d/10d). SC-098v2: `2027-03-15`. |
-| `chrome-164` | Chrome Root Program Policy (Dec 3, 2026) | Flags any Root, Subordinate CA, or Cross-Certificate (`index >= 1` or `IsCA`) using an ECDSA P-256 key (`CHROME-P256-CA`, no grandfathering). Leaf subscriber P-256 keys remain permitted. | `2027-03-15` (escalates `HIGH` -> `CRITICAL`). |
-| `nist-ir-8547` | US NIST IR 8547 / EO 14412 / OMB M-26-15 | Flags endpoints lacking PQ/T hybrid or pure ML-KEM key agreement (`NIST-IR8547-KEM`) and classical certificate signatures (`NIST-IR8547-SIG`). PQ/T hybrids (e.g., `X25519MLKEM768` `0x11EC`) remain allowed post-2035. | `2030-12-31` (deprecation / HVA KEM), `2031-12-31` (HVA sig), `2035-12-31` (disallow). |
-| `nsa-cnsa-2.0` | US NSA CNSA 2.0 FAQ v2.2 / CSA PP-26-4956 | Requires `ML-KEM-1024` / `SecP384r1MLKEM1024` (`0x11ED`) (`CNSA2-MLKEM-1024`) and AES-256 / SHA-384+ floor (`CNSA2-SYMMETRIC-STRENGTH`). | Acquisition gate `2027-01-01`; sunset `2030-12-31` (full transition `2031`). |
-| `asd-ism-2030` | Australian ASD ISM (ISM-1917, 1991, 1995, 1996, 2073) | Rejects unapproved PQC (`SLH-DSA`, `LMS`, `XMSS`) immediately (`CRITICAL`). Disallows `ML-KEM-768`, `ML-DSA-44/65`, classical RSA/ECDH/ECDSA, and AES-128/192 / SHA-256 after `2030-12-31`; requires `ML-KEM-1024` + `ML-DSA-87`. | `2026-12-03` (unapproved PQC), `2030-12-31` (classical/768/DSA65 sunset). |
-| `uk-ncsc-2035` | UK NCSC PQC Timelines | Flags absence of PQC hybrid/pure key agreement for staged UK migration milestones (`2028`/`2031`/`2035`). | `2035-12-31` |
-| `canada-itsm-40-001` | CCCS ITSM.40.001 & TBS SPIN | Flags absence of PQC key agreement against Canadian migration milestones (`2026`/`2031`/`2035`). | `2035-12-31` |
-| `nzism-pqc` | NZ NCSC NZISM PQC Readiness | Flags absence of PQC key agreement for New Zealand ISM readiness. | `2030-12-31` |
+| `cabf-2026` | [CA/B Forum Ballot SC-081v3, SC-098v2, TLS BR](https://cabforum.org/working-groups/server/baseline-requirements/requirements/) / ZLint v3 | Max leaf validity & SAN DCV reuse caps (`notAfter - notBefore <= maxDays * 24h`): `398d` (pre-gate) -> `200d` -> `100d` -> `47d` (`10d` DCV). ZLint v3 error/fatal check (`CABF-ZLINT-ERRORS`). CAA `accounturi` readiness (`CABF-SC098-CAA-ACCOUNTURI`). SPIFFE X.509-SVID (`spiffe-svid`) suppresses WebPKI lints and checks SVID constraints. | SC-081: `2026-03-15` (200d), `2027-03-15` (100d), `2029-03-15` (47d/10d). SC-098v2: `2027-03-15`. |
+| `chrome-164` | [Chrome Root Program Policy](https://www.chromium.org/Home/chromium-security/root-ca-policy/) (Dec 3, 2026) | Flags any Root, Subordinate CA, or Cross-Certificate (`index >= 1` or `IsCA`) using an ECDSA P-256 key (`CHROME-P256-CA`, no grandfathering). Leaf subscriber P-256 keys remain permitted. | `2027-03-15` (escalates `HIGH` -> `CRITICAL`). |
+| `nist-ir-8547` | [US NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/ipd) / EO 14412 / OMB M-26-15 | Flags endpoints lacking PQ/T hybrid or pure ML-KEM key agreement (`NIST-IR8547-KEM`) and classical certificate signatures (`NIST-IR8547-SIG`). PQ/T hybrids (e.g., `X25519MLKEM768` `0x11EC`) remain allowed post-2035. | `2030-12-31` (deprecation / HVA KEM), `2031-12-31` (HVA sig), `2035-12-31` (disallow). |
+| `nsa-cnsa-2.0` | [US NSA CNSA 2.0](https://www.nsa.gov/Cybersecurity/Post-Quantum-Cybersecurity-Resources/) FAQ v2.2 / CSA PP-26-4956 | Requires `ML-KEM-1024` / `SecP384r1MLKEM1024` (`0x11ED`) (`CNSA2-MLKEM-1024`) and AES-256 / SHA-384+ floor (`CNSA2-SYMMETRIC-STRENGTH`). | Acquisition gate `2027-01-01`; sunset `2030-12-31` (full transition `2031`). |
+| `asd-ism-2030` | [Australian ASD ISM](https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism) (ISM-1917, 1991, 1995, 1996, 2073) | Rejects unapproved PQC (`SLH-DSA`, `LMS`, `XMSS`) immediately (`CRITICAL`). Disallows `ML-KEM-768`, `ML-DSA-44/65`, classical RSA/ECDH/ECDSA, and AES-128/192 / SHA-256 after `2030-12-31`; requires `ML-KEM-1024` + `ML-DSA-87`. | `2026-12-03` (unapproved PQC), `2030-12-31` (classical/768/DSA65 sunset). |
+| `uk-ncsc-2035` | [UK NCSC PQC Migration Timelines](https://www.ncsc.gov.uk/guidance/pqc-migration-timelines) | Flags absence of PQC hybrid/pure key agreement for staged UK migration milestones (`2028`/`2031`/`2035`). | `2035-12-31` |
+| `canada-itsm-40-001` | [CCCS ITSM.40.001 / ITSAP.00.017](https://www.cyber.gc.ca/en/guidance/preparing-your-organization-quantum-threat-cryptography-itsap00017) & TBS SPIN | Flags absence of PQC key agreement against Canadian migration milestones (`2026`/`2031`/`2035`). | `2035-12-31` |
+| `nzism-pqc` | [NZ NCSC NZISM](https://www.nzism.gcsb.govt.nz/) PQC Readiness | Flags absence of PQC key agreement for New Zealand ISM readiness. | `2030-12-31` |
 
 ## `--policy auto` Service-Role Mapping & Jurisdiction Composability
 
@@ -58,3 +58,18 @@ Evaluated per non-suppressed `VulnFinding` in `sla.EvaluateSLAs(targetIP, findin
 | `ASD-ISM-2026-12` | `ISM-2185` | Known working exploit (KEV or SSVC `Exploitation` in `{active, poc}`) on **non-internet-facing** IP. | `24h` | `48h` |
 | `ASD-ISM-2026-12` | `ISM-2186` | No known working exploit; `CVSS >= 9.0`. | — | `7d` |
 | `ASD-ISM-2026-12` | `ISM-2186` | No known working exploit; `CVSS < 9.0`. | — | `14d` |
+
+## Authoritative Primary-Source References
+
+Every built-in compliance profile and regulatory SLA clock in `qaudit` maps directly to its official primary-source specification (also embedded as clickable links in Web UI badges and Big-4 PDF executive audit reports):
+
+- **Australian Signals Directorate (ASD) Information Security Manual (`asd-ism-2030`)**: [ASD Information Security Manual (ISM)](https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism)
+- **US NIST IR 8547 (`nist-ir-8547`)**: [Transition to Post-Quantum Cryptography Standards (NIST IR 8547 ipd)](https://csrc.nist.gov/pubs/ir/8547/ipd)
+- **US NSA CNSA 2.0 (`nsa-cnsa-2.0`)**: [NSA Post-Quantum Cybersecurity Resources & CNSA 2.0](https://www.nsa.gov/Cybersecurity/Post-Quantum-Cybersecurity-Resources/)
+- **UK NCSC (`uk-ncsc-2035`)**: [UK NCSC PQC Migration Timelines](https://www.ncsc.gov.uk/guidance/pqc-migration-timelines)
+- **Canada CCCS (`canada-itsm-40-001`)**: [CCCS Preparing Your Organization for the Quantum Threat to Cryptography (ITSAP.00.017 / ITSM.40.001)](https://www.cyber.gc.ca/en/guidance/preparing-your-organization-quantum-threat-cryptography-itsap00017)
+- **New Zealand GCSB / NCSC (`nzism-pqc`)**: [New Zealand Information Security Manual (NZISM)](https://www.nzism.gcsb.govt.nz/)
+- **CA/Browser Forum (`cabf-2026`)**: [CA/Browser Forum TLS Server Certificate Baseline Requirements](https://cabforum.org/working-groups/server/baseline-requirements/requirements/)
+- **Google Chrome Root Program (`chrome-164`)**: [Chrome Root Program Policy](https://www.chromium.org/Home/chromium-security/root-ca-policy/)
+- **CISA KEV & BOD 26-04 (`CISA-BOD-26-04`)**: [CISA Known Exploited Vulnerabilities (KEV) Catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)
+- **IETF TLS 1.3 & PQ/T Hybrid Key Exchange (`ietf-tls13`)**: [IETF RFC 8446 (The Transport Layer Security (TLS) Protocol Version 1.3)](https://datatracker.ietf.org/doc/rfc8446/) and RFC 10024 (`X25519MLKEM768` / `SecP384r1MLKEM1024`)
