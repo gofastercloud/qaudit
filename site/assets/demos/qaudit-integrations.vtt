@@ -1,0 +1,32 @@
+WEBVTT
+
+00:00:00.995 --> 00:00:12.463
+Security teams don't need another silo. One
+zero-allocation Q-audit engine plugs straight into
+Burp Suite, Metasploit, N-map, and native C
+pipelines.
+
+00:00:14.291 --> 00:00:26.961
+In Burp Suite, our Java 21 Montoya extension
+delegates passive TLS and post-quantum checks to
+Q-audit-d—surfacing native audit issues with zero
+active fuzz payloads.
+
+00:00:27.244 --> 00:00:38.553
+Every issue carries real wire telemetry,
+negotiated X25519 ML-KEM-768 proof, and exact
+compliance remediation in milliseconds.
+
+00:00:38.553 --> 00:00:48.819
+In Metasploit, our standalone Go module speaks
+native JSON-RPC with strict read-only
+safety—auditing endpoints with zero exploitation.
+
+00:00:49.099 --> 00:01:01.281
+And our live integration suite verifies N-map
+N-S-E, Burp Montoya, Metasploit, lib-Q-audit
+C-ABI, gRPC, and M-C-P end-to-end in seconds.
+
+00:01:01.281 --> 00:01:08.125
+One high-speed engine. Consistent post-quantum
+truth across every tool your team trusts.

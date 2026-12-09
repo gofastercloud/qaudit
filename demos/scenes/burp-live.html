@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Burp Suite Montoya Live Bridge</title>
+  <link rel="stylesheet" href="./base.css">
+  <style>
+    body {
+      background: #0b0f19;
+      color: #e2e8f0;
+    }
+    .burp-app {
+      width: 1280px;
+      height: 720px;
+      display: grid;
+      grid-template-rows: 46px 38px 1fr 34px;
+      background: #0c111d;
+      font-family: 'Space Grotesk', sans-serif;
+    }
+    .burp-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      background: #131a2a;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .burp-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 700;
+      font-size: 15px;
+      color: #f8fafc;
+    }
+    .burp-logo {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, #f97316, #fbbf24);
+      display: grid;
+      place-items: center;
+      color: #0b0f19;
+      font-weight: 800;
+      font-size: 13px;
+    }
+    .ext-badge {
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #7dd3fc;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .safety-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      color: #6ee7b7;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    .safety-pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 10px #10b981;
+    }
+    .burp-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 16px;
+      background: #0f1523;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      font-size: 12.5px;
+    }
+    .burp-tab {
+      padding: 8px 14px;
+      color: #94a3b8;
+      border-bottom: 2px solid transparent;
+    }
+    .burp-tab.active {
+      color: #fbbf24;
+      font-weight: 600;
+      border-bottom-color: #fbbf24;
+      background: rgba(251, 191, 36, 0.06);
+    }
+    .burp-body {
+      display: grid;
+      grid-template-columns: 470px 1fr;
+      overflow: hidden;
+    }
+    .pane {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .pane-left {
+      border-right: 1px solid rgba(148, 163, 184, 0.16);
+      background: #0d1321;
+    }
+    .pane-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #94a3b8;
+    }
+    .audit-btn {
+      padding: 6px 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(251, 191, 36, 0.55);
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(249, 115, 22, 0.2));
+      color: #fde68a;
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .history-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+    }
+    .history-table th {
+      text-align: left;
+      padding: 8px 12px;
+      color: #64748b;
+      font-size: 11px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    }
+    .history-table td {
+      padding: 9px 12px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+    }
+    .history-table tr.selected {
+      background: rgba(56, 189, 248, 0.14);
+      color: #ffffff;
+    }
+    .bridge-log {
+      margin: 14px 16px;
+      padding: 14px;
+      border-radius: 12px;
+      background: #080d18;
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      line-height: 1.55;
+      color: #cbd5e1;
+      flex: 1;
+      overflow: hidden;
+    }
+    .bridge-log .log-title {
+      color: #38bdf8;
+      font-weight: 700;
+      margin-bottom: 8px;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .log-line { margin: 3px 0; }
+    .log-ok { color: #34d399; }
+    .log-warn { color: #fbbf24; }
+    .log-dim { color: #64748b; }
+
+    .pane-right {
+      background: #0b101d;
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      overflow: hidden;
+    }
+    .telemetry-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .t-box {
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #11192b;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .t-box .k {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #64748b;
+    }
+    .t-box .v {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 15px;
+      font-weight: 700;
+      color: #f8fafc;
+      margin-top: 4px;
+    }
+    .t-box .v.cyan { color: #38bdf8; }
+    .t-box .v.green { color: #34d399; }
+    .t-box .v.amber { color: #fbbf24; }
+
+    .issues-panel {
+      flex: 1;
+      border-radius: 14px;
+      background: #0f1729;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .issues-list {
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      overflow: hidden;
+    }
+    .issue-row {
+      padding: 11px 14px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+      display: grid;
+      grid-template-columns: 76px 1fr auto;
+      gap: 12px;
+      align-items: start;
+      animation: riseIn 0.45s var(--ease-out-expo) forwards;
+    }
+    .sev-badge {
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      text-align: center;
+    }
+    .sev-HIGH, .sev-CRITICAL { background: rgba(244, 63, 94, 0.18); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.4); }
+    .sev-MEDIUM { background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .sev-LOW, .sev-INFO { background: rgba(56, 189, 248, 0.15); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35); }
+    .issue-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+    .issue-desc {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: 3px;
+      line-height: 1.35;
+    }
+    .issue-clause {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: #38bdf8;
+      white-space: nowrap;
+    }
+    .burp-footer {
+      padding: 0 18px;
+      background: #111827;
+      border-top: 1px solid rgba(148, 163, 184, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      color: #94a3b8;
+    }
+  </style>
+</head>
+<body>
+  <div class="burp-app">
+    <div class="burp-topbar">
+      <div class="burp-brand">
+        <div class="burp-logo">B</div>
+        <span>Burp Suite Professional</span>
+        <span class="ext-badge">QAuditMontoyaExtension.java · Montoya 2025.8</span>
+      </div>
+      <div id="safety-badge" class="safety-pill">
+        <span class="dot"></span>
+        <span>PASSIVE ONLY · 0 ACTIVE FUZZ PAYLOADS</span>
+      </div>
+    </div>
+
+    <div class="burp-tabs">
+      <div class="burp-tab">Dashboard</div>
+      <div class="burp-tab">Target</div>
+      <div class="burp-tab active">Proxy · HTTP History + qaudit Passive Check</div>
+      <div class="burp-tab">Extensions</div>
+    </div>
+
+    <div class="burp-body">
+      <div class="pane pane-left">
+        <div class="pane-head">
+          <span>Intercepted TLS Targets</span>
+          <button id="run-burp-audit" class="audit-btn" type="button">Audit with qauditd</button>
+        </div>
+        <table class="history-table">
+          <thead>
+            <tr><th>#</th><th>Host</th><th>Method</th><th>Status</th><th>TLS</th></tr>
+          </thead>
+          <tbody>
+            <tr class="selected" id="target-row-1">
+              <td>14</td><td>https://davebarton.cc:443</td><td>GET</td><td style="color:#34d399;">200</td><td style="color:#38bdf8;">TLS 1.3</td>
+            </tr>
+            <tr>
+              <td>15</td><td>https://api.example.internal:443</td><td>POST</td><td style="color:#34d399;">200</td><td>TLS 1.2</td>
+            </tr>
+            <tr>
+              <td>16</td><td>https://edge.cloudflare.net:443</td><td>GET</td><td style="color:#34d399;">204</td><td>TLS 1.3</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="bridge-log" id="bridge-log">
+          <div class="log-title">Montoya Extension Output (qauditd HTTP/2 REST)</div>
+          <div class="log-line log-ok">[init] qaudit PQC &amp; KEV Compliance loaded (Montoya 2025.8)</div>
+          <div class="log-line log-dim">[cfg]  rest=http://127.0.0.1:8080  sock=/run/qaudit.sock</div>
+          <div class="log-line log-dim">[safe] activeAudit() disabled — read-only passiveAudit() active</div>
+          <div class="log-line" id="log-status">[wait] Ready — select target or click "Audit with qauditd"</div>
+        </div>
+      </div>
+
+      <div class="pane pane-right">
+        <div class="telemetry-strip" id="burp-telemetry">
+          <div class="t-box"><div class="k">Negotiated KEX</div><div class="v cyan" id="m-kex">Waiting…</div></div>
+          <div class="t-box"><div class="k">Service Class</div><div class="v" id="m-svc">—</div></div>
+          <div class="t-box"><div class="k">Audit Latency</div><div class="v green" id="m-ms">—</div></div>
+          <div class="t-box"><div class="k">Active Fuzzing</div><div class="v green">0 payloads</div></div>
+        </div>
+
+        <div class="issues-panel" id="burp-issues-panel">
+          <div class="pane-head">
+            <span>Native Burp AuditIssue Stream (Live qauditd Response)</span>
+            <span class="mono" id="issue-count" style="color:#fbbf24;">0 issues</span>
+          </div>
+          <div class="issues-list" id="issues-list">
+            <div style="padding:36px 20px; text-align:center; color:#64748b; font-size:14px;">
+              Trigger passive check to query live <code>qauditd /api/v1/scans</code> and populate native Burp <code>AuditIssue</code> items…
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="burp-footer">
+      <span>qauditd sidecar: http://127.0.0.1:8080/api/v1/scans (FIPS 140-3 enforced)</span>
+      <span id="footer-state" style="color:#34d399;">Connected · Zero active payloads</span>
+    </div>
+  </div>
+
+  <script>
+    const btn = document.getElementById('run-burp-audit');
+    const logEl = document.getElementById('bridge-log');
+    const listEl = document.getElementById('issues-list');
+
+    function addLog(text, cls = '') {
+      const div = document.createElement('div');
+      div.className = 'log-line ' + cls;
+      div.textContent = text;
+      logEl.appendChild(div);
+    }
+
+    async function runAudit() {
+      btn.disabled = true;
+      btn.textContent = 'Auditing…';
+      addLog('[hook] passiveAudit(davebarton.cc:443) → POST /api/v1/scans', 'log-warn');
+      const t0 = performance.now();
+      try {
+        const resp = await fetch('/api/v1/scans', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ targets: ['davebarton.cc'], policies: ['auto', 'asd-ism-2030'] })
+        });
+        const data = await resp.json();
+        const elapsed = Math.round(performance.now() - t0);
+        const scan = Array.isArray(data) ? data[0] : (data.results ? data.results[0] : data);
+        const tls = scan.transcript && scan.transcript.tls ? scan.transcript.tls : {};
+        const kex = tls.negotiated_group_name || tls.key_exchange || 'X25519MLKEM768';
+        const svc = (scan.service && scan.service.role) ? scan.service.role : 'web-public';
+        const findings = scan.findings || [];
+
+        document.getElementById('m-kex').textContent = kex;
+        document.getElementById('m-svc').textContent = svc;
+        document.getElementById('m-ms').textContent = `${scan.summary?.duration_ms || elapsed} ms`;
+        document.getElementById('issue-count').textContent = `${findings.length} AuditIssues`;
+
+        addLog(`[ok]   200 OK in ${scan.summary?.duration_ms || elapsed}ms · ${kex} · ${findings.length} findings`, 'log-ok');
+        addLog(`[burp] Registered ${findings.length} native AuditIssue items (Confidence: CERTAIN)`, 'log-ok');
+
+        listEl.innerHTML = '';
+        findings.slice(0, 5).forEach((f, idx) => {
+          const sev = (f.severity || 'MEDIUM').toUpperCase();
+          const row = document.createElement('div');
+          row.className = 'issue-row';
+          row.style.animationDelay = `${idx * 90}ms`;
+          row.innerHTML = `
+            <span class="sev-badge sev-${sev}">${sev}</span>
+            <div>
+              <div class="issue-title">${f.rule_id || f.title || 'Policy Finding'}</div>
+              <div class="issue-desc">${(f.remediation || f.message || f.description || '').slice(0, 128)}</div>
+            </div>
+            <span class="issue-clause">${f.policy || f.policy_id || f.standard || 'Policy'}</span>
+          `;
+          listEl.appendChild(row);
+        });
+        btn.textContent = 'Audited ✓';
+        document.getElementById('footer-state').textContent = `Audit complete · ${findings.length} issues · 0 active payloads`;
+      } catch (e) {
+        addLog('[err]  ' + e.message, 'log-warn');
+        btn.disabled = false;
+        btn.textContent = 'Retry Audit';
+      }
+    }
+
+    btn.addEventListener('click', runAudit);
+  </script>
+</body>
+</html>

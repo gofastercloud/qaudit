@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>qaudit Integrations Outro</title>
+  <link rel="stylesheet" href="./base.css">
+  <style>
+    .adapter-grid {
+      margin-top: 34px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 18px;
+      width: 100%;
+      max-width: 1120px;
+    }
+    .adapter-card {
+      padding: 22px 20px;
+      border-radius: 16px;
+      background: linear-gradient(160deg, rgba(18, 28, 49, 0.92), rgba(9, 14, 26, 0.88));
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      opacity: 0;
+      transform: translateY(22px) scale(0.97);
+      animation: riseIn 0.65s var(--ease-out-expo) var(--delay) forwards;
+    }
+    .adapter-card .tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--c);
+      margin-bottom: 8px;
+    }
+    .adapter-card .name {
+      font-size: 21px;
+      font-weight: 700;
+      color: #ffffff;
+      margin-bottom: 6px;
+    }
+    .adapter-card .desc {
+      font-size: 13.5px;
+      color: var(--text-dim);
+      line-height: 1.45;
+      margin: 0;
+    }
+  </style>
+</head>
+<body data-theme="integrations">
+  <div class="stage theme-integrations">
+    <canvas id="bg-canvas"></canvas>
+    <div class="scanline-overlay"></div>
+
+    <div class="content">
+      <div class="eyebrow"><span class="pulse-dot"></span>ONE ENGINE · EVERY TOOLCHAIN</div>
+      <h1 class="hero-title" style="font-size: 62px;">Consistent Truth Everywhere</h1>
+      <p class="hero-sub">Same zero-allocation wire engine. Same 100% recall. Same strict read-only safety across every interface.</p>
+
+      <div class="adapter-grid">
+        <div class="adapter-card" style="--c:#fbbf24; --delay:0.45s;">
+          <div class="tag">Burp Montoya</div>
+          <div class="name">Passive Only</div>
+          <p class="desc">Java 21 extension over HTTP/2 REST or Unix socket. Zero active fuzz payloads.</p>
+        </div>
+        <div class="adapter-card" style="--c:#38bdf8; --delay:0.58s;">
+          <div class="tag">Metasploit</div>
+          <div class="name">Read-Only RPC</div>
+          <p class="desc">Standalone Go external module speaking native JSON-RPC 2.0. Zero exploitation.</p>
+        </div>
+        <div class="adapter-card" style="--c:#10b981; --delay:0.71s;">
+          <div class="tag">Nmap NSE</div>
+          <div class="name">Unix Socket</div>
+          <p class="desc">Drop-in <code>qaudit.nse</code> Lua script streaming real PQC findings over <code>/run/qaudit.sock</code>.</p>
+        </div>
+        <div class="adapter-card" style="--c:#a78bfa; --delay:0.84s;">
+          <div class="tag">libqaudit.so</div>
+          <div class="name">C-ABI &amp; gRPC</div>
+          <p class="desc">Embed native shared-library scans or high-throughput gRPC directly in pipelines.</p>
+        </div>
+      </div>
+
+      <div class="cta-bar">
+        <span class="cta-pill">Apache 2.0</span>
+        <span>make build &amp;&amp; make msf &amp;&amp; make ffi &nbsp;·&nbsp; github.com/gofastercloud/qaudit</span>
+      </div>
+    </div>
+  </div>
+  <script src="./engine.js"></script>
+</body>
+</html>

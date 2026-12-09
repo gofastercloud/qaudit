@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>qaudit Integrations Intro</title>
+  <link rel="stylesheet" href="./base.css">
+  <style>
+    .constellation {
+      margin-top: 32px;
+      position: relative;
+      width: 1060px;
+      height: 230px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .constellation svg.wires {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+    .wire-path {
+      fill: none;
+      stroke-width: 2.2;
+      stroke-dasharray: 8 8;
+      animation: flowDash 1.4s linear infinite;
+    }
+    @keyframes flowDash {
+      to { stroke-dashoffset: -32; }
+    }
+    .hub-core {
+      position: relative;
+      z-index: 3;
+      padding: 18px 28px;
+      border-radius: 18px;
+      background: linear-gradient(155deg, rgba(16, 26, 48, 0.96), rgba(8, 13, 25, 0.96));
+      border: 1.5px solid rgba(56, 189, 248, 0.65);
+      box-shadow: 0 0 55px rgba(56, 189, 248, 0.28);
+      text-align: center;
+      opacity: 0;
+      transform: scale(0.88);
+      animation: riseIn 0.65s var(--ease-out-expo) 0.45s forwards;
+    }
+    .hub-core .name {
+      font-size: 24px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+    .hub-core .meta {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      color: var(--cyan-bright);
+      margin-top: 4px;
+    }
+    .spoke {
+      position: absolute;
+      z-index: 3;
+      width: 245px;
+      padding: 14px 18px;
+      border-radius: 14px;
+      background: rgba(13, 20, 36, 0.92);
+      border: 1px solid var(--c);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      transform: translateY(16px) scale(0.95);
+      animation: riseIn 0.65s var(--ease-out-expo) var(--delay) forwards;
+    }
+    .spoke .s-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+    .spoke .s-sub {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      color: var(--text-dim);
+      margin-top: 4px;
+    }
+    .spoke.tl { top: 6px; left: 10px; }
+    .spoke.bl { bottom: 6px; left: 10px; }
+    .spoke.tr { top: 6px; right: 10px; }
+    .spoke.br { bottom: 6px; right: 10px; }
+  </style>
+</head>
+<body data-theme="integrations">
+  <div class="stage theme-integrations">
+    <canvas id="bg-canvas"></canvas>
+    <div class="scanline-overlay"></div>
+
+    <div class="content">
+      <div class="brand-lockup">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <polygon points="32,6 54,19 54,45 32,58 10,45 10,19" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" />
+          <polygon points="32,17 45,24.5 45,39.5 32,47 19,39.5 19,24.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" opacity="0.72" />
+          <circle cx="32" cy="32" r="5" fill="currentColor" />
+        </svg>
+        <span class="brand-text">qaudit ecosystem</span>
+      </div>
+
+      <div class="eyebrow"><span class="pulse-dot"></span>PART 03 · SECURITY INTEGRATIONS</div>
+      <h1 class="hero-title">Plugs Into Your Stack</h1>
+      <p class="hero-sub">One zero-allocation engine powering Burp Suite, Metasploit, Nmap NSE, gRPC, and native C-ABI—with zero silos.</p>
+
+      <div class="constellation">
+        <svg class="wires" viewBox="0 0 1060 230">
+          <path class="wire-path" d="M255 48 C340 48, 370 115, 420 115" stroke="#fbbf24" />
+          <path class="wire-path" d="M255 182 C340 182, 370 115, 420 115" stroke="#38bdf8" />
+          <path class="wire-path" d="M805 48 C720 48, 690 115, 640 115" stroke="#10b981" />
+          <path class="wire-path" d="M805 182 C720 182, 690 115, 640 115" stroke="#a78bfa" />
+        </svg>
+
+        <div class="spoke tl" style="--c:rgba(251,191,36,0.55); --delay:0.62s;">
+          <div class="s-title">Burp Suite Montoya</div>
+          <div class="s-sub">Java 21 · Passive Only · HTTP/2 REST</div>
+        </div>
+        <div class="spoke bl" style="--c:rgba(56,189,248,0.55); --delay:0.74s;">
+          <div class="s-title">Metasploit Module</div>
+          <div class="s-sub">External JSON-RPC 2.0 · Zero Exploit</div>
+        </div>
+
+        <div class="hub-core">
+          <div class="name">qauditd Core</div>
+          <div class="meta">0 allocs/op · 100% Recall · FIPS 140-3</div>
+        </div>
+
+        <div class="spoke tr" style="--c:rgba(16,185,129,0.55); --delay:0.86s;">
+          <div class="s-title">Nmap NSE Script</div>
+          <div class="s-sub">qaudit.nse · /run/qaudit.sock</div>
+        </div>
+        <div class="spoke br" style="--c:rgba(167,139,250,0.55); --delay:0.98s;">
+          <div class="s-title">libqaudit.so + gRPC</div>
+          <div class="s-sub">C-ABI FFI · Zero-Copy Sidecar</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="./engine.js"></script>
+</body>
+</html>

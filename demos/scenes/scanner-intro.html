@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>qaudit Scanner Intro</title>
+  <link rel="stylesheet" href="./base.css">
+  <style>
+    .radar-ring {
+      position: absolute;
+      width: 560px;
+      height: 560px;
+      border-radius: 50%;
+      border: 1px solid rgba(56, 189, 248, 0.14);
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 1;
+    }
+    .radar-ring::after {
+      content: '';
+      position: absolute;
+      inset: 44px;
+      border-radius: 50%;
+      border: 1px dashed rgba(16, 185, 129, 0.18);
+      animation: spinSlow 24s linear infinite;
+    }
+    .radar-sweep {
+      position: absolute;
+      width: 560px;
+      height: 560px;
+      top: 50%;
+      left: 50%;
+      margin: -280px 0 0 -280px;
+      border-radius: 50%;
+      background: conic-gradient(from 0deg, rgba(56, 189, 248, 0.22) 0deg, transparent 58deg, transparent 360deg);
+      animation: spinSlow 4.2s linear infinite;
+      pointer-events: none;
+      z-index: 1;
+    }
+    .timeline-ribbon {
+      margin-top: 34px;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+      width: 100%;
+      max-width: 980px;
+    }
+    .epoch-pill {
+      padding: 16px 20px;
+      border-radius: 14px;
+      background: rgba(12, 19, 34, 0.86);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      opacity: 0;
+      transform: translateY(20px);
+      animation: riseIn 0.65s var(--ease-out-expo) var(--delay) forwards;
+    }
+    .epoch-pill .year {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--c);
+    }
+    .epoch-pill .label {
+      font-size: 18px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+    .epoch-pill .detail {
+      font-size: 13px;
+      color: var(--text-dim);
+    }
+    .badge-strip {
+      margin-top: 26px;
+      display: flex;
+      gap: 14px;
+      opacity: 0;
+      transform: translateY(14px);
+      animation: riseIn 0.65s var(--ease-out-expo) 1.05s forwards;
+    }
+    .stat-chip {
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.34);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      font-weight: 600;
+      color: #e0f2fe;
+    }
+    .stat-chip strong { color: var(--emerald); }
+  </style>
+</head>
+<body data-theme="scanner">
+  <div class="stage">
+    <canvas id="bg-canvas"></canvas>
+    <div class="radar-ring"></div>
+    <div class="radar-sweep"></div>
+    <div class="scanline-overlay"></div>
+
+    <div class="content">
+      <div class="brand-lockup">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <polygon points="32,6 54,19 54,45 32,58 10,45 10,19" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" />
+          <polygon points="32,17 45,24.5 45,39.5 32,47 19,39.5 19,24.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" opacity="0.72" />
+          <circle cx="32" cy="32" r="5" fill="currentColor" />
+        </svg>
+        <span class="brand-text">qaudit</span>
+      </div>
+
+      <div class="eyebrow"><span class="pulse-dot"></span>PART 01 · THE SCANNER</div>
+      <h1 class="hero-title">Wire-Speed PQC Auditing</h1>
+      <p class="hero-sub">Zero-allocation probing. Strictly read-only safety. 100% recall across every cryptographic deadline.</p>
+
+      <div class="timeline-ribbon">
+        <div class="epoch-pill" style="--c:#fbbf24; --delay:0.55s;">
+          <span class="year">MAR 2026 · LIVE NOW</span>
+          <span class="label">200-Day Cert Cap</span>
+          <span class="detail">CA/B Forum SC-081v3 · ZLint v3</span>
+        </div>
+        <div class="epoch-pill" style="--c:#38bdf8; --delay:0.72s;">
+          <span class="year">MAR 2027 · INCOMING</span>
+          <span class="label">Chrome 164 Distrust</span>
+          <span class="detail">ECDSA P-256 CA &amp; EKU enforcement</span>
+        </div>
+        <div class="epoch-pill" style="--c:#10b981; --delay:0.89s;">
+          <span class="year">2030 · MANDATE</span>
+          <span class="label">Post-Quantum Cutover</span>
+          <span class="detail">ASD ISM · CNSA 2.0 · NIST IR 8547</span>
+        </div>
+      </div>
+
+      <div class="badge-strip">
+        <span class="stat-chip"><strong>0 allocs/op</strong> hot wire paths</span>
+        <span class="stat-chip"><strong>FIPS 140-3</strong> Go 1.27 runtime</span>
+        <span class="stat-chip"><strong>100% Recall</strong> · 0% False Positives</span>
+      </div>
+    </div>
+  </div>
+  <script src="./engine.js"></script>
+</body>
+</html>

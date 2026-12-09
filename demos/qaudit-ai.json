@@ -1,0 +1,215 @@
+{
+  "name": "qaudit-ai",
+  "width": 1280,
+  "height": 720,
+  "fps": 30,
+  "color_scheme": "dark",
+  "cursor": true,
+  "poster_time": 4.5,
+  "frame": {
+    "preset": "midnight",
+    "padding": 36,
+    "radius": 16,
+    "shadow": true,
+    "window_bar": false
+  },
+  "narration": {
+    "model": "elevenlabs/tts/eleven-v4",
+    "voice": "George",
+    "speed": 1.0,
+    "pad_steps": true,
+    "gap_ms": 280,
+    "volume": 1.08
+  },
+  "music": {
+    "prompt": "futuristic sleek AI product launch trailer music, 118 bpm crystalline neural synth arpeggios, warm deep pulsing bassline, crisp modern electronic percussion, intelligent high-energy precision mood, clean dramatic crescendo, strictly instrumental, no vocals",
+    "model": "elevenlabs/music/v2.5",
+    "duration_sec": 50,
+    "volume": 0.20,
+    "duck_db": -12.5,
+    "fade_in": 0.8,
+    "fade_out": 1.6
+  },
+  "captions": {
+    "burn_in": false,
+    "max_chars": 50
+  },
+  "scenes": [
+    {
+      "mode": "browser",
+      "cursor": false,
+      "transition": {
+        "type": "smoothleft",
+        "duration": 0.45
+      },
+      "steps": [
+        {
+          "action": "goto",
+          "url": "http://127.0.0.1:18765/ai-intro.html",
+          "wait_until": "networkidle"
+        },
+        {
+          "action": "pause",
+          "ms": 3600,
+          "narrate": "Bring AI into your security workflow without handing it the keys to your network. Q-audit pairs a hardened M-C-P server with local-first Ask AI."
+        }
+      ]
+    },
+    {
+      "mode": "browser",
+      "cursor": true,
+      "transition": {
+        "type": "smoothleft",
+        "duration": 0.45
+      },
+      "steps": [
+        {
+          "action": "goto",
+          "url": "http://127.0.0.1:18080/",
+          "wait_until": "networkidle"
+        },
+        {
+          "action": "wait_for",
+          "selector": ".recent-audit-row",
+          "state": "visible",
+          "timeout": 10000
+        },
+        {
+          "action": "click",
+          "selector": ".recent-audit-row",
+          "steps": 14,
+          "pre_ms": 80
+        },
+        {
+          "action": "wait_for",
+          "selector": "#report-view",
+          "state": "visible",
+          "timeout": 10000
+        },
+        {
+          "action": "click",
+          "selector": "#ai-settings-trigger",
+          "steps": 14,
+          "pre_ms": 80,
+          "after_ms": 250
+        },
+        {
+          "action": "pause",
+          "ms": 1800,
+          "narrate": "Connect cloud models, local Ollama or L-M Studio, or Antigravity over ACP—with zero cloud telemetry and OS Keychain secret redaction.",
+          "highlight": {
+            "selector": "#ai-settings-menu",
+            "style": "callout",
+            "color": "#a78bfa",
+            "border_width": 3,
+            "duration_ms": 2600
+          }
+        },
+        {
+          "action": "click",
+          "selector": "#ai-settings-trigger",
+          "steps": 10,
+          "pre_ms": 60,
+          "after_ms": 200
+        },
+        {
+          "action": "click",
+          "selector": "#ask-ai-btn",
+          "steps": 14,
+          "pre_ms": 80,
+          "after_ms": 350
+        },
+        {
+          "action": "click",
+          "selector": ".chat-starter-btn[data-prompt=\"Assess PQC readiness\"]",
+          "steps": 14,
+          "pre_ms": 80,
+          "after_ms": 3400,
+          "narrate": "Ask AI streams concrete remediation grounded directly in real wire transcripts—wrapped in isolated scan context to block prompt injection.",
+          "highlight": {
+            "selector": "#ai-chat-drawer",
+            "style": "callout",
+            "color": "#38bdf8",
+            "border_width": 3,
+            "duration_ms": 3400
+          }
+        }
+      ]
+    },
+    {
+      "mode": "terminal",
+      "terminal": {
+        "width": 1280,
+        "height": 720,
+        "fps": 30,
+        "theme": "Catppuccin Mocha",
+        "font_size": 15,
+        "padding": 26,
+        "window_bar": "Colorful",
+        "cadence": "brisk",
+        "shell": "zsh",
+        "cwd": "/Users/dave/Code/projects/qaudit"
+      },
+      "transition": {
+        "type": "fade",
+        "duration": 0.45
+      },
+      "steps": [
+        { "action": "hide" },
+        { "action": "type", "text": "export PS1='$ '", "enter": true },
+        { "action": "ctrl", "key": "l" },
+        { "action": "show" },
+        { "action": "pause", "ms": 300 },
+        {
+          "action": "type",
+          "text": "python3 demos/scripts/mcp_live_demo.py",
+          "cadence": "brisk",
+          "enter": true,
+          "after_ms": 1900,
+          "narrate": "Over M-C-P, agents translate plain English into validated compliance policies—while post-DNS pinning blocks cloud metadata S-S-R-F instantly.",
+          "highlight": {
+            "x": 24,
+            "y": 244,
+            "w": 1160,
+            "h": 72,
+            "style": "callout",
+            "color": "#f43f5e",
+            "border_width": 3,
+            "duration_ms": 2600
+          }
+        },
+        {
+          "action": "pause",
+          "ms": 2100,
+          "narrate": "And multi-target sweeps over 64 hosts automatically pause until an operator confirms with an HMAC-signed token.",
+          "highlight": {
+            "x": 24,
+            "y": 336,
+            "w": 1160,
+            "h": 92,
+            "style": "callout",
+            "color": "#fbbf24",
+            "border_width": 3,
+            "duration_ms": 2400
+          }
+        }
+      ]
+    },
+    {
+      "mode": "browser",
+      "cursor": false,
+      "steps": [
+        {
+          "action": "goto",
+          "url": "http://127.0.0.1:18765/ai-outro.html",
+          "wait_until": "networkidle"
+        },
+        {
+          "action": "pause",
+          "ms": 3400,
+          "narrate": "AI speed with production guardrails baked into every byte. Run Q-audit M-C-P today."
+        }
+      ]
+    }
+  ]
+}
