@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gofastercloud/qaudit/pkg/model"
+	"github.com/gofastercloud/qaudit/pkg/pki"
 )
 
 // DefaultPolicies lists the built-in compliance profiles shipped with qaudit.
@@ -221,6 +222,21 @@ func evaluateProtocolHygiene(targetLabel string, tx *model.ProtocolTranscript) [
 				Remediation: "Configure server fullchain bundle so intermediate CAs are served directly without AIA fetching.",
 				Target:      targetLabel,
 			})
+		}
+		for _, cert := range t.Certificates {
+			if len(cert.RawDER) > 0 && pki.IsROCAWeakDER(cert.RawDER) {
+				findings = append(findings, model.Finding{
+					RuleID:      "PKI_ROCA_WEAK_RSA_KEY",
+					Policy:      "pki-hygiene",
+					Severity:    model.SeverityCritical,
+					Title:       "Certificate uses ROCA-vulnerable Infineon RSA key (CVE-2017-15361)",
+					Description: fmt.Sprintf("Certificate %q exhibits the Infineon RSALib primorial modulus structure allowing practical private-key factorization.", cert.Subject),
+					Clause:      "CVE-2017-15361 / Nemec et al. (ROCA)",
+					Remediation: "Revoke the certificate immediately and regenerate keys using a patched cryptographic library or migrate to ECDSA P-384 / ML-DSA.",
+					Target:      targetLabel,
+					Evidence:    fmt.Sprintf("cert_index=%d sha256=%s", cert.Index, cert.SHA256),
+				})
+			}
 		}
 	}
 
