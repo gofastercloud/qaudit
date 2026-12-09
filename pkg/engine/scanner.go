@@ -329,7 +329,8 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 	if targetLabel == "" {
 		targetLabel = target.IP
 	}
-	res.Findings = append(res.Findings, policy.EvaluateNetworkPolicy(fmt.Sprintf("%s:%d", targetLabel, target.Port), res.Network, res.Transcript.DNS)...)
+	formattedTarget := fmt.Sprintf("%s:%d", targetLabel, target.Port)
+	res.Findings = append(res.Findings, policy.EvaluateNetworkPolicy(formattedTarget, res.Network, res.Transcript.DNS)...)
 	if s.cfg.SSLBL != nil && res.Transcript.TLS != nil {
 		for _, cert := range res.Transcript.TLS.Certificates {
 			if entry, ok := s.cfg.SSLBL.LookupDER(cert.RawDER); ok {
@@ -341,12 +342,14 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 					Description: fmt.Sprintf("Certificate %q (SHA-1 %s) is listed on abuse.ch SSLBL (%s).", cert.Subject, entry.SHA1, entry.Reason),
 					Clause:      "abuse.ch SSLBL (CC0)",
 					Remediation: "Investigate endpoint immediately for compromise or unauthorized C2/implant TLS terminator and revoke certificate.",
-					Target:      fmt.Sprintf("%s:%d", targetLabel, target.Port),
+					Target:      formattedTarget,
 					Evidence:    fmt.Sprintf("sha1=%s reason=%s listed=%s", entry.SHA1, entry.Reason, entry.ListingDate),
 				})
 			}
 		}
 	}
+	pqcFindings, pqcReadiness := policy.EvaluatePQCDowngradeAndAgility(formattedTarget, &res.Transcript, res.Network)
+	res.Findings = append(res.Findings, pqcFindings...)
 
 	// Phase 7 zero-I/O CVE/KEV correlation hook (if attached)
 	if s.cfg.VulnCorrelator != nil {
@@ -366,6 +369,7 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 
 	res.CompletedAt = time.Now().UTC()
 	res.Summary = SummarizeFindings(res.Findings, res.CompletedAt.Sub(started))
+	res.Summary.PQCReadiness = pqcReadiness
 	return res
 }
 

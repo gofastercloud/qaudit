@@ -53,6 +53,17 @@ func BuildScanContext(scan *model.ScanResult) string {
 		b.WriteString(strings.Join(parts, ", "))
 		b.WriteByte('\n')
 	}
+	if pr := scan.Summary.PQCReadiness; pr != nil {
+		fmt.Fprintf(&b, "- **PQC Readiness**: hndl_priority=%s hndl_score=%d/100 crypto_agility=%s (%d/100)",
+			pr.HNDLPriority, pr.HNDLScore, pr.CryptoAgilityTier, pr.CryptoAgilityScore)
+		if len(pr.DowngradeSurface) > 0 {
+			fmt.Fprintf(&b, " downgrade_surface=[%s]", strings.Join(pr.DowngradeSurface, ","))
+		}
+		b.WriteByte('\n')
+		if len(pr.HNDLRationale) > 0 {
+			fmt.Fprintf(&b, "- **HNDL Rationale**: %s\n", strings.Join(pr.HNDLRationale, "; "))
+		}
+	}
 
 	// Network & Fingerprints
 	n := scan.Network

@@ -65,6 +65,13 @@ func WriteMarkdownReport(w io.Writer, version string, res model.ScanResult) erro
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "- **Correlated Vulnerabilities:** %d (%d active CISA KEV)\n", len(res.Vulnerabilities), activeKEV)
 	fmt.Fprintf(&b, "- **Post-Quantum Readiness:** %s\n", pqcReadinessSummary(res.Transcript))
+	if pr := res.Summary.PQCReadiness; pr != nil {
+		fmt.Fprintf(&b, "- **HNDL Migration Priority:** %s (score: %d/100)\n", pr.HNDLPriority, pr.HNDLScore)
+		fmt.Fprintf(&b, "- **Crypto-Agility Readiness:** %s (score: %d/100)\n", pr.CryptoAgilityTier, pr.CryptoAgilityScore)
+		if len(pr.DowngradeSurface) > 0 {
+			fmt.Fprintf(&b, "- **PQC Downgrade Surface:** `%s`\n", strings.Join(pr.DowngradeSurface, "`, `"))
+		}
+	}
 	if res.VulnDBWarning != "" {
 		fmt.Fprintf(&b, "- **Vulnerability DB Notice:** %s\n", res.VulnDBWarning)
 	}
