@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/gofastercloud/qaudit/pkg/model"
 	"github.com/gofastercloud/secgraph-contracts/pkg/contracts"
@@ -46,8 +47,8 @@ func TargetsFromEntityProfile(ep contracts.EntityProfile) []model.Target {
 		if ep.EntityID != "" {
 			tags["entity_id"] = ep.EntityID
 		}
-		if dep.ServiceRole != "" {
-			tags["service_role"] = dep.ServiceRole
+		if role := strings.TrimSpace(dep.ServiceRole); role != "" {
+			tags["service_role"] = role
 		}
 		t := model.Target{
 			IP:        dep.IP,

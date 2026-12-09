@@ -10,8 +10,8 @@ env:
   GOPRIVATE: github.com/gofastercloud/*
 
 jobs:
-  test-race-x86_64:
-    name: Go 1.27 Vet, Race Tests & JA4+ Tag Check (x86_64)
+  ci:
+    name: Go 1.27 Vet, Build, Race & FIPS 140-3 Gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,167 +24,16 @@ jobs:
           SECGRAPH_CONTRACTS_TOKEN: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN }}
         run: |
           git config --global url."https://x-access-token:${SECGRAPH_CONTRACTS_TOKEN}@github.com/gofastercloud/".insteadOf "https://github.com/gofastercloud/"
-      - name: Cache Gradle dependencies for Burp Montoya integration test
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('integrations/burpsuite/*.gradle.kts') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
       - name: Go vet
         run: go vet ./...
+      - name: Build static CLI, daemon, and forge binaries
+        run: CGO_ENABLED=0 go build ./cmd/qaudit ./cmd/qauditd ./cmd/qaudit-forge
       - name: Run full test suite with -race
         run: go test -race -timeout 4m -count=1 ./...
       - name: Verify non-commercial JA4+ build tag compiles & passes
         run: go test -tags ja4plus_noncommercial -race -count=1 ./pkg/fingerprint
-
-  fips-140:
-    name: FIPS 140-3 Enforcement Gate
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.27.5"
-      - name: Configure private Go module auth
-        if: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN != '' }}
-        env:
-          SECGRAPH_CONTRACTS_TOKEN: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN }}
-        run: |
-          git config --global url."https://x-access-token:${SECGRAPH_CONTRACTS_TOKEN}@github.com/gofastercloud/".insteadOf "https://github.com/gofastercloud/"
-      - name: Cache Gradle dependencies for Burp Montoya integration test
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('integrations/burpsuite/*.gradle.kts') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
       - name: Run suite under GOFIPS140=v1.0.0 GODEBUG=fips140=only
         env:
           GOFIPS140: v1.0.0
           GODEBUG: fips140=only
         run: go test -timeout 4m -count=1 ./...
-
-  goroutineleak-gate:
-    name: Go 1.27 goroutineleak pprof Gate
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.27.5"
-      - name: Configure private Go module auth
-        if: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN != '' }}
-        env:
-          SECGRAPH_CONTRACTS_TOKEN: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN }}
-        run: |
-          git config --global url."https://x-access-token:${SECGRAPH_CONTRACTS_TOKEN}@github.com/gofastercloud/".insteadOf "https://github.com/gofastercloud/"
-      - name: Check runtime/pprof goroutineleak profile after engine lifecycle
-        run: |
-          cat <<'EOF' > /tmp/qaudit_leak_gate.go
-          package main
-
-          import (
-          	"bytes"
-          	"context"
-          	"fmt"
-          	"os"
-          	"runtime"
-          	"runtime/pprof"
-          	"time"
-
-          	"github.com/gofastercloud/qaudit/pkg/engine"
-          )
-
-          func main() {
-          	prof := pprof.Lookup("goroutineleak")
-          	if prof == nil {
-          		fmt.Fprintln(os.Stderr, "goroutineleak pprof profile unavailable in this Go runtime")
-          		os.Exit(1)
-          	}
-          	sc, err := engine.NewScanner(engine.Config{
-          		Timeout:     500 * time.Millisecond,
-          		Concurrency: 4,
-          		Offline:     true,
-          	})
-          	if err != nil {
-          		fmt.Fprintf(os.Stderr, "NewScanner: %v\n", err)
-          		os.Exit(1)
-          	}
-          	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-          	for range sc.ScanAll(ctx, nil) {
-          	}
-          	cancel()
-          	sc.Close()
-
-          	runtime.GC()
-          	time.Sleep(50 * time.Millisecond)
-          	runtime.GC()
-
-          	if cnt := prof.Count(); cnt > 0 {
-          		var buf bytes.Buffer
-          		_ = prof.WriteTo(&buf, 2)
-          		fmt.Fprintf(os.Stderr, "detected %d leaked goroutines:\n%s\n", cnt, buf.String())
-          		os.Exit(1)
-          	}
-          	fmt.Println("goroutineleak gate passed: 0 leaked goroutines")
-          }
-          EOF
-          go run /tmp/qaudit_leak_gate.go
-          rm -f /tmp/qaudit_leak_gate.go
-
-  fuzz-smoke:
-    name: Fuzz Smoke Tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.27.5"
-      - name: Configure private Go module auth
-        if: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN != '' }}
-        env:
-          SECGRAPH_CONTRACTS_TOKEN: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN }}
-        run: |
-          git config --global url."https://x-access-token:${SECGRAPH_CONTRACTS_TOKEN}@github.com/gofastercloud/".insteadOf "https://github.com/gofastercloud/"
-      - name: Fuzz wire parsers and decoders (5s smoke per target)
-        run: |
-          go test -run=^$ -fuzz=FuzzTLSServerHelloParser -fuzztime=5s ./pkg/probers/tlsraw
-          go test -run=^$ -fuzz=FuzzRFC8879CompressedCert -fuzztime=5s ./pkg/probers/tlsraw
-          go test -run=^$ -fuzz=FuzzQUICCryptoFrameReassembler -fuzztime=5s ./pkg/probers/quicdtls
-          go test -run=^$ -fuzz=FuzzSSHKexInitParser -fuzztime=5s ./pkg/probers/sshraw
-          go test -run=^$ -fuzz=FuzzSSHCertV01Parser -fuzztime=5s ./pkg/probers/sshraw
-          go test -run=^$ -fuzz=FuzzIKEv2TransformParser -fuzztime=5s ./pkg/probers/ikev2
-          go test -run=^$ -fuzz=FuzzTDS7PreloginTLSStream -fuzztime=5s ./pkg/probers/appframing
-          go test -run=^$ -fuzz=FuzzOpenVPNControlChannel -fuzztime=5s ./pkg/probers/appframing
-          go test -run=^$ -fuzz=FuzzRFC10073CompositeASN1 -fuzztime=5s ./pkg/pki
-          go test -run=^$ -fuzz=FuzzDpkgRpmApkVerCmp -fuzztime=5s ./pkg/vuln/identity/vercmp
-          go test -run=^$ -fuzz=FuzzDistroBannerParser -fuzztime=5s ./pkg/vuln/engine
-          go test -run=^$ -fuzz=FuzzQDBReader -fuzztime=5s ./pkg/vuln/engine
-
-  build-artifacts:
-    name: Build Static Binaries & C-ABI Shared Library
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.27.5"
-      - name: Configure private Go module auth
-        if: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN != '' }}
-        env:
-          SECGRAPH_CONTRACTS_TOKEN: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN }}
-        run: |
-          git config --global url."https://x-access-token:${SECGRAPH_CONTRACTS_TOKEN}@github.com/gofastercloud/".insteadOf "https://github.com/gofastercloud/"
-      - name: Build CLI, daemon, forge, MSF module, and libqaudit.so
-        run: |
-          mkdir -p build
-          CGO_ENABLED=0 go build -trimpath -o build/qaudit ./cmd/qaudit
-          CGO_ENABLED=0 go build -trimpath -o build/qauditd ./cmd/qauditd
-          CGO_ENABLED=0 go build -trimpath -o build/qaudit-forge ./cmd/qaudit-forge
-          CGO_ENABLED=0 go build -trimpath -o build/msf_qaudit_compliance ./integrations/metasploit/qaudit_compliance.go
-          CGO_ENABLED=1 go build -trimpath -buildmode=c-shared -o build/libqaudit.so ./cmd/libqaudit

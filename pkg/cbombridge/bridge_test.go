@@ -363,3 +363,344 @@ func TestScanResultToCBOM172_CSIPAUSRoundTrip(t *testing.T) {
 		t.Fatalf("expected ExpiringCerts30D = 0, got %d", facts.ExpiringCerts30D)
 	}
 }
+
+func TestDeriveCryptoPostureFactsAt_MLKEM1024AndMLDSA87(t *testing.T) {
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+
+	t.Run("transitional ML-KEM-768 and ML-DSA-65 yield false", func(t *testing.T) {
+		bom := &cdx.BOM{
+			SerialNumber: "urn:uuid:55555555-5555-5555-5555-555555555501",
+			Components: &[]cdx.Component{
+				{
+					BOMRef: "proto:tls:443",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "TLS 1.3",
+					Properties: &[]cdx.Property{
+						{Name: "qaudit:pqc:negotiated_group", Value: "X25519MLKEM768"},
+						{Name: "qaudit:pqc:supported_groups", Value: "X25519MLKEM768, SecP256r1MLKEM768"},
+						{Name: "qaudit:pqc:signature_schemes", Value: "ML-DSA-44, ML-DSA-65"},
+					},
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolTypeTLS,
+							Version: "1.3",
+						},
+					},
+				},
+				{
+					BOMRef: "alg:ML-KEM-768",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "ML-KEM-768",
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeAlgorithm,
+						AlgorithmProperties: &cdx.CryptoAlgorithmProperties{
+							Primitive:                cdx.CryptoPrimitiveKEM,
+							NistQuantumSecurityLevel: intPtr(3),
+						},
+					},
+				},
+				{
+					BOMRef: "alg:ML-DSA-65",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "ML-DSA-65",
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeAlgorithm,
+						AlgorithmProperties: &cdx.CryptoAlgorithmProperties{
+							Primitive:                cdx.CryptoPrimitiveSignature,
+							NistQuantumSecurityLevel: intPtr(3),
+						},
+					},
+				},
+			},
+		}
+
+		facts, err := DeriveCryptoPostureFactsAt(bom, now)
+		if err != nil {
+			t.Fatalf("DeriveCryptoPostureFactsAt() error = %v", err)
+		}
+		if facts.FIPSPQCKEMMLKEM1024Ready == nil || *facts.FIPSPQCKEMMLKEM1024Ready {
+			t.Fatalf("FIPSPQCKEMMLKEM1024Ready = %v, want false", facts.FIPSPQCKEMMLKEM1024Ready)
+		}
+		if facts.FIPSPQCSigMLDSA87Ready == nil || *facts.FIPSPQCSigMLDSA87Ready {
+			t.Fatalf("FIPSPQCSigMLDSA87Ready = %v, want false", facts.FIPSPQCSigMLDSA87Ready)
+		}
+		if facts.LegacyOutboundUnrestrictedProtocols == nil || *facts.LegacyOutboundUnrestrictedProtocols != 0 {
+			t.Fatalf("LegacyOutboundUnrestrictedProtocols = %v, want 0", facts.LegacyOutboundUnrestrictedProtocols)
+		}
+	})
+
+	t.Run("ML-KEM-1024 via algorithm component and ML-DSA-87 via cert sig alg prop", func(t *testing.T) {
+		bom := &cdx.BOM{
+			SerialNumber: "urn:uuid:55555555-5555-5555-5555-555555555502",
+			Components: &[]cdx.Component{
+				{
+					BOMRef: "proto:tls:443",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "TLS 1.3",
+					Properties: &[]cdx.Property{
+						{Name: "qaudit:tls:signature_algorithms_cert", Value: "ecdsa_secp384r1_sha384, ML-DSA-87"},
+					},
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolTypeTLS,
+							Version: "1.3",
+						},
+					},
+				},
+				{
+					BOMRef: "alg:SecP384r1MLKEM1024",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "SecP384r1MLKEM1024",
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeAlgorithm,
+						AlgorithmProperties: &cdx.CryptoAlgorithmProperties{
+							Primitive:                cdx.CryptoPrimitiveCombiner,
+							ParameterSetIdentifier:   "0x11ED",
+							NistQuantumSecurityLevel: intPtr(5),
+						},
+					},
+				},
+			},
+		}
+
+		facts, err := DeriveCryptoPostureFactsAt(bom, now)
+		if err != nil {
+			t.Fatalf("DeriveCryptoPostureFactsAt() error = %v", err)
+		}
+		if facts.FIPSPQCKEMMLKEM1024Ready == nil || !*facts.FIPSPQCKEMMLKEM1024Ready {
+			t.Fatalf("FIPSPQCKEMMLKEM1024Ready = %v, want true", facts.FIPSPQCKEMMLKEM1024Ready)
+		}
+		if facts.FIPSPQCSigMLDSA87Ready == nil || !*facts.FIPSPQCSigMLDSA87Ready {
+			t.Fatalf("FIPSPQCSigMLDSA87Ready = %v, want true", facts.FIPSPQCSigMLDSA87Ready)
+		}
+	})
+
+	t.Run("ML-KEM-1024 via protocol supported_groups 0x11ED and ML-DSA-87 via mtls_client_sig_algs 0x0906", func(t *testing.T) {
+		bom := &cdx.BOM{
+			SerialNumber: "urn:uuid:55555555-5555-5555-5555-555555555503",
+			Components: &[]cdx.Component{
+				{
+					BOMRef: "proto:tls:443",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "TLS 1.3",
+					Properties: &[]cdx.Property{
+						{Name: "qaudit:pqc:supported_groups", Value: "X25519, 0x11ED"},
+						{Name: "qaudit:tls:mtls_client_sig_algs", Value: "0x0906"},
+					},
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolTypeTLS,
+							Version: "1.3",
+						},
+					},
+				},
+			},
+		}
+
+		facts, err := DeriveCryptoPostureFactsAt(bom, now)
+		if err != nil {
+			t.Fatalf("DeriveCryptoPostureFactsAt() error = %v", err)
+		}
+		if facts.FIPSPQCKEMMLKEM1024Ready == nil || !*facts.FIPSPQCKEMMLKEM1024Ready {
+			t.Fatalf("FIPSPQCKEMMLKEM1024Ready = %v, want true", facts.FIPSPQCKEMMLKEM1024Ready)
+		}
+		if facts.FIPSPQCSigMLDSA87Ready == nil || !*facts.FIPSPQCSigMLDSA87Ready {
+			t.Fatalf("FIPSPQCSigMLDSA87Ready = %v, want true", facts.FIPSPQCSigMLDSA87Ready)
+		}
+	})
+}
+
+func TestDeriveCryptoPostureFactsAt_LegacyOutboundUnrestrictedProtocols(t *testing.T) {
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+
+	t.Run("clean modern transports yield 0", func(t *testing.T) {
+		bom := &cdx.BOM{
+			SerialNumber: "urn:uuid:66666666-6666-6666-6666-666666666601",
+			Components: &[]cdx.Component{
+				{
+					BOMRef: "proto:tls:example.com:443",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "TLS 1.3",
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolTypeTLS,
+							Version: "1.3",
+						},
+					},
+				},
+				{
+					BOMRef: "proto:tls:smpp-tls.example.com:2775",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "SMPP over TLS 1.2",
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolTypeTLS,
+							Version: "1.2",
+						},
+					},
+				},
+				{
+					BOMRef: "proto:quic:example.com:443",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "QUIC",
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolType("quic"),
+							Version: "1",
+						},
+					},
+				},
+				{
+					BOMRef: "proto:ssh:bastion.example.com:22",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "SSH 2.0",
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolType("ssh"),
+							Version: "SSH-2.0",
+						},
+					},
+				},
+				{
+					BOMRef: "proto:ikev2:vpn.example.com:500",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "IKEv2",
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolType("ikev2"),
+							Version: "2.0",
+						},
+					},
+				},
+			},
+		}
+
+		facts, err := DeriveCryptoPostureFactsAt(bom, now)
+		if err != nil {
+			t.Fatalf("DeriveCryptoPostureFactsAt() error = %v", err)
+		}
+		if facts.LegacyOutboundUnrestrictedProtocols == nil || *facts.LegacyOutboundUnrestrictedProtocols != 0 {
+			t.Fatalf("LegacyOutboundUnrestrictedProtocols = %v, want 0", facts.LegacyOutboundUnrestrictedProtocols)
+		}
+	})
+
+	t.Run("deprecated and cleartext listeners are counted once per component", func(t *testing.T) {
+		bom := &cdx.BOM{
+			SerialNumber: "urn:uuid:66666666-6666-6666-6666-666666666602",
+			Components: &[]cdx.Component{
+				{
+					// 1. TLS 1.0/1.1
+					BOMRef: "proto:tls:legacy.example.com:443",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "TLS 1.0",
+					Properties: &[]cdx.Property{
+						{Name: "qaudit:tls:supported_versions", Value: "TLS 1.0, TLS 1.1, TLS 1.2"},
+					},
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolTypeTLS,
+							Version: "1.0",
+						},
+					},
+				},
+				{
+					// 2. SSL 3.0
+					BOMRef: "proto:tls:ssl3.example.com:443",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "SSL 3.0",
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolTypeTLS,
+							Version: "SSL 3.0",
+						},
+					},
+				},
+				{
+					// 3. SSHv1
+					BOMRef: "proto:ssh:old.example.com:22",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "SSH-1.99",
+					Properties: &[]cdx.Property{
+						{Name: "qaudit:ssh:ssh1_supported", Value: "true"},
+					},
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type:    cdx.CryptoProtocolType("ssh"),
+							Version: "SSH-1.99",
+						},
+					},
+				},
+				{
+					// 4. Unencrypted SMPP:2775 (empty TLS version on legacy port)
+					BOMRef: "proto:tls:smpp.example.com:2775",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "SMPP",
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type: cdx.CryptoProtocolTypeTLS,
+						},
+					},
+				},
+				{
+					// 5. Modbus:502
+					BOMRef: "proto:other:plc.example.com:502",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "Modbus TCP",
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type: cdx.CryptoProtocolTypeOther,
+						},
+					},
+				},
+				{
+					// 6. DNP3:20000
+					BOMRef: "proto:other:scada.example.com:20000",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "DNP3",
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type: cdx.CryptoProtocolTypeOther,
+						},
+					},
+				},
+				{
+					// 7. Cleartext B2B via property
+					BOMRef: "proto:other:b2b.example.com:8080",
+					Type:   cdx.ComponentTypeCryptographicAsset,
+					Name:   "AEMO B2B",
+					Properties: &[]cdx.Property{
+						{Name: "qaudit:protocol:cleartext", Value: "true"},
+					},
+					CryptoProperties: &cdx.CryptoProperties{
+						AssetType: cdx.CryptoAssetTypeProtocol,
+						ProtocolProperties: &cdx.CryptoProtocolProperties{
+							Type: cdx.CryptoProtocolTypeOther,
+						},
+					},
+				},
+			},
+		}
+
+		facts, err := DeriveCryptoPostureFactsAt(bom, now)
+		if err != nil {
+			t.Fatalf("DeriveCryptoPostureFactsAt() error = %v", err)
+		}
+		if facts.LegacyOutboundUnrestrictedProtocols == nil || *facts.LegacyOutboundUnrestrictedProtocols != 7 {
+			t.Fatalf("LegacyOutboundUnrestrictedProtocols = %v, want 7", facts.LegacyOutboundUnrestrictedProtocols)
+		}
+	})
+}

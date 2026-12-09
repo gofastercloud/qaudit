@@ -418,3 +418,251 @@ func TestEndToEndPipelineParity_ScanResultToFactBundleRoundTrip(t *testing.T) {
 	}
 	assertValidFactBundle(t, v, bundle)
 }
+
+func TestGoldenParity_GF11_Level5MLKEM1024AndMLDSA87(t *testing.T) {
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	v, err := validate.New()
+	if err != nil {
+		t.Fatalf("validate.New() error = %v", err)
+	}
+
+	bom := &cdx.BOM{
+		BOMFormat:    "CycloneDX",
+		SpecVersion:  cdx.SpecVersion1_7,
+		SerialNumber: "urn:uuid:0195f3c8-7a2b-7000-8000-000000001111",
+		Version:      1,
+		Components: &[]cdx.Component{
+			{
+				BOMRef: "protocol:tls:gf11.example.com:443",
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				Name:   "TLS 1.3",
+				Properties: &[]cdx.Property{
+					{Name: "qaudit:pqc:negotiated_group", Value: "SecP384r1MLKEM1024"},
+					{Name: "qaudit:pqc:signature_schemes", Value: "ML-DSA-87"},
+				},
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType: cdx.CryptoAssetTypeProtocol,
+					ProtocolProperties: &cdx.CryptoProtocolProperties{
+						Type:    cdx.CryptoProtocolTypeTLS,
+						Version: "1.3",
+					},
+				},
+			},
+			{
+				BOMRef: "alg:SecP384r1MLKEM1024",
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				Name:   "SecP384r1MLKEM1024",
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType: cdx.CryptoAssetTypeAlgorithm,
+					AlgorithmProperties: &cdx.CryptoAlgorithmProperties{
+						Primitive:                cdx.CryptoPrimitiveCombiner,
+						ParameterSetIdentifier:   "0x11ED",
+						NistQuantumSecurityLevel: intPtr(5),
+					},
+				},
+			},
+			{
+				BOMRef: "alg:ML-DSA-87",
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				Name:   "ML-DSA-87",
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType: cdx.CryptoAssetTypeAlgorithm,
+					AlgorithmProperties: &cdx.CryptoAlgorithmProperties{
+						Primitive:                cdx.CryptoPrimitiveSignature,
+						ParameterSetIdentifier:   "0x0906",
+						NistQuantumSecurityLevel: intPtr(5),
+					},
+				},
+			},
+		},
+	}
+
+	facts, err := DeriveCryptoPostureFactsAt(bom, now)
+	if err != nil {
+		t.Fatalf("DeriveCryptoPostureFactsAt() error = %v", err)
+	}
+	if facts.FIPSPQCKEMMLKEM1024Ready == nil || !*facts.FIPSPQCKEMMLKEM1024Ready {
+		t.Errorf("FIPSPQCKEMMLKEM1024Ready = %v, want true", facts.FIPSPQCKEMMLKEM1024Ready)
+	}
+	if facts.FIPSPQCSigMLDSA87Ready == nil || !*facts.FIPSPQCSigMLDSA87Ready {
+		t.Errorf("FIPSPQCSigMLDSA87Ready = %v, want true", facts.FIPSPQCSigMLDSA87Ready)
+	}
+	if facts.LegacyOutboundUnrestrictedProtocols == nil || *facts.LegacyOutboundUnrestrictedProtocols != 0 {
+		t.Errorf("LegacyOutboundUnrestrictedProtocols = %v, want 0", facts.LegacyOutboundUnrestrictedProtocols)
+	}
+
+	bundle, err := BuildFactBundleAt(testEntityProfile(), bom, "0195f3c8-7a2b-7000-8000-000000001111", now)
+	if err != nil {
+		t.Fatalf("BuildFactBundleAt() error = %v", err)
+	}
+	assertValidFactBundle(t, v, bundle)
+}
+
+func TestGoldenParity_GF12_TransitionalMLKEM768AndMLDSA65(t *testing.T) {
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	v, err := validate.New()
+	if err != nil {
+		t.Fatalf("validate.New() error = %v", err)
+	}
+
+	bom := &cdx.BOM{
+		BOMFormat:    "CycloneDX",
+		SpecVersion:  cdx.SpecVersion1_7,
+		SerialNumber: "urn:uuid:0195f3c8-7a2b-7000-8000-000000001212",
+		Version:      1,
+		Components: &[]cdx.Component{
+			{
+				BOMRef: "protocol:tls:gf12.example.com:443",
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				Name:   "TLS 1.3",
+				Properties: &[]cdx.Property{
+					{Name: "qaudit:pqc:negotiated_group", Value: "X25519MLKEM768"},
+					{Name: "qaudit:pqc:signature_schemes", Value: "ML-DSA-65"},
+				},
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType: cdx.CryptoAssetTypeProtocol,
+					ProtocolProperties: &cdx.CryptoProtocolProperties{
+						Type:    cdx.CryptoProtocolTypeTLS,
+						Version: "1.3",
+					},
+				},
+			},
+			{
+				BOMRef: "alg:X25519MLKEM768",
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				Name:   "X25519MLKEM768",
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType: cdx.CryptoAssetTypeAlgorithm,
+					AlgorithmProperties: &cdx.CryptoAlgorithmProperties{
+						Primitive:                cdx.CryptoPrimitiveCombiner,
+						NistQuantumSecurityLevel: intPtr(3),
+					},
+				},
+			},
+			{
+				BOMRef: "alg:ML-DSA-65",
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				Name:   "ML-DSA-65",
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType: cdx.CryptoAssetTypeAlgorithm,
+					AlgorithmProperties: &cdx.CryptoAlgorithmProperties{
+						Primitive:                cdx.CryptoPrimitiveSignature,
+						NistQuantumSecurityLevel: intPtr(3),
+					},
+				},
+			},
+		},
+	}
+
+	facts, err := DeriveCryptoPostureFactsAt(bom, now)
+	if err != nil {
+		t.Fatalf("DeriveCryptoPostureFactsAt() error = %v", err)
+	}
+	if facts.FIPSPQCKEMMLKEM1024Ready == nil || *facts.FIPSPQCKEMMLKEM1024Ready {
+		t.Errorf("FIPSPQCKEMMLKEM1024Ready = %v, want false", facts.FIPSPQCKEMMLKEM1024Ready)
+	}
+	if facts.FIPSPQCSigMLDSA87Ready == nil || *facts.FIPSPQCSigMLDSA87Ready {
+		t.Errorf("FIPSPQCSigMLDSA87Ready = %v, want false", facts.FIPSPQCSigMLDSA87Ready)
+	}
+	if facts.LegacyOutboundUnrestrictedProtocols == nil || *facts.LegacyOutboundUnrestrictedProtocols != 0 {
+		t.Errorf("LegacyOutboundUnrestrictedProtocols = %v, want 0", facts.LegacyOutboundUnrestrictedProtocols)
+	}
+
+	bundle, err := BuildFactBundleAt(testEntityProfile(), bom, "0195f3c8-7a2b-7000-8000-000000001212", now)
+	if err != nil {
+		t.Fatalf("BuildFactBundleAt() error = %v", err)
+	}
+	assertValidFactBundle(t, v, bundle)
+}
+
+func TestGoldenParity_GF13_LegacyAndCleartextListeners(t *testing.T) {
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	v, err := validate.New()
+	if err != nil {
+		t.Fatalf("validate.New() error = %v", err)
+	}
+
+	bom := &cdx.BOM{
+		BOMFormat:    "CycloneDX",
+		SpecVersion:  cdx.SpecVersion1_7,
+		SerialNumber: "urn:uuid:0195f3c8-7a2b-7000-8000-000000001313",
+		Version:      1,
+		Components: &[]cdx.Component{
+			{
+				BOMRef: "protocol:tls:gf13-modern.example.com:443",
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				Name:   "TLS 1.3",
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType: cdx.CryptoAssetTypeProtocol,
+					ProtocolProperties: &cdx.CryptoProtocolProperties{
+						Type:    cdx.CryptoProtocolTypeTLS,
+						Version: "1.3",
+					},
+				},
+			},
+			{
+				BOMRef: "protocol:tls:gf13-tls10.example.com:443",
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				Name:   "TLS 1.0",
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType: cdx.CryptoAssetTypeProtocol,
+					ProtocolProperties: &cdx.CryptoProtocolProperties{
+						Type:    cdx.CryptoProtocolTypeTLS,
+						Version: "1.0",
+					},
+				},
+			},
+			{
+				BOMRef: "protocol:ssh:gf13-ssh1.example.com:22",
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				Name:   "SSHv1",
+				Properties: &[]cdx.Property{
+					{Name: "qaudit:ssh:ssh1_supported", Value: "true"},
+				},
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType: cdx.CryptoAssetTypeProtocol,
+					ProtocolProperties: &cdx.CryptoProtocolProperties{
+						Type:    cdx.CryptoProtocolType("ssh"),
+						Version: "SSH-1.99",
+					},
+				},
+			},
+			{
+				BOMRef: "protocol:other:gf13-smpp.example.com:2775",
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				Name:   "SMPP",
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType: cdx.CryptoAssetTypeProtocol,
+					ProtocolProperties: &cdx.CryptoProtocolProperties{
+						Type: cdx.CryptoProtocolTypeOther,
+					},
+				},
+			},
+			{
+				BOMRef: "protocol:other:gf13-modbus.example.com:502",
+				Type:   cdx.ComponentTypeCryptographicAsset,
+				Name:   "Modbus",
+				CryptoProperties: &cdx.CryptoProperties{
+					AssetType: cdx.CryptoAssetTypeProtocol,
+					ProtocolProperties: &cdx.CryptoProtocolProperties{
+						Type: cdx.CryptoProtocolTypeOther,
+					},
+				},
+			},
+		},
+	}
+
+	facts, err := DeriveCryptoPostureFactsAt(bom, now)
+	if err != nil {
+		t.Fatalf("DeriveCryptoPostureFactsAt() error = %v", err)
+	}
+	if facts.LegacyOutboundUnrestrictedProtocols == nil || *facts.LegacyOutboundUnrestrictedProtocols != 4 {
+		t.Errorf("LegacyOutboundUnrestrictedProtocols = %v, want 4", facts.LegacyOutboundUnrestrictedProtocols)
+	}
+
+	bundle, err := BuildFactBundleAt(testEntityProfile(), bom, "0195f3c8-7a2b-7000-8000-000000001313", now)
+	if err != nil {
+		t.Fatalf("BuildFactBundleAt() error = %v", err)
+	}
+	assertValidFactBundle(t, v, bundle)
+}
