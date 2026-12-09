@@ -21,6 +21,12 @@ func TestEcosystemComparators(t *testing.T) {
 	if CompareAPK("9.6_p1-r2", "9.6_p1-r1") <= 0 {
 		t.Fatalf("apk revision ordering failed")
 	}
+	if CompareSemVer("1.2.3+build-1", "1.2.3") != 0 {
+		t.Fatalf("semver build metadata with hyphen must be ignored")
+	}
+	if CompareSemVer("1.2.3-rc.1+build-2", "1.2.3") >= 0 {
+		t.Fatalf("semver pre-release must sort before release")
+	}
 }
 
 func FuzzDpkgRpmApkVerCmp(f *testing.F) {

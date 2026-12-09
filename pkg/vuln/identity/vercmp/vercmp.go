@@ -12,20 +12,14 @@ import (
 func CompareSemVer(a, b string) int {
 	a = strings.TrimPrefix(strings.TrimSpace(a), "v")
 	b = strings.TrimPrefix(strings.TrimSpace(b), "v")
+	if plus := strings.IndexByte(a, '+'); plus >= 0 {
+		a = a[:plus]
+	}
+	if plus := strings.IndexByte(b, '+'); plus >= 0 {
+		b = b[:plus]
+	}
 	aCore, aPre, _ := strings.Cut(a, "-")
-	if plus := strings.IndexByte(aCore, '+'); plus >= 0 {
-		aCore = aCore[:plus]
-	}
-	if plus := strings.IndexByte(aPre, '+'); plus >= 0 {
-		aPre = aPre[:plus]
-	}
 	bCore, bPre, _ := strings.Cut(b, "-")
-	if plus := strings.IndexByte(bCore, '+'); plus >= 0 {
-		bCore = bCore[:plus]
-	}
-	if plus := strings.IndexByte(bPre, '+'); plus >= 0 {
-		bPre = bPre[:plus]
-	}
 
 	ar, br := aCore, bCore
 	for ar != "" || br != "" {
