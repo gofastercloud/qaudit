@@ -27,6 +27,12 @@ const els = {
   scanForm: document.getElementById("scan-form"),
   targetInput: document.getElementById("target-input"),
   portInput: document.getElementById("port-input"),
+  discoverToggle: document.getElementById("discover-toggle"),
+  discoverPreviewBtn: document.getElementById("discover-preview-btn"),
+  discoverPreview: document.getElementById("discover-preview"),
+  policySelect: document.getElementById("policy-select"),
+  jurisdictionWrap: document.getElementById("jurisdiction-wrap"),
+  jurisdictionSelect: document.getElementById("jurisdiction-select"),
   targetError: document.getElementById("target-error"),
   enqueueBtn: document.getElementById("enqueue-btn"),
   queueCount: document.getElementById("queue-count"),
@@ -41,6 +47,7 @@ const els = {
   reportView: document.getElementById("report-view"),
   reportTarget: document.getElementById("report-target"),
   reportMeta: document.getElementById("report-meta"),
+  reportBadges: document.getElementById("report-badges"),
   endpointSwitcherWrap: document.getElementById("endpoint-switcher-wrap"),
   endpointSelect: document.getElementById("endpoint-select"),
   rescanBtn: document.getElementById("rescan-btn"),
@@ -280,10 +287,104 @@ function validateTargetClient(raw) {
   return "";
 }
 
+function selectedPolicies() {
+  if (!els.policySelect || els.policySelect.value !== "auto") {
+    return null;
+  }
+  const jur = els.jurisdictionSelect ? els.jurisdictionSelect.value.trim() : "";
+  return jur ? ["auto", jur] : ["auto"];
+}
+
+function updatePolicyControls() {
+  if (!els.policySelect || !els.jurisdictionWrap) return;
+  els.jurisdictionWrap.hidden = els.policySelect.value !== "auto";
+}
+
+function updateDiscoverControls() {
+  if (!els.discoverToggle) return;
+  const on = els.discoverToggle.checked;
+  if (els.portInput) {
+    els.portInput.disabled = on;
+  }
+  if (on && els.policySelect && els.policySelect.value !== "auto") {
+    els.policySelect.value = "auto";
+    updatePolicyControls();
+  }
+}
+
+async function handleDiscoverPreview() {
+  const rawTarget = els.targetInput.value.trim();
+  const clientErr = validateTargetClient(rawTarget);
+  if (clientErr) {
+    showFormError(clientErr);
+    return;
+  }
+  showFormError("");
+  if (els.discoverPreviewBtn) els.discoverPreviewBtn.disabled = true;
+  if (els.discoverPreview) {
+    els.discoverPreview.hidden = false;
+    els.discoverPreview.innerHTML = `<p class="discover-status">Probing curated ports…</p>`;
+  }
+
+  try {
+    const res = await fetch("/api/v1/discover", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target: rawTarget }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      if (els.discoverPreview) {
+        els.discoverPreview.innerHTML = `<p class="discover-status error">${esc(data.error || `Discovery failed (HTTP ${res.status})`)}</p>`;
+      }
+      return;
+    }
+
+    const services = Array.isArray(data.services) ? data.services : [];
+    if (services.length === 0) {
+      els.discoverPreview.innerHTML = `<p class="discover-status">No curated services responded on ${esc(data.target || rawTarget)}.</p>`;
+      return;
+    }
+
+    if (els.discoverToggle && !els.discoverToggle.checked) {
+      els.discoverToggle.checked = true;
+      updateDiscoverControls();
+    }
+
+    const items = services
+      .map((item) => {
+        const svc = item.service || {};
+        const tgt = item.target || {};
+        const role = svc.role || "unknown";
+        const product = svc.product ? ` · ${svc.product}` : "";
+        const policies = (item.recommended_policies || []).join(", ");
+        return `<li class="discover-item">
+          <div class="discover-item-main">
+            <span class="service-badge">${esc(role)}${esc(product)}</span>
+            <span class="discover-endpoint mono">${esc((tgt.transport || "tls").toUpperCase())}:${esc(tgt.port || 443)}</span>
+          </div>
+          ${policies ? `<span class="discover-policies mono">${esc(policies)}</span>` : ""}
+        </li>`;
+      })
+      .join("");
+    els.discoverPreview.innerHTML = `
+      <ul class="discover-list">${items}</ul>
+      ${data.wireguard_note ? `<p class="discover-note">${esc(data.wireguard_note)}</p>` : ""}
+    `;
+  } catch (err) {
+    if (els.discoverPreview) {
+      els.discoverPreview.innerHTML = `<p class="discover-status error">${esc(`Discovery failed: ${err.message}`)}</p>`;
+    }
+  } finally {
+    if (els.discoverPreviewBtn) els.discoverPreviewBtn.disabled = false;
+  }
+}
+
 async function handleFormSubmit(ev) {
   ev.preventDefault();
   const rawTarget = els.targetInput.value.trim();
   const portVal = parseInt(els.portInput.value, 10) || 443;
+  const discoverOn = Boolean(els.discoverToggle && els.discoverToggle.checked);
 
   const clientErr = validateTargetClient(rawTarget);
   if (clientErr) {
@@ -291,18 +392,30 @@ async function handleFormSubmit(ev) {
     return;
   }
   const useInlinePort = hasInlinePort(rawTarget);
-  if (!useInlinePort && (portVal < 1 || portVal > 65535)) {
+  if (!discoverOn && !useInlinePort && (portVal < 1 || portVal > 65535)) {
     showFormError("Port must be between 1 and 65535.");
     return;
   }
   showFormError("");
+
+  const payload = {
+    target: rawTarget,
+    port: discoverOn || useInlinePort ? 0 : portVal,
+  };
+  if (discoverOn) {
+    payload.discover = true;
+  }
+  const policies = selectedPolicies();
+  if (policies && policies.length > 0) {
+    payload.policies = policies;
+  }
 
   els.enqueueBtn.disabled = true;
   try {
     const res = await fetch("/api/v1/queue", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ target: rawTarget, port: useInlinePort ? 0 : portVal }),
+      body: JSON.stringify(payload),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -312,8 +425,12 @@ async function handleFormSubmit(ev) {
     state.pendingAutoSelectJobId = data.id;
     upsertJob(data);
     els.targetInput.value = "";
+    if (els.discoverPreview) {
+      els.discoverPreview.hidden = true;
+      els.discoverPreview.innerHTML = "";
+    }
     switchRailView("queue");
-    showToast(`Queued ${data.target}:${data.port}`);
+    showToast(discoverOn ? `Queued auto-discover for ${data.target}` : `Queued ${data.target}:${data.port}`);
   } catch (err) {
     showFormError(`Request failed: ${err.message}`);
   } finally {
@@ -682,6 +799,27 @@ function renderReport() {
   if (scan.completed_at) metaParts.push(new Date(scan.completed_at).toLocaleString());
   metaParts.push(`ID ${scan.scan_id}`);
   els.reportMeta.textContent = metaParts.join(" · ");
+
+  if (els.reportBadges) {
+    const badgeParts = [];
+    if (scan.service && scan.service.role) {
+      const svcLabel = scan.service.product
+        ? `${scan.service.role} · ${scan.service.product}`
+        : scan.service.role;
+      badgeParts.push(`<span class="service-badge" title="Detected service role">${esc(svcLabel)}</span>`);
+    }
+    const evalPolicies = Array.isArray(scan.evaluated_policies) ? scan.evaluated_policies : [];
+    for (const pol of evalPolicies) {
+      badgeParts.push(`<span class="policy-chip mono">${esc(pol)}</span>`);
+    }
+    if (badgeParts.length > 0) {
+      els.reportBadges.innerHTML = badgeParts.join("");
+      els.reportBadges.hidden = false;
+    } else {
+      els.reportBadges.innerHTML = "";
+      els.reportBadges.hidden = true;
+    }
+  }
 
   // Multi-endpoint switcher if domain resolved to multiple IPs
   if (state.activeJobScanIds.length > 1) {
@@ -1460,6 +1598,17 @@ async function handleRescan() {
 
 function initEvents() {
   els.scanForm.addEventListener("submit", handleFormSubmit);
+  if (els.discoverToggle) {
+    els.discoverToggle.addEventListener("change", updateDiscoverControls);
+  }
+  if (els.discoverPreviewBtn) {
+    els.discoverPreviewBtn.addEventListener("click", handleDiscoverPreview);
+  }
+  if (els.policySelect) {
+    els.policySelect.addEventListener("change", updatePolicyControls);
+  }
+  updateDiscoverControls();
+  updatePolicyControls();
   els.targetInput.addEventListener("input", () => {
     if (!els.targetError.hidden) showFormError("");
   });

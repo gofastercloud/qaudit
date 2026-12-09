@@ -19,6 +19,7 @@ import (
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/governance"
 	"github.com/gofastercloud/qaudit/pkg/model"
+	"github.com/gofastercloud/qaudit/pkg/policy"
 	"github.com/gofastercloud/qaudit/pkg/transport"
 )
 
@@ -29,9 +30,10 @@ type Server struct {
 	Scanner    *engine.Scanner
 	Store      *Store
 	Correlator engine.VulnCorrelator
-	AIManager  *ai.Manager
-	MCPHandler http.Handler
-	UIHandler  http.Handler
+	AIManager    *ai.Manager
+	MCPHandler   http.Handler
+	UIHandler    http.Handler
+	DiscoverFunc func(ctx context.Context, host string, opts engine.DiscoverOptions) ([]model.Target, error)
 
 	mu     sync.RWMutex
 	mem    map[string]model.ScanResult
@@ -67,6 +69,7 @@ func (s *Server) Close() {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("POST /api/v1/discover", s.handleDiscover)
 	mux.HandleFunc("POST /api/v1/scans", s.handleCreateScan)
 	mux.HandleFunc("GET /api/v1/scans", s.handleListScans)
 	mux.HandleFunc("GET /api/v1/scans/{id}", s.handleGetScan)
@@ -132,10 +135,103 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+const wireGuardExclusionNote = "UDP/51820 (WireGuard) is intentionally excluded because Noise_IKpsk2 is cryptographically silent to unauthenticated packets."
+
+type discoverReq struct {
+	Target    string `json:"target"`
+	TimeoutMs int    `json:"timeout_ms,omitempty"`
+	Gentle    bool   `json:"gentle,omitempty"`
+}
+
+type discoveredServiceItem struct {
+	Target              model.Target           `json:"target"`
+	Service             *model.DetectedService `json:"service"`
+	RecommendedPolicies []string               `json:"recommended_policies"`
+}
+
+func (s *Server) discoverServices(ctx context.Context, host string, opts engine.DiscoverOptions) ([]model.Target, error) {
+	if s.DiscoverFunc != nil {
+		return s.DiscoverFunc(ctx, host, opts)
+	}
+	return engine.DiscoverServices(ctx, nil, host, opts)
+}
+
+func normalizeDiscoverHost(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", fmt.Errorf("target is required")
+	}
+	if strings.ContainsAny(s, " \t\r\n,;") {
+		return "", fmt.Errorf("enter a single domain name or IP address")
+	}
+	if idx := strings.Index(s, "://"); idx >= 0 {
+		s = s[idx+3:]
+	}
+	if idx := strings.Index(s, "/"); idx >= 0 {
+		s = s[:idx]
+	}
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", fmt.Errorf("target is required")
+	}
+	if strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") {
+		s = s[1 : len(s)-1]
+	} else if h, _, err := net.SplitHostPort(s); err == nil {
+		s = h
+	}
+	if s == "" {
+		return "", fmt.Errorf("target is required")
+	}
+	return s, nil
+}
+
+func (s *Server) handleDiscover(w http.ResponseWriter, r *http.Request) {
+	var req discoverReq
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	host, err := normalizeDiscoverHost(req.Target)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	opts := engine.DiscoverOptions{
+		Gentle: req.Gentle,
+	}
+	if req.TimeoutMs > 0 {
+		opts.Timeout = time.Duration(req.TimeoutMs) * time.Millisecond
+	}
+	targets, err := s.discoverServices(r.Context(), host, opts)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	services := make([]discoveredServiceItem, 0, len(targets))
+	for _, t := range targets {
+		svc := engine.ClassifyService(t, nil, nil)
+		rec := policy.ResolvePolicies([]string{"auto"}, svc)
+		services = append(services, discoveredServiceItem{
+			Target:              t,
+			Service:             svc,
+			RecommendedPolicies: rec,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"target":         host,
+		"count":          len(services),
+		"services":       services,
+		"wireguard_note": wireGuardExclusionNote,
+	})
+}
+
 type createScanReq struct {
-	Targets    []string `json:"targets"`
-	Ports      []uint16 `json:"ports,omitempty"`
-	ProxyProto string   `json:"proxy_proto,omitempty"`
+	Targets           []string `json:"targets"`
+	Ports             []uint16 `json:"ports,omitempty"`
+	ProxyProto        string   `json:"proxy_proto,omitempty"`
+	Discover          bool     `json:"discover,omitempty"`
+	DiscoverTimeoutMs int      `json:"discover_timeout_ms,omitempty"`
+	Policies          []string `json:"policies,omitempty"`
 }
 
 func (s *Server) handleCreateScan(w http.ResponseWriter, r *http.Request) {
@@ -148,13 +244,44 @@ func (s *Server) handleCreateScan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "targets required")
 		return
 	}
-	if len(req.Ports) == 0 {
-		req.Ports = []uint16{443}
-	}
-	targets, err := engine.ExpandTargets(r.Context(), req.Targets, req.Ports, nil)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+
+	var targets []model.Target
+	policies := req.Policies
+	if req.Discover {
+		opts := engine.DiscoverOptions{}
+		if req.DiscoverTimeoutMs > 0 {
+			opts.Timeout = time.Duration(req.DiscoverTimeoutMs) * time.Millisecond
+		}
+		for _, raw := range req.Targets {
+			host, err := normalizeDiscoverHost(raw)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			discovered, err := s.discoverServices(r.Context(), host, opts)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			targets = append(targets, discovered...)
+		}
+		if len(targets) == 0 {
+			writeError(w, http.StatusNotFound, "no services discovered for targets")
+			return
+		}
+		if len(policies) == 0 {
+			policies = []string{"auto"}
+		}
+	} else {
+		if len(req.Ports) == 0 {
+			req.Ports = []uint16{443}
+		}
+		var err error
+		targets, err = engine.ExpandTargets(r.Context(), req.Targets, req.Ports, nil)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	for i := range targets {
 		if req.ProxyProto != "" {
@@ -163,7 +290,7 @@ func (s *Server) handleCreateScan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var results []model.ScanResult
-	for res := range s.Scanner.ScanAll(r.Context(), targets) {
+	for res := range s.Scanner.ScanAllWithPolicies(r.Context(), targets, policies) {
 		s.saveResult(res)
 		results = append(results, res)
 	}
@@ -175,9 +302,9 @@ func (s *Server) handleCreateScan(w http.ResponseWriter, r *http.Request) {
 	s.appendEvent(batchID, fmt.Sprintf("completed targets=%d", len(results)))
 
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"scan_id":       batchID,
-		"target_count":  len(results),
-		"results":       results,
+		"scan_id":      batchID,
+		"target_count": len(results),
+		"results":      results,
 	})
 }
 

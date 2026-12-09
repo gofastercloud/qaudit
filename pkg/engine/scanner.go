@@ -142,8 +142,15 @@ func (s *Scanner) Close() {
 	}
 }
 
-// ScanTarget executes the 2-Wave audit on a single Target.
+// ScanTarget executes the 2-Wave audit on a single Target using the scanner's configured policies.
 func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.ScanResult {
+	return s.ScanTargetWithPolicies(ctx, target, s.cfg.Policies)
+}
+
+// ScanTargetWithPolicies executes the 2-Wave audit on a single Target using the provided
+// per-request policy list (e.g. ["auto"] or ["auto", "asd-ism-2030"]) without mutating
+// shared Scanner configuration. When policies is empty, s.cfg.Policies is used.
+func (s *Scanner) ScanTargetWithPolicies(ctx context.Context, target model.Target, policies []string) model.ScanResult {
 	started := time.Now().UTC()
 	res := model.ScanResult{
 		ScanID:    fmt.Sprintf("qaudit-%d-%d", started.UnixMilli(), s.scanSeq.Add(1)),
@@ -325,7 +332,11 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 
 	// Zero-extra-packet service classification & policy resolution
 	res.Service = ClassifyService(target, &res.Transcript, &res.Fingerprint)
-	resolvedPolicies := policy.ResolvePolicies(s.cfg.Policies, res.Service)
+	effectivePolicies := policies
+	if len(effectivePolicies) == 0 {
+		effectivePolicies = s.cfg.Policies
+	}
+	resolvedPolicies := policy.ResolvePolicies(effectivePolicies, res.Service)
 	res.EvaluatedPolicies = resolvedPolicies
 
 	// Policy evaluation
@@ -380,6 +391,12 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 
 // ScanAll scans targets concurrently and streams ScanResult values as they finish.
 func (s *Scanner) ScanAll(ctx context.Context, targets []model.Target) <-chan model.ScanResult {
+	return s.ScanAllWithPolicies(ctx, targets, s.cfg.Policies)
+}
+
+// ScanAllWithPolicies scans targets concurrently using the provided per-request policies
+// and streams ScanResult values as they finish.
+func (s *Scanner) ScanAllWithPolicies(ctx context.Context, targets []model.Target, policies []string) <-chan model.ScanResult {
 	out := make(chan model.ScanResult, min(len(targets)+1, 64))
 	sem := make(chan struct{}, s.cfg.Concurrency)
 	var wg sync.WaitGroup
@@ -397,7 +414,7 @@ func (s *Scanner) ScanAll(ctx context.Context, targets []model.Target) <-chan mo
 			go func(t model.Target) {
 				defer wg.Done()
 				defer func() { <-sem }()
-				r := s.ScanTarget(ctx, t)
+				r := s.ScanTargetWithPolicies(ctx, t, policies)
 				select {
 				case out <- r:
 				case <-ctx.Done():
