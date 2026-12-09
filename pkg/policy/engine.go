@@ -34,14 +34,82 @@ func NewEvaluator(memo *CertMemoCache) *Evaluator {
 	return &Evaluator{memo: memo}
 }
 
+// defaultBaselinePolicies preserves the default non-auto policy set.
+var defaultBaselinePolicies = []string{"cabf-2026", "chrome-164", "nist-ir-8547"}
+
+// pqcJurisdictionPacks lists supported Five Eyes / NIST post-quantum jurisdiction profiles.
+var pqcJurisdictionPacks = map[string]bool{
+	"nist-ir-8547":       true,
+	"nsa-cnsa-2.0":       true,
+	"asd-ism-2030":       true,
+	"uk-ncsc-2035":       true,
+	"canada-itsm-40-001": true,
+	"nzism-pqc":          true,
+}
+
+// ResolvePolicies resolves a requested policy list (supporting "auto" and
+// comma-separated entries) into a deterministic, deduplicated slice of policy IDs.
+// When "auto" is absent, existing default behaviour is preserved verbatim.
+func ResolvePolicies(requested []string, svc *model.DetectedService) []string {
+	var tokens []string
+	seen := make(map[string]bool)
+	hasAuto := false
+
+	for _, raw := range requested {
+		for _, part := range strings.Split(raw, ",") {
+			p := strings.ToLower(strings.TrimSpace(part))
+			if p == "" {
+				continue
+			}
+			if p == "auto" {
+				hasAuto = true
+				continue
+			}
+			if !seen[p] {
+				seen[p] = true
+				tokens = append(tokens, p)
+			}
+		}
+	}
+
+	if !hasAuto {
+		if len(tokens) == 0 {
+			out := make([]string, len(defaultBaselinePolicies))
+			copy(out, defaultBaselinePolicies)
+			return out
+		}
+		return tokens
+	}
+
+	// "auto" mode: never guess regulatory jurisdiction. Preserve any explicitly
+	// listed PQC jurisdiction packs, or default to nist-ir-8547 if none were given.
+	var pqcPacks []string
+	for _, p := range tokens {
+		if pqcJurisdictionPacks[p] {
+			pqcPacks = append(pqcPacks, p)
+		}
+	}
+	if len(pqcPacks) == 0 {
+		pqcPacks = []string{"nist-ir-8547"}
+	}
+
+	// Only web-public endpoints receive WebPKI browser packs (cabf-2026, chrome-164).
+	if svc != nil && svc.Role == model.ServiceRoleWebPublic {
+		out := make([]string, 0, 2+len(pqcPacks))
+		out = append(out, "cabf-2026", "chrome-164")
+		out = append(out, pqcPacks...)
+		return out
+	}
+
+	return pqcPacks
+}
+
 // Evaluate evaluates target + transcript against policies at evalTime (defaults to time.Now().UTC()).
 func (e *Evaluator) Evaluate(evalTime time.Time, target model.Target, tx *model.ProtocolTranscript, policies []string) []model.Finding {
 	if evalTime.IsZero() {
 		evalTime = time.Now().UTC()
 	}
-	if len(policies) == 0 {
-		policies = []string{"cabf-2026", "chrome-164", "nist-ir-8547"}
-	}
+	policies = ResolvePolicies(policies, nil)
 	targetLabel := target.FQDN
 	if targetLabel == "" {
 		targetLabel = target.IP
