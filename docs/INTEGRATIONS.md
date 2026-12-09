@@ -4,7 +4,7 @@
 
 ## 1. `qauditd` Daemon (HTTP/2 REST + SSE, MCP, gRPC, JSON-RPC)
 
-Start the daemon with hardened non-MPTCP listeners:
+Start the daemon with hardened non-MPTCP listeners (the embedded self-hosted web UI is served on `--listen` by default; pass `--no-ui` to disable it):
 
 ```bash
 qauditd --listen 127.0.0.1:8443 \
@@ -16,18 +16,27 @@ qauditd --listen 127.0.0.1:8443 \
   --mcp-bearer-token "$QAUDIT_MCP_TOKEN"
 ```
 
+For local interactive use, launch the self-hosted web UI directly from the CLI via `qaudit ui` (or `qaudit --ui`, default `127.0.0.1:8080`, `--no-open` to skip opening a browser).
+
 ### HTTP/2 REST + SSE Endpoints (`internal/api`)
 
 - `GET /healthz` — returns `{"status":"ok","version":...,"fips_enforced":...}`
 - `POST /api/v1/scans` — runs a scan (`targets`, `ports`, `proxy_proto`) and persists results to bbolt
 - `GET /api/v1/scans` — lists stored scans
-- `GET /api/v1/scans/{id}` — retrieves a `ScanResult`
-- `GET /api/v1/scans/{id}/cbom` — exports CycloneDX v1.7 CBOM
-- `GET /api/v1/scans/{id}/sarif` — exports OASIS SARIF v2.1.0
+- `GET /api/v1/scans/{id}` — retrieves a `ScanResult` (supports `?download=1` for `.json` attachment)
+- `GET /api/v1/scans/{id}/cbom` — exports CycloneDX v1.7 CBOM (supports `?download=1` for `.cdx.json` attachment)
+- `GET /api/v1/scans/{id}/sarif` — exports OASIS SARIF v2.1.0 (supports `?download=1` for `.sarif.json` attachment)
+- `GET /api/v1/scans/{id}/markdown` — exports a structured Markdown audit report (supports `?download=1` for `.md` attachment)
 - `GET /api/v1/scans/{id}/events` — SSE event stream
+- `POST /api/v1/queue` — enqueues a single-target scan job (`{"target":"...","port":443}`)
+- `GET /api/v1/queue` — lists queued, running, and recent jobs (`jobs`, `queued_count`, `running_count`)
+- `GET /api/v1/queue/events` — SSE stream emitting initial `queue_snapshot` and live `job_updated` events
+- `GET /api/v1/queue/{id}` — retrieves a queued/completed job status and summary
+- `DELETE /api/v1/queue/{id}` — cancels a pending queued job and updates remaining queue positions
 - `POST /api/v1/cbom/diff` — diffs two CycloneDX CBOMs with Mosca HNDL scoring
 - `POST /api/v1/vulns/reevaluate` — retroactively re-evaluates stored scans against updated KEV/QDB data
 - `/mcp` & `/.well-known/oauth-protected-resource` — optional mounted Streamable HTTP MCP handler
+- `/` — embedded self-hosted web UI (unless `--no-ui` is set; unknown `/api/*` routes return JSON `404`)
 
 ## 2. Model Context Protocol (`internal/mcp`)
 

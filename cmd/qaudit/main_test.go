@@ -356,3 +356,140 @@ func TestAttributionHelpersAndOfflineDBUpdateAndCT(t *testing.T) {
 		t.Fatalf("expected scrubbed GODEBUG=http2debug=1, got %q", got)
 	}
 }
+
+func TestUICommandLaunchesAndServes(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	pr, pw := io.Pipe()
+	var errBuf bytes.Buffer
+
+	done := make(chan int, 1)
+	go func() {
+		defer pw.Close()
+		done <- runCLI(ctx, []string{"ui", "--listen", "127.0.0.1:0", "--db", "memory", "--offline", "--no-open"}, ioStreams{
+			in:  strings.NewReader(""),
+			out: pw,
+			err: &errBuf,
+		})
+	}()
+
+	lineBuf := make([]byte, 512)
+	n, err := pr.Read(lineBuf)
+	if err != nil {
+		t.Fatalf("failed reading UI startup line: %v (stderr=%s)", err, errBuf.String())
+	}
+	line := string(lineBuf[:n])
+	idx := strings.Index(line, "http://")
+	if idx < 0 {
+		t.Fatalf("expected listening URL in output, got %q", line)
+	}
+	rest := line[idx:]
+	urlStr := strings.Fields(rest)[0]
+
+	resp, err := http.Get(urlStr + "/healthz")
+	if err != nil {
+		t.Fatalf("GET /healthz failed: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on /healthz, got %d", resp.StatusCode)
+	}
+
+	resp, err = http.Get(urlStr + "/")
+	if err != nil {
+		t.Fatalf("GET / failed: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "qaudit") {
+		t.Fatalf("expected 200 HTML UI on /, got status=%d", resp.StatusCode)
+	}
+
+	cancel()
+	select {
+	case code := <-done:
+		if code != exitOK {
+			t.Fatalf("expected exit 0 on graceful UI shutdown, got %d (stderr=%s)", code, errBuf.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for UI command shutdown")
+	}
+}
+
+func TestUICommandRootFlagAndSSEShutdownPrompt(t *testing.T) {
+	if got := browserURLForAddr("0.0.0.0:8080"); got != "http://127.0.0.1:8080" {
+		t.Fatalf("browserURLForAddr(0.0.0.0:8080) = %q, want http://127.0.0.1:8080", got)
+	}
+	if got := browserURLForAddr("[::]:8080"); got != "http://127.0.0.1:8080" {
+		t.Fatalf("browserURLForAddr([::]:8080) = %q, want http://127.0.0.1:8080", got)
+	}
+
+	// Verify `qaudit ui` shuts down promptly (<1s) even while an SSE client is connected.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	pr, pw := io.Pipe()
+	var errBuf bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		defer pw.Close()
+		done <- runCLI(ctx, []string{"ui", "--listen", "127.0.0.1:0", "--db", "memory", "--offline", "--no-open"}, ioStreams{
+			in:  strings.NewReader(""),
+			out: pw,
+			err: &errBuf,
+		})
+	}()
+
+	lineBuf := make([]byte, 512)
+	n, err := pr.Read(lineBuf)
+	if err != nil {
+		t.Fatalf("failed reading UI startup line: %v (stderr=%s)", err, errBuf.String())
+	}
+	line := string(lineBuf[:n])
+	idx := strings.Index(line, "http://")
+	if idx < 0 {
+		t.Fatalf("expected listening URL in output, got %q", line)
+	}
+	urlStr := strings.Fields(line[idx:])[0]
+
+	sseReq, err := http.NewRequestWithContext(context.Background(), http.MethodGet, urlStr+"/api/v1/queue/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sseResp, err := http.DefaultClient.Do(sseReq)
+	if err != nil {
+		t.Fatalf("GET /api/v1/queue/events failed: %v", err)
+	}
+	defer sseResp.Body.Close()
+	if sseResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on SSE stream, got %d", sseResp.StatusCode)
+	}
+
+	start := time.Now()
+	cancel()
+	select {
+	case code := <-done:
+		if code != exitOK {
+			t.Fatalf("expected exit 0 on SSE shutdown, got %d (stderr=%s)", code, errBuf.String())
+		}
+		if elapsed := time.Since(start); elapsed > time.Second {
+			t.Fatalf("UI shutdown with active SSE took %v, expected <1s", elapsed)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for UI shutdown with active SSE connection")
+	}
+
+	// Verify `qaudit --ui` root flag is registered and accepted cleanly.
+	var rootOut, rootErr bytes.Buffer
+	rootCmd := newRootCmd(ioStreams{in: strings.NewReader(""), out: &rootOut, err: &rootErr})
+	rootCmd.SetOut(&rootOut)
+	rootCmd.SetErr(&rootErr)
+	rootCmd.SetArgs([]string{"--ui", "--help"})
+	if err := rootCmd.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("qaudit --ui --help failed: %v", err)
+	}
+	if !strings.Contains(rootOut.String(), "--ui") {
+		t.Fatalf("expected --ui flag in root help output, got %q", rootOut.String())
+	}
+}

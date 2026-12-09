@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -22,6 +24,7 @@ import (
 	"time"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
+	"github.com/gofastercloud/qaudit/internal/api"
 	"github.com/gofastercloud/qaudit/internal/mcp"
 	"github.com/gofastercloud/qaudit/internal/preflight"
 	"github.com/gofastercloud/qaudit/pkg/engine"
@@ -31,6 +34,7 @@ import (
 	"github.com/gofastercloud/qaudit/pkg/pki"
 	"github.com/gofastercloud/qaudit/pkg/pki/truststore"
 	"github.com/gofastercloud/qaudit/pkg/policy"
+	"github.com/gofastercloud/qaudit/pkg/transport"
 	"github.com/gofastercloud/qaudit/pkg/vuln/compiler"
 	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
 	"github.com/spf13/cobra"
@@ -106,12 +110,21 @@ func runCLI(ctx context.Context, args []string, streams ioStreams) int {
 }
 
 func newRootCmd(streams ioStreams) *cobra.Command {
+	var launchUI bool
 	root := &cobra.Command{
 		Use:   "qaudit",
 		Short: "qaudit — Post-Quantum & Cryptographic Compliance Scanner",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if launchUI {
+				return execUI(cmd.Context(), defaultUIFlags(), streams)
+			}
+			return cmd.Help()
+		},
 	}
+	root.Flags().BoolVar(&launchUI, "ui", false, "Launch the self-hosted web interface and local API")
 	root.AddCommand(
 		newScanCmd(streams),
+		newUICmd(streams),
 		newCTCmd(streams),
 		newDiffCmd(streams),
 		newMCPCmd(streams),
@@ -987,4 +1000,158 @@ func newVersionCmd(streams ioStreams) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Output version metadata as JSON")
 	return cmd
+}
+
+type uiFlags struct {
+	listenAddr string
+	dbPath     string
+	qdbPath    string
+	vrpPath    string
+	policies   []string
+	timeout    time.Duration
+	gentle     bool
+	offline    bool
+	noOpen     bool
+}
+
+func defaultUIFlags() uiFlags {
+	return uiFlags{
+		listenAddr: "127.0.0.1:8080",
+		policies:   []string{"cabf-2026", "chrome-164", "nist-ir-8547"},
+		timeout:    3 * time.Second,
+	}
+}
+
+func newUICmd(streams ioStreams) *cobra.Command {
+	f := defaultUIFlags()
+	cmd := &cobra.Command{
+		Use:     "ui",
+		Aliases: []string{"interface"},
+		Short:   "Launch the self-hosted web interface and local API",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return execUI(cmd.Context(), f, streams)
+		},
+	}
+	cmd.Flags().StringVar(&f.listenAddr, "listen", f.listenAddr, "Local HTTP bind address for the UI and API")
+	cmd.Flags().StringVar(&f.dbPath, "db", "", "Path to bbolt scan history database (defaults to user cache dir; use 'memory' for ephemeral)")
+	cmd.Flags().StringVar(&f.qdbPath, "qdb", "", "Optional path to compiled vulndb.qdb")
+	cmd.Flags().StringVar(&f.vrpPath, "vrp", "", "Optional path to RPKI VRP rpki.json")
+	cmd.Flags().StringSliceVar(&f.policies, "policy", f.policies, "Compliance policy profiles to evaluate")
+	cmd.Flags().DurationVar(&f.timeout, "timeout", f.timeout, "Per-probe network timeout")
+	cmd.Flags().BoolVar(&f.gentle, "gentle", false, "Throttle per-IP concurrency to GentleMaxConnsPerIP (2)")
+	cmd.Flags().BoolVar(&f.offline, "offline", false, "Disable live DNS and fallback enrichment queries")
+	cmd.Flags().BoolVar(&f.noOpen, "no-open", false, "Do not automatically open the web interface in a browser")
+	return cmd
+}
+
+func execUI(ctx context.Context, f uiFlags, streams ioStreams) error {
+	var store *api.Store
+	if !strings.EqualFold(strings.TrimSpace(f.dbPath), "memory") {
+		dbPath := strings.TrimSpace(f.dbPath)
+		if dbPath == "" {
+			if cacheDir, err := os.UserCacheDir(); err == nil && cacheDir != "" {
+				qDir := filepath.Join(cacheDir, "qaudit")
+				if err := os.MkdirAll(qDir, 0o755); err == nil {
+					dbPath = filepath.Join(qDir, "ui-scans.db")
+				}
+			}
+		}
+		if dbPath != "" {
+			st, err := api.OpenStore(dbPath)
+			if err != nil {
+				return newCLIError(exitRuntimeError, fmt.Errorf("open scan store %s: %w", dbPath, err))
+			}
+			defer st.Close()
+			store = st
+		}
+	}
+
+	var correlator engine.VulnCorrelator
+	if f.qdbPath != "" {
+		m, err := vulnengine.OpenQDBFile(f.qdbPath)
+		if err != nil {
+			return newCLIError(exitRuntimeError, fmt.Errorf("open qdb %s: %w", f.qdbPath, err))
+		}
+		correlator = m
+	}
+
+	var vrpTable *intel.VRPTable
+	if f.vrpPath != "" {
+		vt, err := intel.LoadVRPFile(f.vrpPath)
+		if err != nil {
+			return newCLIError(exitRuntimeError, fmt.Errorf("load vrp %s: %w", f.vrpPath, err))
+		}
+		vrpTable = vt
+	}
+
+	scanner, err := engine.NewScanner(engine.Config{
+		Timeout:        f.timeout,
+		Gentle:         f.gentle,
+		Offline:        f.offline,
+		Policies:       f.policies,
+		VulnCorrelator: correlator,
+		VRPTable:       vrpTable,
+	})
+	if err != nil {
+		return newCLIError(exitRuntimeError, err)
+	}
+	defer scanner.Close()
+
+	apiSrv := api.NewServer(Version, scanner, store)
+	apiSrv.Correlator = correlator
+	defer apiSrv.Close()
+
+	lc := transport.NewHardenedListenConfig()
+	ln, err := lc.Listen(ctx, "tcp", f.listenAddr)
+	if err != nil {
+		return newCLIError(exitRuntimeError, fmt.Errorf("listen %s: %w", f.listenAddr, err))
+	}
+	defer ln.Close()
+
+	urlStr := browserURLForAddr(ln.Addr().String())
+	fmt.Fprintf(streams.out, "qaudit interface listening at %s (press Ctrl+C to stop)\n", urlStr)
+
+	if !f.noOpen {
+		go openBrowserURL(urlStr)
+	}
+
+	srv := &http.Server{
+		Handler:           apiSrv.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	go func() {
+		<-ctx.Done()
+		apiSrv.Close()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutCtx)
+	}()
+
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return newCLIError(exitRuntimeError, err)
+	}
+	return nil
+}
+
+func browserURLForAddr(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err == nil {
+		if host == "" || host == "0.0.0.0" || host == "::" {
+			return "http://" + net.JoinHostPort("127.0.0.1", port)
+		}
+	}
+	return "http://" + addr
+}
+
+func openBrowserURL(targetURL string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", targetURL)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", targetURL)
+	default:
+		cmd = exec.Command("xdg-open", targetURL)
+	}
+	_ = cmd.Start()
 }

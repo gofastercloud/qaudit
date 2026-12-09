@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gofastercloud/qaudit/internal/ui"
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/governance"
 	"github.com/gofastercloud/qaudit/pkg/model"
@@ -27,27 +28,38 @@ type Server struct {
 	Store      *Store
 	Correlator engine.VulnCorrelator
 	MCPHandler http.Handler
+	UIHandler  http.Handler
 
 	mu     sync.RWMutex
 	mem    map[string]model.ScanResult
 	events map[string][]string
+	queue  *scanQueue
 }
 
-// NewServer constructs an HTTP/2 REST + SSE API server.
+// NewServer constructs an HTTP/2 REST + SSE API server with the embedded self-hosted UI.
 func NewServer(version string, scanner *engine.Scanner, store *Store) *Server {
 	if version == "" {
 		version = "2026.12.0-dev"
 	}
 	return &Server{
-		Version: version,
-		Scanner: scanner,
-		Store:   store,
-		mem:     make(map[string]model.ScanResult),
-		events:  make(map[string][]string),
+		Version:   version,
+		Scanner:   scanner,
+		Store:     store,
+		UIHandler: ui.Handler(),
+		mem:       make(map[string]model.ScanResult),
+		events:    make(map[string][]string),
+		queue:     newScanQueue(),
 	}
 }
 
-// Handler returns the root http.Handler serving REST, SSE, and optional MCP routes.
+// Close stops background queue workers associated with the server.
+func (s *Server) Close() {
+	if s != nil && s.queue != nil {
+		s.queue.stop()
+	}
+}
+
+// Handler returns the root http.Handler serving REST, SSE, embedded UI, and optional MCP routes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
@@ -56,18 +68,31 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/scans/{id}", s.handleGetScan)
 	mux.HandleFunc("GET /api/v1/scans/{id}/cbom", s.handleGetCBOM)
 	mux.HandleFunc("GET /api/v1/scans/{id}/sarif", s.handleGetSARIF)
+	mux.HandleFunc("GET /api/v1/scans/{id}/markdown", s.handleGetMarkdown)
 	mux.HandleFunc("GET /api/v1/scans/{id}/events", s.handleScanEvents)
+	mux.HandleFunc("POST /api/v1/queue", s.handleEnqueueScan)
+	mux.HandleFunc("GET /api/v1/queue", s.handleListQueue)
+	mux.HandleFunc("GET /api/v1/queue/events", s.handleQueueEvents)
+	mux.HandleFunc("GET /api/v1/queue/{id}", s.handleGetQueueJob)
+	mux.HandleFunc("DELETE /api/v1/queue/{id}", s.handleCancelQueueJob)
 	mux.HandleFunc("POST /api/v1/cbom/diff", s.handleDiffCBOM)
 	mux.HandleFunc("POST /api/v1/vulns/reevaluate", s.handleReevaluateKEV)
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "API endpoint not found")
+	})
 	if s.MCPHandler != nil {
 		mux.Handle("/mcp", s.MCPHandler)
 		mux.Handle("/.well-known/oauth-protected-resource", s.MCPHandler)
+	}
+	if s.UIHandler != nil {
+		mux.Handle("/", s.UIHandler)
 	}
 	return mux
 }
 
 // ListenAndServe serves HTTP/2 + HTTP/1.1 via a hardened non-MPTCP listener until ctx cancels.
 func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
+	defer s.Close()
 	lc := transport.NewHardenedListenConfig()
 	ln, err := lc.Listen(ctx, "tcp", addr)
 	if err != nil {
@@ -79,6 +104,7 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 	}
 	go func() {
 		<-ctx.Done()
+		s.Close()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutCtx)
@@ -153,6 +179,9 @@ func (s *Server) handleListScans(w http.ResponseWriter, _ *http.Request) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		if list == nil {
+			list = []model.ScanResult{}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"scans": list})
 		return
 	}
@@ -172,6 +201,14 @@ func (s *Server) handleGetScan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "scan not found")
 		return
 	}
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, reportFilename(res, "json")))
+		w.Header().Set("Content-Type", "application/json")
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(res)
+		return
+	}
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -183,12 +220,57 @@ func (s *Server) handleGetCBOM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var buf bytes.Buffer
-	if err := governance.WriteCycloneDX17(&buf, governance.CBOMOptions{SpecVersion: "1.7"}, res); err != nil {
+	if err := governance.WriteCycloneDX17(&buf, governance.CBOMOptions{SpecVersion: "1.7", ToolVersion: s.Version}, res); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, reportFilename(res, "cdx.json")))
+	}
 	w.Header().Set("Content-Type", "application/vnd.cyclonedx+json")
 	_, _ = w.Write(buf.Bytes())
+}
+
+func (s *Server) handleGetMarkdown(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	res, ok := s.loadResult(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "scan not found")
+		return
+	}
+	var buf bytes.Buffer
+	if err := WriteMarkdownReport(&buf, s.Version, res); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, reportFilename(res, "md")))
+	}
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	_, _ = w.Write(buf.Bytes())
+}
+
+func reportFilename(res model.ScanResult, ext string) string {
+	host := res.Target.FQDN
+	if host == "" {
+		host = res.Target.IP
+	}
+	if host == "" {
+		host = "target"
+	}
+	var clean strings.Builder
+	for _, r := range host {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_' {
+			clean.WriteRune(r)
+		} else {
+			clean.WriteByte('_')
+		}
+	}
+	id := res.ScanID
+	if id == "" {
+		id = "report"
+	}
+	return fmt.Sprintf("qaudit-%s-%s.%s", clean.String(), id, ext)
 }
 
 func (s *Server) handleGetSARIF(w http.ResponseWriter, r *http.Request) {
@@ -202,6 +284,9 @@ func (s *Server) handleGetSARIF(w http.ResponseWriter, r *http.Request) {
 	if err := model.WriteSARIF(&buf, s.Version, res); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, reportFilename(res, "sarif.json")))
 	}
 	w.Header().Set("Content-Type", "application/sarif+json")
 	_, _ = w.Write(buf.Bytes())

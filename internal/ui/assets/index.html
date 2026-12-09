@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>qaudit | Cryptographic Audit Console</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#report-canvas">Skip to report</a>
+
+  <header class="topbar">
+    <div class="topbar-brand">
+      <svg class="brand-mark" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true">
+        <polygon points="32,6 54,19 54,45 32,58 10,45 10,19" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round" />
+        <polygon points="32,17 45,24.5 45,39.5 32,47 19,39.5 19,24.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" opacity="0.7" />
+        <circle cx="32" cy="32" r="5" fill="currentColor" />
+      </svg>
+      <span class="brand-name">qaudit</span>
+      <span class="engine-meta" id="engine-meta" aria-live="polite">Connecting to local API</span>
+    </div>
+
+    <div class="topbar-controls">
+      <fieldset class="segmented-control" aria-label="Color theme">
+        <legend class="sr-only">Color theme</legend>
+        <label class="segment">
+          <input type="radio" name="theme" value="system" checked>
+          <span>System</span>
+        </label>
+        <label class="segment">
+          <input type="radio" name="theme" value="light">
+          <span>Light</span>
+        </label>
+        <label class="segment">
+          <input type="radio" name="theme" value="dark">
+          <span>Dark</span>
+        </label>
+      </fieldset>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="rail" aria-label="Scan queue and history">
+      <section class="scan-launcher" aria-labelledby="launcher-heading">
+        <h2 id="launcher-heading" class="rail-heading">New audit</h2>
+        <form id="scan-form" class="scan-form" novalidate>
+          <div class="field-group">
+            <label for="target-input" class="field-label">Domain or IP address</label>
+            <input
+              id="target-input"
+              name="target"
+              type="text"
+              inputmode="url"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              placeholder="example.com or 1.1.1.1"
+              required
+              aria-describedby="target-hint target-error"
+            >
+            <p id="target-hint" class="field-hint">Single domain name, IPv4, or IPv6 address.</p>
+            <p id="target-error" class="field-error" role="alert" hidden></p>
+          </div>
+
+          <div class="form-row">
+            <div class="field-group port-field">
+              <label for="port-input" class="field-label">Port</label>
+              <input
+                id="port-input"
+                name="port"
+                type="number"
+                min="1"
+                max="65535"
+                value="443"
+                list="common-ports"
+                inputmode="numeric"
+              >
+              <datalist id="common-ports">
+                <option value="443" label="HTTPS / TLS"></option>
+                <option value="8443" label="Alt TLS"></option>
+                <option value="22" label="SSH"></option>
+                <option value="25" label="SMTP STARTTLS"></option>
+                <option value="465" label="SMTPS"></option>
+                <option value="587" label="Submission"></option>
+                <option value="993" label="IMAPS"></option>
+                <option value="500" label="IKEv2"></option>
+              </datalist>
+            </div>
+            <button type="submit" id="enqueue-btn" class="btn-primary">Queue scan</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="queue-panel" aria-label="Scan queue and history">
+        <div class="panel-bar">
+          <fieldset class="segmented-control compact" aria-label="List view">
+            <legend class="sr-only">List view</legend>
+            <label class="segment">
+              <input type="radio" name="rail-view" value="queue" checked>
+              <span>Queue <span id="queue-count" class="count-num">0</span></span>
+            </label>
+            <label class="segment">
+              <input type="radio" name="rail-view" value="history">
+              <span>History <span id="history-count" class="count-num">0</span></span>
+            </label>
+          </fieldset>
+        </div>
+
+        <div id="history-search-wrap" class="rail-search" hidden>
+          <label for="history-filter" class="sr-only">Filter scan history</label>
+          <input
+            id="history-filter"
+            type="search"
+            placeholder="Filter saved scans"
+            autocomplete="off"
+          >
+        </div>
+
+        <ul id="queue-list" class="job-list" aria-live="polite"></ul>
+        <ul id="history-list" class="job-list" hidden></ul>
+      </section>
+    </aside>
+
+    <main id="report-canvas" class="report-canvas" tabindex="-1">
+      <section id="empty-state" class="empty-state" aria-labelledby="empty-heading">
+        <h1 id="empty-heading">Inspect cryptographic posture on the wire</h1>
+        <p class="empty-lead">
+          Queue a single domain name or IP address to probe post-quantum key exchange, TLS and SSH transcripts, X.509 chains, DNS cryptography, and correlated CISA KEV vulnerabilities.
+        </p>
+        <dl class="empty-facts">
+          <div>
+            <dt>Direct API execution</dt>
+            <dd>Requests enter the local FIFO queue and stream status over Server-Sent Events.</dd>
+          </div>
+          <div>
+            <dt>Structured folding</dt>
+            <dd>Critical risks surface first while deep wire transcripts, certificates, and telemetry fold cleanly until needed.</dd>
+          </div>
+          <div>
+            <dt>Five export formats</dt>
+            <dd>Download any completed audit as PDF, Markdown, JSON, CycloneDX 1.7 CBOM, or SARIF 2.1.0.</dd>
+          </div>
+        </dl>
+
+        <section id="recent-audits" class="recent-audits" aria-labelledby="recent-audits-heading" hidden>
+          <h2 id="recent-audits-heading" class="recent-audits-heading">Recent audits</h2>
+          <ul id="recent-audits-list" class="recent-audits-list"></ul>
+        </section>
+      </section>
+
+      <article id="report-view" class="report-view" hidden>
+        <header class="report-header">
+          <div class="report-title-block">
+            <h1 id="report-target" class="report-target"></h1>
+            <p id="report-meta" class="report-meta"></p>
+          </div>
+
+          <div class="report-actions">
+            <div id="endpoint-switcher-wrap" class="endpoint-switcher" hidden>
+              <label for="endpoint-select" class="sr-only">Resolved IP endpoint</label>
+              <select id="endpoint-select" class="native-select"></select>
+            </div>
+
+            <button type="button" id="rescan-btn" class="btn-secondary">Re-scan</button>
+
+            <button
+              type="button"
+              class="btn-secondary"
+              popovertarget="export-menu"
+              id="export-trigger"
+              aria-haspopup="menu"
+            >
+              Export report
+            </button>
+
+            <div id="export-menu" class="export-popover" popover="auto" role="menu" aria-label="Export report formats">
+              <button type="button" class="menu-item" role="menuitem" data-export="pdf">
+                <span class="menu-title">PDF document</span>
+                <span class="menu-desc">Print-ready executive report</span>
+              </button>
+              <button type="button" class="menu-item" role="menuitem" data-export="markdown">
+                <span class="menu-title">Markdown (.md)</span>
+                <span class="menu-desc">Structured summary and findings</span>
+              </button>
+              <button type="button" class="menu-item" role="menuitem" data-export="json">
+                <span class="menu-title">Raw JSON (.json)</span>
+                <span class="menu-desc">Complete wire transcript and model</span>
+              </button>
+              <button type="button" class="menu-item" role="menuitem" data-export="cyclonedx">
+                <span class="menu-title">CycloneDX 1.7 CBOM</span>
+                <span class="menu-desc">Cryptographic bill of materials</span>
+              </button>
+              <button type="button" class="menu-item" role="menuitem" data-export="sarif">
+                <span class="menu-title">SARIF 2.1.0 (.sarif.json)</span>
+                <span class="menu-desc">Static analysis results format</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <section class="summary-strip" id="summary-strip" aria-label="Executive posture summary"></section>
+
+        <nav class="report-toolbar" aria-label="Report sections and filters">
+          <div class="jump-links" id="jump-links">
+            <a href="#sec-vulns">Vulnerabilities</a>
+            <a href="#sec-findings">Findings</a>
+            <a href="#sec-protocol">Protocol</a>
+            <a href="#sec-certs">Certificates</a>
+            <a href="#sec-dns">DNS</a>
+            <a href="#sec-telemetry">Telemetry</a>
+          </div>
+          <div class="toolbar-right">
+            <label for="report-search" class="sr-only">Filter report content</label>
+            <input id="report-search" type="search" class="toolbar-search" placeholder="Filter findings or fields">
+            <button type="button" id="toggle-fold-btn" class="text-action">Expand all</button>
+          </div>
+        </nav>
+
+        <div id="report-sections" class="report-sections"></div>
+      </article>
+    </main>
+  </div>
+
+  <output id="status-toast" class="toast" aria-live="polite" hidden></output>
+</body>
+</html>

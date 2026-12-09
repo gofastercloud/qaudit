@@ -79,6 +79,7 @@ func main() {
 		gentle       = flag.Bool("gentle", false, "Enable gentle per-IP concurrency throttling")
 		kevURL       = flag.String("kev-url", compiler.CISAKEVFeedURL, "CISA KEV feed URL for daily 13:45 UTC sync")
 		epssURL      = flag.String("epss-url", compiler.EmpiricalSecurityEPSSURL, "EPSS CSV.gz URL for daily 13:45 UTC sync")
+		noUI         = flag.Bool("no-ui", false, "Disable the embedded self-hosted web interface on --listen")
 	)
 	flag.Parse()
 
@@ -144,6 +145,9 @@ func main() {
 
 	apiSrv := api.NewServer(Version, scanner, store)
 	apiSrv.Correlator = holder
+	if *noUI {
+		apiSrv.UIHandler = nil
+	}
 
 	rpcHandler := &rpc.Handler{
 		Version: Version,
@@ -208,7 +212,7 @@ func main() {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			logger.Info("REST/SSE HTTP/2 listening", "addr", *listenAddr)
+			logger.Info("REST/SSE HTTP/2 listening", "addr", *listenAddr, "ui_enabled", !*noUI)
 			if err := apiSrv.ListenAndServe(ctx, *listenAddr); err != nil {
 				errCh <- fmt.Errorf("rest-api: %w", err)
 			}

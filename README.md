@@ -35,6 +35,9 @@ make test-fips
 
 # Scan an endpoint with Five Eyes PQC + WebPKI policies and emit CycloneDX 1.7 CBOM
 ./build/qaudit scan example.com --policy cabf-2026,chrome-164,nist-ir-8547 --format cbom17
+
+# Launch the self-hosted web interface and local API (or use `qaudit --ui`)
+./build/qaudit ui
 ```
 
 Or run the FlightDeck verification script directly:

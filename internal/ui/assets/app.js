@@ -1,0 +1,1483 @@
+const SEV_RANK = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1, INFO: 0 };
+
+const state = {
+  jobs: [],
+  history: [],
+  activeScanId: null,
+  activeScan: null,
+  activeJobScanIds: [],
+  railView: "queue",
+  findingSeverity: "ALL",
+  findingPolicy: "ALL",
+  reportQuery: "",
+  allExpanded: false,
+  pendingAutoSelectJobId: null,
+};
+
+const els = {
+  engineMeta: document.getElementById("engine-meta"),
+  scanForm: document.getElementById("scan-form"),
+  targetInput: document.getElementById("target-input"),
+  portInput: document.getElementById("port-input"),
+  targetError: document.getElementById("target-error"),
+  enqueueBtn: document.getElementById("enqueue-btn"),
+  queueCount: document.getElementById("queue-count"),
+  historyCount: document.getElementById("history-count"),
+  queueList: document.getElementById("queue-list"),
+  historyList: document.getElementById("history-list"),
+  historySearchWrap: document.getElementById("history-search-wrap"),
+  historyFilter: document.getElementById("history-filter"),
+  emptyState: document.getElementById("empty-state"),
+  recentAudits: document.getElementById("recent-audits"),
+  recentAuditsList: document.getElementById("recent-audits-list"),
+  reportView: document.getElementById("report-view"),
+  reportTarget: document.getElementById("report-target"),
+  reportMeta: document.getElementById("report-meta"),
+  endpointSwitcherWrap: document.getElementById("endpoint-switcher-wrap"),
+  endpointSelect: document.getElementById("endpoint-select"),
+  rescanBtn: document.getElementById("rescan-btn"),
+  exportTrigger: document.getElementById("export-trigger"),
+  exportMenu: document.getElementById("export-menu"),
+  summaryStrip: document.getElementById("summary-strip"),
+  jumpLinks: document.getElementById("jump-links"),
+  reportSearch: document.getElementById("report-search"),
+  toggleFoldBtn: document.getElementById("toggle-fold-btn"),
+  reportSections: document.getElementById("report-sections"),
+  toast: document.getElementById("status-toast"),
+};
+
+function esc(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function caretSvg() {
+  return `<svg class="disclosure-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8L6 12.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+
+let toastTimer = null;
+function showToast(message) {
+  els.toast.textContent = message;
+  els.toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    els.toast.hidden = true;
+  }, 3200);
+}
+
+function initTheme() {
+  const saved = localStorage.getItem("qaudit-theme") || "system";
+  applyTheme(saved);
+  document.querySelectorAll('input[name="theme"]').forEach((radio) => {
+    radio.checked = radio.value === saved;
+    radio.addEventListener("change", () => {
+      if (radio.checked) {
+        applyTheme(radio.value);
+        localStorage.setItem("qaudit-theme", radio.value);
+      }
+    });
+  });
+}
+
+function applyTheme(mode) {
+  if (mode === "light" || mode === "dark") {
+    document.documentElement.dataset.theme = mode;
+  } else {
+    delete document.documentElement.dataset.theme;
+  }
+}
+
+async function fetchHealth() {
+  try {
+    const res = await fetch("/healthz");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const fips = data.fips_enforced ? "FIPS 140-3 enforced" : "Standard crypto";
+    els.engineMeta.textContent = `${data.version || "dev"} / ${fips}`;
+  } catch {
+    els.engineMeta.textContent = "API unreachable";
+  }
+}
+
+async function fetchHistory() {
+  try {
+    const res = await fetch("/api/v1/scans");
+    if (!res.ok) return;
+    const data = await res.json();
+    const scans = Array.isArray(data.scans) ? data.scans : [];
+    scans.sort((a, b) => new Date(b.started_at || 0) - new Date(a.started_at || 0));
+    state.history = scans;
+    els.historyCount.textContent = String(scans.length);
+    renderHistoryList();
+    renderRecentAudits();
+  } catch {
+    // Keep existing list on transient error.
+  }
+}
+
+async function fetchQueue() {
+  try {
+    const res = await fetch("/api/v1/queue");
+    if (!res.ok) return;
+    const data = await res.json();
+    state.jobs = Array.isArray(data.jobs) ? data.jobs : [];
+    renderQueueList();
+  } catch {
+    // SSE will recover when available.
+  }
+}
+
+function connectQueueEvents() {
+  if (typeof EventSource === "undefined") {
+    setInterval(fetchQueue, 2500);
+    return;
+  }
+  let hadConnection = false;
+  const es = new EventSource("/api/v1/queue/events");
+  es.onopen = () => {
+    fetchHealth();
+    if (hadConnection) {
+      fetchQueue();
+      fetchHistory();
+    }
+    hadConnection = true;
+  };
+  es.onerror = () => {
+    els.engineMeta.textContent = "Reconnecting to local API";
+  };
+  es.addEventListener("queue_snapshot", (ev) => {
+    try {
+      const data = JSON.parse(ev.data);
+      state.jobs = Array.isArray(data.jobs) ? data.jobs : [];
+      renderQueueList();
+    } catch {
+      // ignore malformed frame
+    }
+  });
+  es.addEventListener("job_updated", (ev) => {
+    try {
+      const job = JSON.parse(ev.data);
+      upsertJob(job);
+      if (job.status === "completed") {
+        fetchHistory();
+        if (state.pendingAutoSelectJobId === job.id || !state.activeScanId) {
+          state.pendingAutoSelectJobId = null;
+          loadScan(job.scan_id, job.scan_ids || []);
+        }
+      }
+    } catch {
+      // ignore malformed frame
+    }
+  });
+}
+
+function upsertJob(job) {
+  const idx = state.jobs.findIndex((j) => j.id === job.id);
+  if (idx >= 0) {
+    state.jobs[idx] = job;
+  } else {
+    state.jobs.unshift(job);
+  }
+  renderQueueList();
+}
+
+function hasInlinePort(raw) {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("[")) {
+    const closeIdx = trimmed.indexOf("]");
+    return closeIdx > 0 && trimmed.slice(closeIdx + 1).startsWith(":");
+  }
+  const firstColon = trimmed.indexOf(":");
+  return firstColon > 0 && firstColon === trimmed.lastIndexOf(":");
+}
+
+function validateTargetClient(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) return "Enter a single domain name or IP address.";
+  if (/[\s,;]/.test(trimmed)) return "Enter one target at a time (no spaces or commas).";
+  if (trimmed.includes("://")) return "Enter a bare domain or IP without http:// or https://.";
+  if (trimmed.includes("/")) return "CIDR ranges and URL paths are not supported yet.";
+  if (trimmed.startsWith("[")) {
+    const closeIdx = trimmed.indexOf("]");
+    if (closeIdx <= 1) return "Enter a valid bracketed IPv6 address such as [::1].";
+    const rest = trimmed.slice(closeIdx + 1);
+    if (rest !== "") {
+      if (!rest.startsWith(":")) return "Invalid IPv6 target format.";
+      const portNum = Number(rest.slice(1));
+      if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+        return "Inline port must be between 1 and 65535.";
+      }
+    }
+  } else if (hasInlinePort(trimmed)) {
+    const portNum = Number(trimmed.slice(trimmed.lastIndexOf(":") + 1));
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+      return "Inline port must be between 1 and 65535.";
+    }
+  }
+  return "";
+}
+
+async function handleFormSubmit(ev) {
+  ev.preventDefault();
+  const rawTarget = els.targetInput.value.trim();
+  const portVal = parseInt(els.portInput.value, 10) || 443;
+
+  const clientErr = validateTargetClient(rawTarget);
+  if (clientErr) {
+    showFormError(clientErr);
+    return;
+  }
+  const useInlinePort = hasInlinePort(rawTarget);
+  if (!useInlinePort && (portVal < 1 || portVal > 65535)) {
+    showFormError("Port must be between 1 and 65535.");
+    return;
+  }
+  showFormError("");
+
+  els.enqueueBtn.disabled = true;
+  try {
+    const res = await fetch("/api/v1/queue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target: rawTarget, port: useInlinePort ? 0 : portVal }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showFormError(data.error || `Failed to queue scan (HTTP ${res.status}).`);
+      return;
+    }
+    state.pendingAutoSelectJobId = data.id;
+    upsertJob(data);
+    els.targetInput.value = "";
+    switchRailView("queue");
+    showToast(`Queued ${data.target}:${data.port}`);
+  } catch (err) {
+    showFormError(`Request failed: ${err.message}`);
+  } finally {
+    els.enqueueBtn.disabled = false;
+  }
+}
+
+function showFormError(msg) {
+  if (!msg) {
+    els.targetError.hidden = true;
+    els.targetError.textContent = "";
+    els.targetInput.removeAttribute("aria-invalid");
+  } else {
+    els.targetError.hidden = false;
+    els.targetError.textContent = msg;
+    els.targetInput.setAttribute("aria-invalid", "true");
+  }
+}
+
+async function cancelJob(jobId, ev) {
+  ev.stopPropagation();
+  try {
+    const res = await fetch(`/api/v1/queue/${encodeURIComponent(jobId)}`, { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || "Unable to cancel job");
+      return;
+    }
+    upsertJob(data);
+    showToast("Queued scan cancelled");
+  } catch {
+    showToast("Failed to cancel scan");
+  }
+}
+
+function switchRailView(view) {
+  state.railView = view;
+  document.querySelectorAll('input[name="rail-view"]').forEach((r) => {
+    r.checked = r.value === view;
+  });
+  els.queueList.hidden = view !== "queue";
+  els.historyList.hidden = view !== "history";
+  els.historySearchWrap.hidden = view !== "history";
+}
+
+function severityClass(sev) {
+  const s = String(sev || "").toUpperCase();
+  if (s === "CRITICAL") return "sev-critical";
+  if (s === "HIGH") return "sev-high";
+  if (s === "MEDIUM") return "sev-medium";
+  if (s === "LOW" || s === "INFO") return "sev-low";
+  return "sev-pass";
+}
+
+function formatRelTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function bindInteractiveRow(el, onActivate) {
+  el.addEventListener("click", (ev) => {
+    if (ev.target.closest("button")) return;
+    onActivate();
+  });
+  el.addEventListener("keydown", (ev) => {
+    if (ev.target.closest("button")) return;
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      onActivate();
+    }
+  });
+}
+
+function renderRecentAudits() {
+  if (!els.recentAudits || !els.recentAuditsList) return;
+  const recent = state.history.slice(0, 6);
+  if (recent.length === 0) {
+    els.recentAudits.hidden = true;
+    els.recentAuditsList.innerHTML = "";
+    return;
+  }
+  els.recentAudits.hidden = false;
+  els.recentAuditsList.innerHTML = recent
+    .map((scan) => {
+      const host = scan.target?.fqdn || scan.target?.ip || "unknown";
+      const port = scan.target?.port || 443;
+      const findings = scan.summary?.total_findings || 0;
+      const sev = scan.summary?.max_severity || "INFO";
+      const cls = findings > 0 ? severityClass(sev) : "sev-pass";
+      const label = findings > 0 ? `${sev} (${findings})` : "Pass";
+      const timeText = formatRelTime(scan.completed_at || scan.started_at);
+      return `<li class="recent-audit-row" data-recent-scan-id="${esc(scan.scan_id)}" tabindex="0" role="button" aria-label="Open audit for ${esc(host)}:${esc(port)}">
+        <div class="recent-audit-main">
+          <span class="recent-audit-target mono">${esc(host)}:${esc(port)}</span>
+          <span class="recent-audit-meta">${esc(timeText)}</span>
+        </div>
+        <span class="status-pill ${cls}">${esc(label)}</span>
+      </li>`;
+    })
+    .join("");
+
+  els.recentAuditsList.querySelectorAll("[data-recent-scan-id]").forEach((li) => {
+    bindInteractiveRow(li, () => loadScan(li.dataset.recentScanId, []));
+  });
+}
+
+function formatDurationNs(ns) {
+  if (!Number.isFinite(ns) || ns <= 0) return "0s";
+  const totalSec = Math.round(ns / 1e9);
+  if (totalSec < 60) return `${totalSec}s`;
+  if (totalSec >= 86400 && totalSec % 86400 === 0 && totalSec / 86400 > 3) {
+    return `${totalSec / 86400}d`;
+  }
+  if (totalSec >= 3600 && totalSec % 3600 === 0) {
+    return `${totalSec / 3600}h`;
+  }
+  if (totalSec >= 60 && totalSec % 60 === 0 && totalSec < 3600) {
+    return `${totalSec / 60}m`;
+  }
+  if (totalSec >= 3600) {
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  }
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return s > 0 ? `${m}m ${s}s` : `${m}m`;
+}
+
+function formatEvidenceTier(tier) {
+  const map = {
+    1: "Tier 1 (Wire confirmed)",
+    2: "Tier 2A (Distro vulnerable)",
+    3: "Tier 2B (Backport patched)",
+    4: "Tier 2C (Env mismatch)",
+    5: "Tier 2D (Feature gated)",
+    6: "Tier 3 (Upstream inferred)",
+  };
+  return map[tier] || (tier ? `Tier ${tier}` : "");
+}
+
+function renderQueueList() {
+  const activeCount = state.jobs.filter((j) => j.status === "queued" || j.status === "running").length;
+  els.queueCount.textContent = String(activeCount > 0 ? activeCount : state.jobs.length);
+
+  if (state.jobs.length === 0) {
+    els.queueList.innerHTML = `<li class="job-empty">No scans queued yet. Enter a domain or IP above to start.</li>`;
+    return;
+  }
+
+  els.queueList.innerHTML = state.jobs
+    .map((job) => {
+      const selected = job.scan_id && job.scan_id === state.activeScanId;
+      let statusBadge = "";
+      let subRight = formatRelTime(job.created_at);
+
+      if (job.status === "queued") {
+        statusBadge = `<span class="status-pill sev-low">Queued #${esc(job.position || 1)}</span>`;
+        subRight = `<button type="button" class="job-cancel" data-cancel-id="${esc(job.id)}">Cancel</button>`;
+      } else if (job.status === "running") {
+        statusBadge = `<span class="status-pill sev-medium">Scanning</span>`;
+      } else if (job.status === "completed") {
+        const sev = job.summary?.max_severity || "INFO";
+        const label = job.summary?.total_findings > 0 ? `${sev} (${job.summary.total_findings})` : "Pass";
+        const cls = job.summary?.total_findings > 0 ? severityClass(sev) : "sev-pass";
+        statusBadge = `<span class="status-pill ${cls}">${esc(label)}</span>`;
+        subRight = `${job.summary?.duration_ms ?? 0} ms`;
+      } else if (job.status === "failed") {
+        statusBadge = `<span class="status-pill sev-critical">Failed</span>`;
+      } else if (job.status === "cancelled") {
+        statusBadge = `<span class="status-pill sev-low">Cancelled</span>`;
+      }
+
+      const progress = job.status === "running" ? `<progress class="job-progress" aria-label="Scanning in progress"></progress>` : "";
+      const errLine = job.error ? `<div class="field-error">${esc(job.error)}</div>` : "";
+      const clickable = job.status === "completed" && job.scan_id
+        ? `data-scan-id="${esc(job.scan_id)}" data-job-id="${esc(job.id)}" tabindex="0" role="button" aria-label="Open report for ${esc(job.target)}:${esc(job.port)}"`
+        : "";
+
+      return `<li class="job-item" ${clickable} aria-current="${selected ? "true" : "false"}">
+        <div class="job-top">
+          <span class="job-target mono">${esc(job.target)}:${esc(job.port)}</span>
+          ${statusBadge}
+        </div>
+        <div class="job-sub">
+          <span>${esc(job.status === "completed" && job.summary?.target_count > 1 ? `${job.summary.target_count} endpoints` : job.id)}</span>
+          <span>${subRight}</span>
+        </div>
+        ${progress}
+        ${errLine}
+      </li>`;
+    })
+    .join("");
+
+  els.queueList.querySelectorAll("[data-cancel-id]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => cancelJob(btn.dataset.cancelId, ev));
+  });
+  els.queueList.querySelectorAll("[data-scan-id]").forEach((li) => {
+    bindInteractiveRow(li, () => {
+      const job = state.jobs.find((j) => j.id === li.dataset.jobId);
+      loadScan(li.dataset.scanId, job?.scan_ids || []);
+    });
+  });
+}
+
+function renderHistoryList() {
+  const q = (els.historyFilter.value || "").trim().toLowerCase();
+  const filtered = state.history.filter((s) => {
+    if (!q) return true;
+    const hay = `${s.target?.fqdn || ""} ${s.target?.ip || ""} ${s.scan_id || ""}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (filtered.length === 0) {
+    els.historyList.innerHTML = `<li class="job-empty">${q ? "No matching scans in history." : "No saved scans yet."}</li>`;
+    return;
+  }
+
+  els.historyList.innerHTML = filtered
+    .map((scan) => {
+      const host = scan.target?.fqdn || scan.target?.ip || "unknown";
+      const port = scan.target?.port || 443;
+      const findings = scan.summary?.total_findings || 0;
+      const sev = scan.summary?.max_severity || "INFO";
+      const cls = findings > 0 ? severityClass(sev) : "sev-pass";
+      const label = findings > 0 ? `${sev} (${findings})` : "Pass";
+      const selected = scan.scan_id === state.activeScanId;
+
+      return `<li class="job-item" data-history-scan-id="${esc(scan.scan_id)}" tabindex="0" role="button" aria-label="Open saved report for ${esc(host)}:${esc(port)}" aria-current="${selected ? "true" : "false"}">
+        <div class="job-top">
+          <span class="job-target mono">${esc(host)}:${esc(port)}</span>
+          <span class="status-pill ${cls}">${esc(label)}</span>
+        </div>
+        <div class="job-sub">
+          <span class="mono">${esc(scan.target?.ip || "")}</span>
+          <span>${esc(formatRelTime(scan.completed_at || scan.started_at))}</span>
+        </div>
+      </li>`;
+    })
+    .join("");
+
+  els.historyList.querySelectorAll("[data-history-scan-id]").forEach((li) => {
+    bindInteractiveRow(li, () => loadScan(li.dataset.historyScanId, []));
+  });
+}
+
+function getScanIdFromHash() {
+  const m = /^#scan=(.+)$/.exec(window.location.hash || "");
+  return m ? decodeURIComponent(m[1]) : "";
+}
+
+function syncHash(scanId) {
+  const next = scanId ? `#scan=${encodeURIComponent(scanId)}` : "";
+  if (window.location.hash !== next) {
+    history.replaceState(null, "", next || window.location.pathname + window.location.search);
+  }
+}
+
+async function loadScan(scanId, siblingScanIds = []) {
+  if (!scanId) return;
+  try {
+    const res = await fetch(`/api/v1/scans/${encodeURIComponent(scanId)}`);
+    if (!res.ok) {
+      showToast("Failed to load scan report");
+      return;
+    }
+    const scan = await res.json();
+    state.activeScanId = scan.scan_id;
+    state.activeScan = scan;
+    syncHash(scan.scan_id);
+    if (siblingScanIds.length > 0) {
+      state.activeJobScanIds = siblingScanIds;
+    } else if (!state.activeJobScanIds.includes(scanId)) {
+      state.activeJobScanIds = [scanId];
+    }
+    state.findingSeverity = "ALL";
+    state.findingPolicy = "ALL";
+    state.reportQuery = "";
+    state.allExpanded = false;
+    els.reportSearch.value = "";
+    els.toggleFoldBtn.textContent = "Expand all";
+
+    renderQueueList();
+    renderHistoryList();
+    renderReport();
+  } catch {
+    showToast("Error loading scan report");
+  }
+}
+
+function getPqcStatus(tx) {
+  if (!tx) return { label: "Not observed", cls: "sev-low", detail: "No handshake transcript" };
+  if (tx.tls) {
+    if (tx.tls.pqc_supported_groups?.length) {
+      return {
+        label: "ML-KEM ready",
+        cls: "sev-pass",
+        detail: tx.tls.pqc_supported_groups.join(", "),
+      };
+    }
+    if (tx.tls.middlebox_pqc_clienthello_drop) {
+      return {
+        label: "Middlebox drop",
+        cls: "sev-high",
+        detail: "PQC ClientHello dropped in transit",
+      };
+    }
+    if (tx.tls.obsolete_draft_kyber_only) {
+      return {
+        label: "Draft Kyber only",
+        cls: "sev-medium",
+        detail: "Upgrade to NIST ML-KEM",
+      };
+    }
+    return {
+      label: "Classical only",
+      cls: "sev-medium",
+      detail: tx.tls.negotiated_group || "No PQC key share",
+    };
+  }
+  if (tx.ssh) {
+    if (tx.ssh.pqc_kex?.length) {
+      return { label: "PQC KEX ready", cls: "sev-pass", detail: tx.ssh.pqc_kex.join(", ") };
+    }
+    return { label: "Classical SSH", cls: "sev-medium", detail: "No ML-KEM KEX observed" };
+  }
+  if (tx.quic) {
+    if (tx.quic.pqc_supported_groups?.length) {
+      return { label: "ML-KEM ready", cls: "sev-pass", detail: tx.quic.pqc_supported_groups.join(", ") };
+    }
+    return { label: "Classical QUIC", cls: "sev-medium", detail: tx.quic.negotiated_group || "No PQC group" };
+  }
+  return { label: "Not observed", cls: "sev-low", detail: "No PQC key exchange" };
+}
+
+function renderReport() {
+  const scan = state.activeScan;
+  if (!scan) {
+    els.emptyState.hidden = false;
+    els.reportView.hidden = true;
+    renderRecentAudits();
+    return;
+  }
+
+  els.emptyState.hidden = true;
+  els.reportView.hidden = false;
+
+  const targetHost = scan.target?.fqdn || scan.target?.ip || "Unknown target";
+  const targetPort = scan.target?.port || 443;
+  els.reportTarget.textContent = `${targetHost}:${targetPort}`;
+
+  const metaParts = [];
+  if (scan.target?.fqdn && scan.target?.ip) metaParts.push(`IP ${scan.target.ip}`);
+  if (scan.target?.transport) metaParts.push(scan.target.transport.toUpperCase());
+  if (scan.summary?.duration_ms != null) metaParts.push(`${scan.summary.duration_ms} ms`);
+  if (scan.completed_at) metaParts.push(new Date(scan.completed_at).toLocaleString());
+  metaParts.push(`ID ${scan.scan_id}`);
+  els.reportMeta.textContent = metaParts.join(" · ");
+
+  // Multi-endpoint switcher if domain resolved to multiple IPs
+  if (state.activeJobScanIds.length > 1) {
+    els.endpointSwitcherWrap.hidden = false;
+    els.endpointSelect.innerHTML = state.activeJobScanIds
+      .map((id, idx) => {
+        const saved = state.history.find((h) => h.scan_id === id);
+        const label = saved?.target?.ip ? `${saved.target.ip} (${id})` : `Endpoint ${idx + 1} (${id})`;
+        return `<option value="${esc(id)}" ${id === scan.scan_id ? "selected" : ""}>${esc(label)}</option>`;
+      })
+      .join("");
+  } else {
+    els.endpointSwitcherWrap.hidden = true;
+  }
+
+  renderSummaryStrip(scan);
+  renderSections(scan);
+}
+
+function renderSummaryStrip(scan) {
+  const findings = scan.findings || [];
+  const vulns = scan.vulnerabilities || [];
+  const activeKEV = vulns.filter((v) => v.kev && !v.suppressed).length;
+  const maxSev = findings.length > 0 ? scan.summary?.max_severity || "INFO" : "PASS";
+  const verdictCls = findings.length > 0 ? severityClass(maxSev) : "sev-pass";
+  const verdictLabel = findings.length > 0 ? maxSev : "Pass";
+  const pqc = getPqcStatus(scan.transcript);
+
+  const sevCounts = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
+    .map((k) => {
+      const n = scan.summary?.by_severity?.[k] || 0;
+      return n > 0 ? `${n} ${k.toLowerCase()}` : null;
+    })
+    .filter(Boolean)
+    .join(", ");
+
+  els.summaryStrip.innerHTML = `
+    <div class="summary-cell">
+      <span class="summary-label">Posture verdict</span>
+      <span class="summary-value"><span class="status-pill ${verdictCls}">${esc(verdictLabel)}</span></span>
+      <span class="summary-detail">${esc(scan.target?.transport?.toUpperCase() || "TLS")} endpoint</span>
+    </div>
+    <div class="summary-cell">
+      <span class="summary-label">Post-quantum readiness</span>
+      <span class="summary-value"><span class="status-pill ${pqc.cls}">${esc(pqc.label)}</span></span>
+      <span class="summary-detail mono">${esc(pqc.detail)}</span>
+    </div>
+    <div class="summary-cell">
+      <span class="summary-label">Policy findings</span>
+      <span class="summary-value">${findings.length}</span>
+      <span class="summary-detail">${esc(sevCounts || "No policy violations")}</span>
+    </div>
+    <div class="summary-cell">
+      <span class="summary-label">Correlated CVEs</span>
+      <span class="summary-value">${vulns.length}</span>
+      <span class="summary-detail">${activeKEV > 0 ? `${activeKEV} active CISA KEV` : "No active KEV matched"}</span>
+    </div>
+  `;
+}
+
+function renderSections(scan) {
+  const q = state.reportQuery.trim().toLowerCase();
+  const html = [
+    renderVulnsSection(scan, q),
+    renderFindingsSection(scan, q),
+    renderProtocolSection(scan, q),
+    renderCertsSection(scan, q),
+    renderDnsSection(scan, q),
+    renderTelemetrySection(scan, q),
+    renderRawJsonSection(scan),
+  ].join("");
+
+  els.reportSections.innerHTML = html;
+  bindSectionControls(scan);
+}
+
+function renderVulnsSection(scan, query) {
+  const all = scan.vulnerabilities || [];
+  const filtered = all.filter((v) => !query || JSON.stringify(v).toLowerCase().includes(query));
+  const active = filtered.filter((v) => !v.suppressed);
+  const suppressed = filtered.filter((v) => v.suppressed);
+
+  active.sort((a, b) => {
+    const ka = a.kev ? 1 : 0;
+    const kb = b.kev ? 1 : 0;
+    if (ka !== kb) return kb - ka;
+    const ca = Math.max(a.cvss_v4 || 0, a.cvss_v3 || 0);
+    const cb = Math.max(b.cvss_v4 || 0, b.cvss_v3 || 0);
+    return cb - ca;
+  });
+
+  const openAttr = active.length > 0 || (query && filtered.length > 0) || state.allExpanded ? "open" : "";
+  const countText = active.length > 0 ? `${active.length} active` : all.length > 0 ? `${all.length} suppressed` : "0 matched";
+
+  const renderVulnRow = (v) => {
+    const cvss = Math.max(v.cvss_v4 || 0, v.cvss_v3 || 0);
+    const sevCls = v.kev ? "sev-critical" : cvss >= 9 ? "sev-critical" : cvss >= 7 ? "sev-high" : cvss >= 4 ? "sev-medium" : "sev-low";
+    const badge = v.kev ? "CISA KEV" : cvss > 0 ? `CVSS ${cvss.toFixed(1)}` : v.vex_state || "Matched";
+    const epssText = v.epss ? `EPSS ${(v.epss.score * 100).toFixed(1)}%` : "";
+    const tierLabel = formatEvidenceTier(v.evidence_tier);
+    const confidenceText = Number.isFinite(v.confidence) && v.confidence > 0 ? `${Math.round(v.confidence * 100)}%` : "";
+    const slas = (v.applicable_slas || [])
+      .map((s) => {
+        const parts = [`mitigate ${formatDurationNs(s.mitigation_window)}`, `fix ${formatDurationNs(s.permanent_fix_window)}`];
+        if (s.forensic_hold_pre_patch) parts.push("Forensic hold required");
+        return `${s.framework}${s.control_id ? ` ${s.control_id}` : ""} (${parts.join(", ")})`;
+      })
+      .join("; ");
+
+    return `<details class="item-fold" ${state.allExpanded ? "open" : ""}>
+      <summary>
+        <span class="status-pill ${sevCls}">${esc(badge)}</span>
+        <span class="item-title mono">${esc(v.cve_id)} ${v.component_name ? `· ${esc(v.component_name)}` : ""}</span>
+        <span class="item-meta">${esc(epssText || v.vex_state || "")}</span>
+        ${caretSvg()}
+      </summary>
+      <div class="item-detail">
+        ${v.kev ? `<p class="detail-prose"><strong>CISA KEV action:</strong> ${esc(v.kev.required_action)} (Due ${esc(v.kev.due_date)}, Ransomware: ${esc(v.kev.known_ransomware_campaign_use || "Unknown")})</p>` : ""}
+        ${v.vex_detail ? `<p class="detail-prose">${esc(v.vex_detail)}</p>` : ""}
+        <dl class="detail-kv">
+          <dt>VEX state</dt><dd>${esc(v.vex_state || "affected")} ${v.vex_justification ? `(${esc(v.vex_justification)})` : ""}</dd>
+          ${tierLabel ? `<dt>Evidence tier</dt><dd>${esc(tierLabel)}</dd>` : ""}
+          ${confidenceText ? `<dt>Confidence</dt><dd>${esc(confidenceText)}</dd>` : ""}
+          ${v.source_name ? `<dt>Source</dt><dd>${esc(v.source_name)}</dd>` : ""}
+          ${v.aliases?.length ? `<dt>Aliases</dt><dd class="mono">${esc(v.aliases.join(", "))}</dd>` : ""}
+          ${v.matched_cpe ? `<dt>Matched CPE</dt><dd class="mono">${esc(v.matched_cpe)}</dd>` : ""}
+          ${v.matched_purl ? `<dt>Matched PURL</dt><dd class="mono">${esc(v.matched_purl)}</dd>` : ""}
+          ${v.cwes?.length ? `<dt>CWEs</dt><dd class="mono">${esc(v.cwes.join(", "))}</dd>` : ""}
+          ${v.ssvc ? `<dt>SSVC</dt><dd>Exploitation: ${esc(v.ssvc.exploitation)}, Automatable: ${esc(v.ssvc.automatable)}, Impact: ${esc(v.ssvc.technical_impact)}</dd>` : ""}
+          ${slas ? `<dt>Regulatory SLAs</dt><dd>${esc(slas)}</dd>` : ""}
+        </dl>
+      </div>
+    </details>`;
+  };
+
+  let body = "";
+  if (scan.vuln_db_warning) {
+    body += `<p class="vuln-warning-banner">${esc(scan.vuln_db_warning)}</p>`;
+  }
+  if (active.length === 0 && suppressed.length === 0) {
+    body += `<p class="muted-note">${query ? "No vulnerabilities match the current filter." : "No correlated vulnerabilities detected for this endpoint."}</p>`;
+  } else {
+    if (active.length > 0) {
+      body += `<div class="row-stack">${active.map(renderVulnRow).join("")}</div>`;
+    }
+    if (suppressed.length > 0) {
+      body += `<details class="sub-fold" ${state.allExpanded ? "open" : ""}>
+        <summary><span>Suppressed or not-affected CVEs (${suppressed.length})</span>${caretSvg()}</summary>
+        <div class="sub-fold-body"><div class="row-stack">${suppressed.map(renderVulnRow).join("")}</div></div>
+      </details>`;
+    }
+  }
+
+  return `<details class="report-section" id="sec-vulns" ${openAttr}>
+    <summary>
+      <div class="section-title-wrap">
+        <h2>Vulnerabilities &amp; CISA KEV</h2>
+        <span class="section-count">${esc(countText)}</span>
+      </div>
+      ${caretSvg()}
+    </summary>
+    <div class="section-body">${body}</div>
+  </details>`;
+}
+
+function renderFindingsSection(scan, query) {
+  const all = [...(scan.findings || [])].sort((a, b) => {
+    const d = (SEV_RANK[b.severity] ?? 0) - (SEV_RANK[a.severity] ?? 0);
+    return d !== 0 ? d : String(a.rule_id || "").localeCompare(String(b.rule_id || ""));
+  });
+
+  const policies = [...new Set(all.map((f) => f.policy).filter(Boolean))].sort();
+
+  const filtered = all.filter((f) => {
+    if (state.findingSeverity !== "ALL" && f.severity !== state.findingSeverity) return false;
+    if (state.findingPolicy !== "ALL" && f.policy !== state.findingPolicy) return false;
+    if (query && !JSON.stringify(f).toLowerCase().includes(query)) return false;
+    return true;
+  });
+
+  const openAttr = all.length > 0 || (query && filtered.length > 0) || state.allExpanded ? "open" : "";
+  const sevOptions = ["ALL", "CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
+
+  const filterBar = all.length > 0 ? `
+    <div class="filter-bar">
+      <fieldset class="segmented-control" aria-label="Filter findings by severity">
+        <legend class="sr-only">Severity filter</legend>
+        ${sevOptions
+          .map(
+            (sev) => `<label class="segment">
+              <input type="radio" name="finding-sev" value="${sev}" ${state.findingSeverity === sev ? "checked" : ""}>
+              <span>${sev === "ALL" ? "All" : sev[0] + sev.slice(1).toLowerCase()}</span>
+            </label>`
+          )
+          .join("")}
+      </fieldset>
+      ${
+        policies.length > 1
+          ? `<select id="finding-policy-select" class="native-select" aria-label="Filter by policy">
+              <option value="ALL">All policies</option>
+              ${policies.map((p) => `<option value="${esc(p)}" ${state.findingPolicy === p ? "selected" : ""}>${esc(p)}</option>`).join("")}
+            </select>`
+          : ""
+      }
+    </div>` : "";
+
+  const rows = filtered.length
+    ? `<div class="row-stack">${filtered
+        .map(
+          (f) => `<details class="item-fold" ${state.allExpanded ? "open" : ""}>
+            <summary>
+              <span class="status-pill ${severityClass(f.severity)}">${esc(f.severity)}</span>
+              <span class="item-title">${esc(f.title)}</span>
+              <span class="item-meta">${esc(f.policy || "")}${f.rule_id ? ` · ${esc(f.rule_id)}` : ""}</span>
+              ${caretSvg()}
+            </summary>
+            <div class="item-detail">
+              ${f.description ? `<p class="detail-prose">${esc(f.description)}</p>` : ""}
+              <dl class="detail-kv">
+                <dt>Rule ID</dt><dd class="mono">${esc(f.rule_id || "-")}</dd>
+                <dt>Policy</dt><dd class="mono">${esc(f.policy || "-")}</dd>
+                ${f.clause ? `<dt>Clause</dt><dd>${esc(f.clause)}</dd>` : ""}
+                ${f.sunset_date ? `<dt>Sunset date</dt><dd>${esc(f.sunset_date)}</dd>` : ""}
+                ${f.evidence ? `<dt>Evidence</dt><dd class="mono">${esc(f.evidence)}</dd>` : ""}
+                ${f.remediation ? `<dt>Remediation</dt><dd>${esc(f.remediation)}</dd>` : ""}
+              </dl>
+            </div>
+          </details>`
+        )
+        .join("")}</div>`
+    : `<p class="muted-note">${all.length === 0 ? "No policy violations recorded." : "No findings match the active filters."}</p>`;
+
+  return `<details class="report-section" id="sec-findings" ${openAttr}>
+    <summary>
+      <div class="section-title-wrap">
+        <h2>Compliance &amp; policy findings</h2>
+        <span class="section-count">${filtered.length} of ${all.length}</span>
+      </div>
+      ${caretSvg()}
+    </summary>
+    <div class="section-body">${filterBar}${rows}</div>
+  </details>`;
+}
+
+function kvItem(label, value, mono = false) {
+  if (value === undefined || value === null || value === "") return "";
+  return `<div class="kv-item"><dt>${esc(label)}</dt><dd class="${mono ? "mono" : ""}">${esc(value)}</dd></div>`;
+}
+
+function renderProtocolSection(scan, query) {
+  const tx = scan.transcript || {};
+  const hasAnyProto = Boolean(tx.tls || tx.quic || tx.dtls || tx.ssh || tx.ikev2);
+  const queryMatched = !query || (hasAnyProto && JSON.stringify(tx).toLowerCase().includes(query));
+  const parts = [];
+
+  if (query && hasAnyProto && !queryMatched) {
+    parts.push(`<p class="muted-note">No protocol transcript fields match the current filter.</p>`);
+  } else {
+    if (tx.tls) {
+      const t = tx.tls;
+      parts.push(`<dl class="kv-grid">
+        ${kvItem("Negotiated version", t.negotiated_version || "None", true)}
+        ${kvItem("Negotiated cipher", t.negotiated_cipher || "None", true)}
+        ${kvItem("Negotiated group", t.negotiated_group || "None", true)}
+        ${kvItem("Supported versions", (t.supported_versions || []).join(", ") || "None", true)}
+        ${kvItem("PQC groups", (t.pqc_supported_groups || []).join(", ") || "None", true)}
+        ${kvItem("ALPN", t.alpn || "None", true)}
+        ${kvItem("OCSP stapling", t.ocsp_stapling ? `Enabled (${t.ocsp_status || "ok"})` : "Not stapled")}
+        ${kvItem("Server cipher preference", t.server_cipher_preference ? "Enforced" : "Client order")}
+        ${t.starttls_protocol ? kvItem("STARTTLS", `${t.starttls_protocol} (${t.starttls_succeeded ? "succeeded" : "failed"})`, true) : ""}
+      </dl>`);
+
+      parts.push(`<details class="sub-fold" ${state.allExpanded || (query && queryMatched) || t.middlebox_pqc_clienthello_drop || t.hrr_pqc_downgrade ? "open" : ""}>
+        <summary><span>Post-quantum &amp; middlebox diagnostics</span>${caretSvg()}</summary>
+        <div class="sub-fold-body">
+          <dl class="kv-grid">
+            ${kvItem("Pure ML-KEM groups", (t.pure_mlkem_groups || []).join(", ") || "None", true)}
+            ${kvItem("ML-DSA signature schemes", (t.mldsa_signature_schemes || []).join(", ") || "None", true)}
+            ${kvItem("Merkle Tree Certs (MTC)", t.mtc_supported ? "Supported" : "Not observed")}
+            ${kvItem("Draft Kyber", t.obsolete_draft_kyber_only ? "Obsolete draft only" : t.draft_kyber_supported ? "Supported" : "No")}
+            ${kvItem("PQC ClientHello drop", t.middlebox_pqc_clienthello_drop ? "Detected" : "No")}
+            ${kvItem("HelloRetryRequest (HRR)", t.hello_retry_required ? "Required" : "No")}
+            ${kvItem("HRR PQC downgrade", t.hrr_pqc_downgrade ? "Detected" : "No")}
+            ${kvItem("Middlebox probes (350B / 1450B / 1850B)", `${t.middlebox_probe_350b_ok ? "OK" : "Fail"} / ${t.middlebox_probe_1450b_ok ? "OK" : "Fail"} / ${t.middlebox_probe_1850b_ok ? "OK" : "Fail"}`, true)}
+            ${kvItem("ML-DSA ext 50 drop", t.mldsa_ext50_middlebox_drop ? "Detected" : "No")}
+            ${t.delegated_credential_alg ? kvItem("Delegated credential", `${t.delegated_credential_alg}${t.delegated_credential_valid_s ? ` (${t.delegated_credential_valid_s}s)` : ""}`, true) : ""}
+            ${t.delegated_credential_classical_under_pqc ? kvItem("DC classical under PQC", "Yes") : ""}
+          </dl>
+        </div>
+      </details>`);
+
+      parts.push(`<details class="sub-fold" ${state.allExpanded || (query && queryMatched) || (t.weak_suites?.length > 0) ? "open" : ""}>
+        <summary><span>Handshake hardening &amp; edge signals</span>${caretSvg()}</summary>
+        <div class="sub-fold-body">
+          <dl class="kv-grid">
+            ${kvItem("Secure renegotiation", t.secure_renegotiation ? "Supported" : "No")}
+            ${kvItem("Fallback SCSV", t.fallback_scsv_supported ? "Supported" : "No")}
+            ${kvItem("TLS 1.3 downgrade sentinel", t.missing_downgrade_sentinel ? "Missing" : "Present")}
+            ${kvItem("Active TLS 1.3 downgrade", t.active_tls13_downgrade ? "Detected" : "No")}
+            ${kvItem("0-RTT early data", t.early_data_accepted ? "Accepted" : "Rejected / disabled")}
+            ${kvItem("Compression", t.compression_enabled ? "Enabled" : "Disabled")}
+            ${kvItem("Default vhost leak (no-SNI)", t.default_vhost_leak ? "Detected" : "No")}
+            ${kvItem("Incomplete wire chain", t.incomplete_cert_chain_wire ? "Yes" : "No")}
+            ${t.ffdhe_min_bits ? kvItem("FFDHE minimum bits", `${t.ffdhe_min_bits} bit`, true) : ""}
+            ${t.weak_suites?.length ? kvItem("Weak suites", t.weak_suites.join(", "), true) : ""}
+            ${t.edge_headers?.length ? kvItem("Edge headers", t.edge_headers.join(", "), true) : ""}
+            ${t.errors?.length ? kvItem("Probe errors", t.errors.join("; ")) : ""}
+          </dl>
+        </div>
+      </details>`);
+    }
+
+    if (tx.quic) {
+      const q = tx.quic;
+      parts.push(`<details class="sub-fold" open>
+        <summary><span>QUIC transcript</span>${caretSvg()}</summary>
+        <div class="sub-fold-body">
+          <dl class="kv-grid">
+            ${kvItem("Version", q.version || "-", true)}
+            ${kvItem("Cipher", q.negotiated_cipher || "-", true)}
+            ${kvItem("Group", q.negotiated_group || "-", true)}
+            ${kvItem("PQC groups", (q.pqc_supported_groups || []).join(", ") || "None", true)}
+            ${kvItem("ALPN", q.alpn || "-", true)}
+            ${kvItem("QUIC v2", q.quic_v2_supported ? "Supported" : "No")}
+            ${kvItem("Multi-datagram PQC", q.multi_datagram_pqc ? "Yes" : "No")}
+            ${kvItem("Retry received", q.retry_received ? "Yes" : "No")}
+            ${kvItem("Chaos probe dropped", q.chaos_probe_dropped ? "Yes" : "No")}
+            ${q.alert_desc ? kvItem("Alert", q.alert_desc, true) : ""}
+            ${q.errors?.length ? kvItem("Probe errors", q.errors.join("; ")) : ""}
+          </dl>
+        </div>
+      </details>`);
+    }
+
+    if (tx.dtls) {
+      const dt = tx.dtls;
+      parts.push(`<details class="sub-fold" open>
+        <summary><span>DTLS transcript</span>${caretSvg()}</summary>
+        <div class="sub-fold-body">
+          <dl class="kv-grid">
+            ${kvItem("Negotiated version", dt.negotiated_version || "-", true)}
+            ${kvItem("Negotiated cipher", dt.negotiated_cipher || "-", true)}
+            ${kvItem("Cookie exchange", dt.cookie_exchange ? "Observed" : "No")}
+            ${dt.alert_desc ? kvItem("Alert", dt.alert_desc, true) : ""}
+            ${dt.errors?.length ? kvItem("Probe errors", dt.errors.join("; ")) : ""}
+          </dl>
+        </div>
+      </details>`);
+    }
+
+    if (tx.ssh) {
+      const s = tx.ssh;
+      parts.push(`<dl class="kv-grid">
+        ${kvItem("SSH banner", s.banner || "-", true)}
+        ${kvItem("SSHv1 supported", s.ssh1_supported ? "Yes (insecure)" : "No")}
+        ${kvItem("Terrapin (CVE-2023-48795)", s.terrapin || "-", true)}
+        ${kvItem("Strict KEX", s.strict_kex_supported ? "Supported" : "Not supported")}
+        ${kvItem("PQC KEX", (s.pqc_kex || []).join(", ") || "None", true)}
+        ${kvItem("PQC host keys", (s.pqc_host_keys || []).join(", ") || "None", true)}
+        ${kvItem("Deprecated algorithms", (s.deprecated_algorithms || []).join(", ") || "None", true)}
+        ${s.vendor_non_intersection ? kvItem("Vendor non-intersection", s.non_intersection_detail || "Detected") : ""}
+        ${s.errors?.length ? kvItem("Probe errors", s.errors.join("; ")) : ""}
+      </dl>`);
+      parts.push(`<details class="sub-fold" ${state.allExpanded || (query && queryMatched) ? "open" : ""}>
+        <summary><span>Advertised SSH algorithms &amp; ext-info</span>${caretSvg()}</summary>
+        <div class="sub-fold-body">
+          <dl class="detail-kv">
+            <dt>KEX</dt><dd class="mono">${esc((s.kex_algorithms || []).join(", ") || "-")}</dd>
+            <dt>Host keys</dt><dd class="mono">${esc((s.host_key_algorithms || []).join(", ") || "-")}</dd>
+            <dt>Ciphers (c2s)</dt><dd class="mono">${esc((s.encryption_c2s || []).join(", ") || "-")}</dd>
+            <dt>Ciphers (s2c)</dt><dd class="mono">${esc((s.encryption_s2c || []).join(", ") || "-")}</dd>
+            <dt>MACs (c2s)</dt><dd class="mono">${esc((s.mac_c2s || []).join(", ") || "-")}</dd>
+            <dt>MACs (s2c)</dt><dd class="mono">${esc((s.mac_s2c || []).join(", ") || "-")}</dd>
+            ${s.ext_info_server_sig_algs?.length ? `<dt>EXT_INFO sig algs</dt><dd class="mono">${esc(s.ext_info_server_sig_algs.join(", "))}</dd>` : ""}
+            ${s.ext_info_weak_user_auth?.length ? `<dt>EXT_INFO weak auth</dt><dd class="mono">${esc(s.ext_info_weak_user_auth.join(", "))}</dd>` : ""}
+            ${s.ext_info_pqc_user_auth?.length ? `<dt>EXT_INFO PQC auth</dt><dd class="mono">${esc(s.ext_info_pqc_user_auth.join(", "))}</dd>` : ""}
+          </dl>
+        </div>
+      </details>`);
+    }
+
+    if (tx.ikev2) {
+      const ike = tx.ikev2;
+      parts.push(`<dl class="kv-grid">
+        ${kvItem("Selected proposal", ike.selected_proposal || "-", true)}
+        ${ike.responder_spi ? kvItem("Responder SPI", ike.responder_spi, true) : ""}
+        ${kvItem("ADDKE ML-KEM (RFC 9370)", (ike.addke_mlkem_supported || []).join(", ") || "None", true)}
+        ${kvItem("IKE_INTERMEDIATE", ike.intermediate_supported ? "Supported" : "No")}
+        ${kvItem("NAT-T 4500", ike.natt_port_4500 ? "Yes" : "No")}
+        ${kvItem("IKEv1 aggressive mode", ike.ikev1_aggressive_mode ? "Detected" : "No")}
+        ${kvItem("Fragmentation", ike.fragmentation_supported ? "Supported" : "No")}
+        ${ike.classical_accepted_groups?.length ? kvItem("Classical accepted groups", ike.classical_accepted_groups.join(", "), true) : ""}
+        ${kvItem("Weak algorithms", (ike.weak_algorithms || []).join(", ") || "None", true)}
+        ${ike.vendor_ids?.length ? kvItem("Vendor IDs", ike.vendor_ids.join(", "), true) : ""}
+        ${ike.errors?.length ? kvItem("Probe errors", ike.errors.join("; ")) : ""}
+      </dl>`);
+    }
+  }
+
+  const body = parts.length ? parts.join("") : `<p class="muted-note">No protocol transcript captured.</p>`;
+  const protoLabel = [tx.tls && "TLS", tx.quic && "QUIC", tx.dtls && "DTLS", tx.ssh && "SSH", tx.ikev2 && "IKEv2"]
+    .filter(Boolean)
+    .join(" / ") || "None";
+
+  return `<details class="report-section" id="sec-protocol" ${!query || queryMatched || state.allExpanded ? "open" : ""}>
+    <summary>
+      <div class="section-title-wrap">
+        <h2>Protocol &amp; wire transcript</h2>
+        <span class="section-count">${esc(protoLabel)}</span>
+      </div>
+      ${caretSvg()}
+    </summary>
+    <div class="section-body">${body}</div>
+  </details>`;
+}
+
+function renderCertsSection(scan, query) {
+  const certs = scan.transcript?.tls?.certificates || scan.transcript?.quic?.certificates || scan.transcript?.dtls?.certificates || [];
+  const filtered = certs.filter((c) => !query || JSON.stringify(c).toLowerCase().includes(query));
+  const openAttr = certs.length > 0 || (query && filtered.length > 0) || state.allExpanded ? "open" : "";
+
+  const rows = filtered.length
+    ? `<div class="row-stack">${filtered
+        .map((c, idx) => {
+          const isExpired = c.not_after && new Date(c.not_after).getTime() < Date.now();
+          const role = isExpired ? "Expired" : c.is_self_signed ? "Self-signed" : c.is_ca ? "CA" : "Leaf";
+          const roleHtml = isExpired
+            ? `<span class="status-pill sev-critical">${esc(role)}</span>`
+            : c.is_self_signed
+              ? `<span class="status-pill sev-medium">${esc(role)}</span>`
+              : `<span class="cert-role">${esc(role)}</span>`;
+          const days = Number.isFinite(c.validity_days) ? `${Math.round(c.validity_days)}d` : "";
+          const sans = c.sans || [];
+          const keyDesc = [c.key_algorithm, c.key_bits ? `${c.key_bits}-bit` : "", c.curve].filter(Boolean).join(" ");
+
+          return `<details class="item-fold" ${idx === 0 || state.allExpanded ? "open" : ""}>
+            <summary>
+              ${roleHtml}
+              <span class="item-title">${esc(c.subject || "Unknown subject")}</span>
+              <span class="item-meta">${esc(keyDesc)}${days ? ` · ${days}` : ""}</span>
+              ${caretSvg()}
+            </summary>
+            <div class="item-detail">
+              <dl class="detail-kv">
+                <dt>Issuer</dt><dd>${esc(c.issuer || "-")}</dd>
+                <dt>Validity</dt><dd>${esc(c.not_before ? new Date(c.not_before).toISOString().slice(0, 10) : "-")} to ${esc(c.not_after ? new Date(c.not_after).toISOString().slice(0, 10) : "-")} (${days})</dd>
+                <dt>Key &amp; signature</dt><dd class="mono">${esc(keyDesc)} / ${esc(c.signature_algorithm || "-")}</dd>
+                <dt>SHA-256</dt><dd class="mono">${esc(c.sha256 || "-")}</dd>
+                <dt>SPKI SHA-256</dt><dd class="mono">${esc(c.spki_sha256 || "-")}</dd>
+                <dt>Serial</dt><dd class="mono">${esc(c.serial_number || "-")}</dd>
+                ${c.pki_scope ? `<dt>PKI scope</dt><dd>${esc(c.pki_scope)}</dd>` : ""}
+                ${c.sct_count ? `<dt>CT SCTs</dt><dd>${esc(c.sct_count)} embedded</dd>` : ""}
+              </dl>
+              ${
+                sans.length > 0
+                  ? sans.length <= 8
+                    ? `<dl class="detail-kv"><dt>SANs (${sans.length})</dt><dd class="inline-list">${sans.map((s) => `<span>${esc(s)}</span>`).join("")}</dd></dl>`
+                    : `<details class="sub-fold" ${state.allExpanded ? "open" : ""}>
+                        <summary><span>Subject Alternative Names (${sans.length})</span>${caretSvg()}</summary>
+                        <div class="sub-fold-body inline-list">${sans.map((s) => `<span>${esc(s)}</span>`).join("")}</div>
+                      </details>`
+                  : ""
+              }
+            </div>
+          </details>`;
+        })
+        .join("")}</div>`
+    : `<p class="muted-note">${certs.length > 0 && query ? "No certificates match the current filter." : "No X.509 certificates observed."}</p>`;
+
+  return `<details class="report-section" id="sec-certs" ${openAttr}>
+    <summary>
+      <div class="section-title-wrap">
+        <h2>Certificate chain &amp; WebPKI</h2>
+        <span class="section-count">${certs.length} ${certs.length === 1 ? "certificate" : "certificates"}</span>
+      </div>
+      ${caretSvg()}
+    </summary>
+    <div class="section-body">${rows}</div>
+  </details>`;
+}
+
+function renderDnsSection(scan, query) {
+  const d = scan.transcript?.dns;
+  const hasIssues = d && ((d.dnssec_weak_algorithms?.length > 0) || d.cyclic_cname_loop || (d.errors?.length > 0));
+  const queryMatched = !query || (d && JSON.stringify(d).toLowerCase().includes(query));
+  const openAttr = hasIssues || (query && queryMatched) || state.allExpanded ? "open" : "";
+
+  if (!d) {
+    return `<details class="report-section" id="sec-dns" ${state.allExpanded ? "open" : ""}>
+      <summary>
+        <div class="section-title-wrap">
+          <h2>DNS cryptographic posture</h2>
+          <span class="section-count">Not queried</span>
+        </div>
+        ${caretSvg()}
+      </summary>
+      <div class="section-body"><p class="muted-note">No DNS cryptographic records were collected for this target.</p></div>
+    </details>`;
+  }
+
+  if (query && !queryMatched) {
+    return `<details class="report-section" id="sec-dns" ${state.allExpanded ? "open" : ""}>
+      <summary>
+        <div class="section-title-wrap">
+          <h2>DNS cryptographic posture</h2>
+          <span class="section-count">${(d.caa?.length || 0)} CAA · ${(d.tlsa?.length || 0)} TLSA · ${(d.https?.length || 0)} HTTPS</span>
+        </div>
+        ${caretSvg()}
+      </summary>
+      <div class="section-body"><p class="muted-note">No DNS records match the current filter.</p></div>
+    </details>`;
+  }
+
+  const caaTable = d.caa?.length
+    ? `<details class="sub-fold" ${state.allExpanded || (query && queryMatched) ? "open" : ""}>
+        <summary><span>CAA records (${d.caa.length})</span>${caretSvg()}</summary>
+        <div class="sub-fold-body table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Tag</th><th>Value</th><th>Flag</th><th>Account URI</th></tr></thead>
+            <tbody>${d.caa.map((r) => `<tr><td class="mono">${esc(r.tag)}</td><td class="mono">${esc(r.value)}</td><td>${esc(r.flag)}</td><td class="mono">${esc(r.account_uri || "-")}</td></tr>`).join("")}</tbody>
+          </table>
+        </div>
+      </details>`
+    : "";
+
+  const tlsaTable = d.tlsa?.length
+    ? `<details class="sub-fold" ${state.allExpanded || (query && queryMatched) ? "open" : ""}>
+        <summary><span>TLSA / DANE records (${d.tlsa.length})</span>${caretSvg()}</summary>
+        <div class="sub-fold-body table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Usage</th><th>Selector</th><th>Matching type</th><th>Cert data</th></tr></thead>
+            <tbody>${d.tlsa.map((r) => `<tr><td>${esc(r.usage)}</td><td>${esc(r.selector)}</td><td>${esc(r.matching_type)}</td><td class="mono">${esc(r.cert_data_hex)}</td></tr>`).join("")}</tbody>
+          </table>
+        </div>
+      </details>`
+    : "";
+
+  const httpsTable = d.https?.length
+    ? `<details class="sub-fold" ${state.allExpanded || (query && queryMatched) ? "open" : ""}>
+        <summary><span>HTTPS / SVCB records (${d.https.length})</span>${caretSvg()}</summary>
+        <div class="sub-fold-body table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Priority</th><th>Target</th><th>ALPN</th><th>IPv4 hints</th><th>IPv6 hints</th><th>ECH</th></tr></thead>
+            <tbody>${d.https.map((r) => `<tr><td>${esc(r.priority)}</td><td class="mono">${esc(r.target)}</td><td class="mono">${esc((r.alpn || []).join(", ") || "-")}</td><td class="mono">${esc((r.ipv4_hints || []).join(", ") || "-")}</td><td class="mono">${esc((r.ipv6_hints || []).join(", ") || "-")}</td><td>${r.has_ech ? "Published" : "No"}</td></tr>`).join("")}</tbody>
+          </table>
+        </div>
+      </details>`
+    : "";
+
+  return `<details class="report-section" id="sec-dns" ${openAttr}>
+    <summary>
+      <div class="section-title-wrap">
+        <h2>DNS cryptographic posture</h2>
+        <span class="section-count">${(d.caa?.length || 0)} CAA · ${(d.tlsa?.length || 0)} TLSA · ${(d.https?.length || 0)} HTTPS</span>
+      </div>
+      ${caretSvg()}
+    </summary>
+    <div class="section-body">
+      <dl class="kv-grid">
+        ${kvItem("A records", (d.a_records || []).join(", ") || "None", true)}
+        ${kvItem("AAAA records", (d.aaaa_records || []).join(", ") || "None", true)}
+        ${d.cname_chain?.length ? kvItem("CNAME chain", d.cname_chain.join(" -> "), true) : ""}
+        ${d.cyclic_cname_loop ? kvItem("Cyclic CNAME loop", "Detected") : ""}
+        ${kvItem("DNSSEC algorithms", (d.dnssec_algorithms || []).join(", ") || "None", true)}
+        ${d.dnssec_weak_algorithms?.length ? kvItem("Weak DNSSEC algorithms", d.dnssec_weak_algorithms.join(", "), true) : ""}
+        ${kvItem("MTA-STS", d.mta_sts || "Not configured", true)}
+        ${kvItem("TLS-RPT", d.tls_rpt || "Not configured", true)}
+        ${kvItem("CAA account URI", d.caa_has_account_uri ? "Present" : "Not present")}
+        ${d.errors?.length ? kvItem("DNS errors", d.errors.join("; ")) : ""}
+      </dl>
+      ${caaTable}
+      ${tlsaTable}
+      ${httpsTable}
+    </div>
+  </details>`;
+}
+
+function renderTelemetrySection(scan, query) {
+  const fp = scan.fingerprint || {};
+  const net = scan.network || {};
+  const attr = fp.attribution;
+  const queryMatched = !query || JSON.stringify({ fp, net }).toLowerCase().includes(query);
+  const openAttr = (query && queryMatched) || state.allExpanded ? "open" : "";
+
+  const alertTable = fp.alert_vectors?.length
+    ? `<details class="sub-fold" ${state.allExpanded || (query && queryMatched) ? "open" : ""}>
+        <summary><span>TLS alert vectors (${fp.alert_vectors.length})</span>${caretSvg()}</summary>
+        <div class="sub-fold-body table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Probe</th><th>Alert</th><th>TCP close</th></tr></thead>
+            <tbody>${fp.alert_vectors
+              .map((v) => `<tr><td class="mono">${esc(v.probe_name)}</td><td class="mono">${esc(v.alert_name || `${v.alert_level}:${v.alert_desc}`)}</td><td>${esc(v.tcp_close_mode || "-")}</td></tr>`)
+              .join("")}</tbody>
+          </table>
+        </div>
+      </details>`
+    : "";
+
+  const summaryBits = [];
+  if (attr?.product) summaryBits.push(attr.product);
+  if (net.asn) summaryBits.push(`AS${net.asn}`);
+  if (net.vendor) summaryBits.push(net.vendor);
+
+  const ja4Entries = fp.ja4_plus ? Object.entries(fp.ja4_plus).map(([k, v]) => `${k}=${v}`).join(", ") : "";
+
+  const body = query && !queryMatched
+    ? `<p class="muted-note">No telemetry or network fields match the current filter.</p>`
+    : `<dl class="kv-grid">
+        ${kvItem("Attributed library", attr ? `${attr.product} ${attr.version_range || ""} (${Math.round((attr.confidence || 0) * 100)}%)`.trim() : "Unknown")}
+        ${attr?.evidence?.length ? kvItem("Attribution evidence", attr.evidence.join(", "), true) : ""}
+        ${kvItem("JARM", fp.jarm, true)}
+        ${kvItem("PQ-JARM", fp.pq_jarm, true)}
+        ${kvItem("HASSH", fp.hassh, true)}
+        ${kvItem("ServerHello hash", fp.server_hello_hash, true)}
+        ${ja4Entries ? kvItem("JA4+", ja4Entries, true) : ""}
+        ${kvItem("ASN", net.asn ? `AS${net.asn} ${net.as_name || ""}`.trim() : "")}
+        ${net.as_domain ? kvItem("AS domain", net.as_domain, true) : ""}
+        ${kvItem("Cloud / edge", [net.vendor, net.service, net.region].filter(Boolean).join(" "))}
+        ${net.category ? kvItem("Network category", net.category) : ""}
+        ${net.is_anycast ? kvItem("Anycast", "Yes") : ""}
+        ${net.edge_pop ? kvItem("Edge PoP", net.edge_pop, true) : ""}
+        ${kvItem("Location", [net.country_code, net.continent_code].filter(Boolean).join(" / "))}
+        ${kvItem("RPKI ROA", net.rpki_state)}
+        ${net.rpki_max_length_loose ? kvItem("RPKI max-length", "Loose") : ""}
+      </dl>
+      ${alertTable}`;
+
+  return `<details class="report-section" id="sec-telemetry" ${openAttr}>
+    <summary>
+      <div class="section-title-wrap">
+        <h2>Fingerprints, attribution &amp; network</h2>
+        <span class="section-count">${esc(summaryBits.join(" · ") || "Telemetry")}</span>
+      </div>
+      ${caretSvg()}
+    </summary>
+    <div class="section-body">${body}</div>
+  </details>`;
+}
+
+function renderRawJsonSection(scan) {
+  return `<details class="report-section print-hide" id="sec-raw">
+    <summary>
+      <div class="section-title-wrap">
+        <h2>Raw JSON payload</h2>
+        <span class="section-count">Full API response</span>
+      </div>
+      ${caretSvg()}
+    </summary>
+    <div class="section-body">
+      <div class="code-toolbar">
+        <button type="button" id="copy-json-btn" class="btn-secondary">Copy JSON</button>
+      </div>
+      <pre class="code-block"><code>${esc(JSON.stringify(scan, null, 2))}</code></pre>
+    </div>
+  </details>`;
+}
+
+function bindSectionControls(scan) {
+  els.reportSections.querySelectorAll('input[name="finding-sev"]').forEach((r) => {
+    r.addEventListener("change", () => {
+      if (r.checked) {
+        state.findingSeverity = r.value;
+        renderSections(scan);
+      }
+    });
+  });
+
+  const policySel = document.getElementById("finding-policy-select");
+  if (policySel) {
+    policySel.addEventListener("change", () => {
+      state.findingPolicy = policySel.value;
+      renderSections(scan);
+    });
+  }
+
+  const copyBtn = document.getElementById("copy-json-btn");
+  if (copyBtn) {
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(JSON.stringify(scan, null, 2));
+        showToast("Copied scan JSON to clipboard");
+      } catch {
+        showToast("Clipboard unavailable");
+      }
+    });
+  }
+}
+
+function handleExport(format) {
+  if (!state.activeScanId) return;
+  if (typeof els.exportMenu.hidePopover === "function") {
+    try {
+      els.exportMenu.hidePopover();
+    } catch {
+      // ignore if already closed
+    }
+  }
+
+  const id = encodeURIComponent(state.activeScanId);
+  if (format === "markdown") {
+    triggerDownload(`/api/v1/scans/${id}/markdown?download=1`);
+  } else if (format === "json") {
+    triggerDownload(`/api/v1/scans/${id}?download=1`);
+  } else if (format === "cyclonedx") {
+    triggerDownload(`/api/v1/scans/${id}/cbom?download=1`);
+  } else if (format === "sarif") {
+    triggerDownload(`/api/v1/scans/${id}/sarif?download=1`);
+  } else if (format === "pdf") {
+    exportPdfReport();
+  }
+}
+
+function triggerDownload(url) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function exportPdfReport() {
+  const scan = state.activeScan;
+  if (!scan) return;
+  const prevTitle = document.title;
+  const host = (scan.target?.fqdn || scan.target?.ip || "report").replace(/[^a-zA-Z0-9._-]/g, "_");
+  const dateStr = new Date().toISOString().slice(0, 10);
+  document.title = `qaudit-${host}-${dateStr}`;
+
+  const detailsEls = [...els.reportSections.querySelectorAll("details:not(#sec-raw)")];
+  const prevStates = detailsEls.map((d) => d.open);
+  detailsEls.forEach((d) => {
+    d.open = true;
+  });
+
+  const restore = () => {
+    document.title = prevTitle;
+    detailsEls.forEach((d, i) => {
+      d.open = prevStates[i];
+    });
+    window.removeEventListener("afterprint", restore);
+  };
+  window.addEventListener("afterprint", restore);
+  window.print();
+}
+
+async function handleRescan() {
+  const scan = state.activeScan;
+  if (!scan) return;
+  const target = scan.target?.fqdn || scan.target?.ip;
+  const port = scan.target?.port || 443;
+  if (!target) return;
+
+  els.rescanBtn.disabled = true;
+  try {
+    const res = await fetch("/api/v1/queue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target, port }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || `Failed to queue re-scan (HTTP ${res.status})`);
+      return;
+    }
+    state.pendingAutoSelectJobId = data.id;
+    upsertJob(data);
+    switchRailView("queue");
+    showToast(`Queued ${data.target}:${data.port}`);
+  } catch {
+    showToast("Failed to queue re-scan");
+  } finally {
+    els.rescanBtn.disabled = false;
+  }
+}
+
+function initEvents() {
+  els.scanForm.addEventListener("submit", handleFormSubmit);
+  els.targetInput.addEventListener("input", () => {
+    if (!els.targetError.hidden) showFormError("");
+  });
+
+  document.querySelectorAll('input[name="rail-view"]').forEach((r) => {
+    r.addEventListener("change", () => {
+      if (r.checked) switchRailView(r.value);
+    });
+  });
+
+  els.historyFilter.addEventListener("input", renderHistoryList);
+
+  els.endpointSelect.addEventListener("change", () => {
+    if (els.endpointSelect.value) {
+      loadScan(els.endpointSelect.value, state.activeJobScanIds);
+    }
+  });
+
+  els.rescanBtn.addEventListener("click", handleRescan);
+
+  els.exportMenu.addEventListener("beforetoggle", (ev) => {
+    if (ev.newState === "open" && !CSS.supports("anchor-name", "--a")) {
+      const rect = els.exportTrigger.getBoundingClientRect();
+      els.exportMenu.style.top = `${rect.bottom + 6}px`;
+      els.exportMenu.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
+      els.exportMenu.style.left = "auto";
+    }
+  });
+
+  els.exportMenu.querySelectorAll("[data-export]").forEach((btn) => {
+    btn.addEventListener("click", () => handleExport(btn.dataset.export));
+  });
+
+  els.jumpLinks.querySelectorAll("a[href^='#']").forEach((link) => {
+    link.addEventListener("click", () => {
+      const target = document.getElementById(link.getAttribute("href").slice(1));
+      if (target && target.tagName === "DETAILS") {
+        target.open = true;
+      }
+    });
+  });
+
+  els.reportSearch.addEventListener("input", () => {
+    state.reportQuery = els.reportSearch.value;
+    if (state.activeScan) renderSections(state.activeScan);
+  });
+
+  els.reportSearch.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && els.reportSearch.value) {
+      els.reportSearch.value = "";
+      state.reportQuery = "";
+      if (state.activeScan) renderSections(state.activeScan);
+    }
+  });
+
+  els.toggleFoldBtn.addEventListener("click", () => {
+    state.allExpanded = !state.allExpanded;
+    els.toggleFoldBtn.textContent = state.allExpanded ? "Collapse all" : "Expand all";
+    els.reportSections.querySelectorAll("details:not(#sec-raw)").forEach((d) => {
+      d.open = state.allExpanded;
+    });
+  });
+
+  window.addEventListener("hashchange", () => {
+    const hashId = getScanIdFromHash();
+    if (hashId && hashId !== state.activeScanId) {
+      loadScan(hashId, []);
+    } else if (!hashId && state.activeScanId) {
+      state.activeScanId = null;
+      state.activeScan = null;
+      renderQueueList();
+      renderHistoryList();
+      renderReport();
+    }
+  });
+}
+
+initTheme();
+initEvents();
+fetchHealth();
+fetchQueue();
+fetchHistory();
+connectQueueEvents();
+
+const initialScanId = getScanIdFromHash();
+if (initialScanId) {
+  loadScan(initialScanId, []);
+}
