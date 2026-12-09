@@ -51,11 +51,37 @@ func InspectTLS12TicketKeyName(ticket []byte) (STEKAudit, error) {
 
 // CertificateRequestAudit summarizes mTLS CertificateRequest parameters.
 type CertificateRequestAudit struct {
-	SignatureSchemes   []uint16
-	WeakSigAccepted    bool
-	PQCSigAccepted     bool
-	AuthorityDNs       []string
+	SignatureSchemes    []uint16
+	WeakSigAccepted     bool
+	PQCSigAccepted      bool
+	AuthorityDNs        []string
 	InternalCADisclosed bool
+	PostHandshakeAuth   bool
+}
+
+func recordCertReqSigScheme(aud *CertificateRequestAudit, sig uint16) {
+	aud.SignatureSchemes = append(aud.SignatureSchemes, sig)
+	if sig == 0x0201 || sig == 0x0203 || sig == 0x0401 { // SHA-1 / PKCS1v15
+		aud.WeakSigAccepted = true
+	}
+	if sig == SigMLDSA44 || sig == SigMLDSA65 || sig == SigMLDSA87 {
+		aud.PQCSigAccepted = true
+	}
+}
+
+func recordCertReqAuthorityDN(aud *CertificateRequestAudit, der []byte) {
+	var rdn pkix.RDNSequence
+	if _, err := asn1.Unmarshal(der, &rdn); err != nil {
+		return
+	}
+	var name pkix.Name
+	name.FillFromRDNSequence(&rdn)
+	s := name.String()
+	aud.AuthorityDNs = append(aud.AuthorityDNs, s)
+	low := strings.ToLower(s)
+	if strings.Contains(low, ".local") || strings.Contains(low, ".internal") || strings.Contains(low, "corp") || strings.Contains(low, "adcs") {
+		aud.InternalCADisclosed = true
+	}
 }
 
 // ParseCertificateRequest inspects a TLS 1.3 CertificateRequest body for weak client
@@ -66,6 +92,9 @@ func ParseCertificateRequest(body []byte) (CertificateRequestAudit, error) {
 		return aud, errors.New("mtls: truncated CertificateRequest")
 	}
 	ctxLen := int(body[0])
+	if ctxLen > 0 {
+		aud.PostHandshakeAuth = true
+	}
 	off := 1 + ctxLen
 	if off+2 > len(body) {
 		return aud, errors.New("mtls: truncated extensions length")
@@ -85,21 +114,15 @@ func ParseCertificateRequest(body []byte) (CertificateRequestAudit, error) {
 		off += el
 
 		switch et {
-		case ExtSignatureAlgorithms, 0x0032: // signature_algorithms / signature_algorithms_cert
+		case ExtSignatureAlgorithms, ExtSignatureAlgorithmsCert:
 			if len(ed) >= 2 {
 				sl := int(binary.BigEndian.Uint16(ed[0:2]))
 				for i := 2; i+1 < min(len(ed), 2+sl); i += 2 {
 					sig := binary.BigEndian.Uint16(ed[i : i+2])
-					aud.SignatureSchemes = append(aud.SignatureSchemes, sig)
-					if sig == 0x0201 || sig == 0x0203 || sig == 0x0401 { // SHA-1 / PKCS1v15
-						aud.WeakSigAccepted = true
-					}
-					if sig == SigMLDSA44 || sig == SigMLDSA65 || sig == SigMLDSA87 {
-						aud.PQCSigAccepted = true
-					}
+					recordCertReqSigScheme(&aud, sig)
 				}
 			}
-		case 0x002F: // certificate_authorities
+		case ExtCertificateAuthorities:
 			if len(ed) >= 2 {
 				al := int(binary.BigEndian.Uint16(ed[0:2]))
 				pos := 2
@@ -110,23 +133,67 @@ func ParseCertificateRequest(body []byte) (CertificateRequestAudit, error) {
 					if pos+dnLen > aEnd {
 						break
 					}
-					var rdn pkix.RDNSequence
-					if _, err := asn1.Unmarshal(ed[pos:pos+dnLen], &rdn); err == nil {
-						var name pkix.Name
-						name.FillFromRDNSequence(&rdn)
-						s := name.String()
-						aud.AuthorityDNs = append(aud.AuthorityDNs, s)
-						low := strings.ToLower(s)
-						if strings.Contains(low, ".local") || strings.Contains(low, ".internal") || strings.Contains(low, "corp") || strings.Contains(low, "adcs") {
-							aud.InternalCADisclosed = true
-						}
-					}
+					recordCertReqAuthorityDN(&aud, ed[pos:pos+dnLen])
 					pos += dnLen
 				}
 			}
 		}
 	}
 	return aud, nil
+}
+
+// ParseTLS12CertificateRequest inspects a TLS 1.2 RFC 5246 §7.4.4 CertificateRequest body.
+func ParseTLS12CertificateRequest(body []byte) (CertificateRequestAudit, error) {
+	var aud CertificateRequestAudit
+	if len(body) < 1 {
+		return aud, errors.New("mtls: truncated TLS 1.2 CertificateRequest")
+	}
+	certTypesLen := int(body[0])
+	off := 1 + certTypesLen
+	if off+2 > len(body) {
+		return aud, errors.New("mtls: truncated TLS 1.2 signature_algorithms length")
+	}
+	sigAlgsLen := int(binary.BigEndian.Uint16(body[off : off+2]))
+	off += 2
+	if off+sigAlgsLen > len(body) {
+		return aud, errors.New("mtls: truncated TLS 1.2 signature_algorithms")
+	}
+	for i := off; i+1 < off+sigAlgsLen; i += 2 {
+		sig := binary.BigEndian.Uint16(body[i : i+2])
+		recordCertReqSigScheme(&aud, sig)
+	}
+	off += sigAlgsLen
+
+	if off+2 > len(body) {
+		return aud, errors.New("mtls: truncated TLS 1.2 certificate_authorities length")
+	}
+	caLen := int(binary.BigEndian.Uint16(body[off : off+2]))
+	off += 2
+	aEnd := min(len(body), off+caLen)
+	for off+2 <= aEnd {
+		dnLen := int(binary.BigEndian.Uint16(body[off : off+2]))
+		off += 2
+		if off+dnLen > aEnd {
+			break
+		}
+		recordCertReqAuthorityDN(&aud, body[off:off+dnLen])
+		off += dnLen
+	}
+	return aud, nil
+}
+
+// AuditClientCertRequestInfo builds a CertificateRequestAudit from crypto/tls.CertificateRequestInfo fields.
+func AuditClientCertRequestInfo(acceptableCAs [][]byte, sigSchemes []uint16, postHandshake bool) CertificateRequestAudit {
+	aud := CertificateRequestAudit{
+		PostHandshakeAuth: postHandshake,
+	}
+	for _, sig := range sigSchemes {
+		recordCertReqSigScheme(&aud, sig)
+	}
+	for _, dn := range acceptableCAs {
+		recordCertReqAuthorityDN(&aud, dn)
+	}
+	return aud
 }
 
 // IsUnsolicitedRawPublicKey returns true if a ServerHello returned server_certificate_type=2

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -99,20 +100,14 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.TLSTran
 	go runWire(TemplateHRRDeferredPQC, sni, func(k *iobuf.KeySlot) []byte { return k.X25519Pub[:] }, &respHRRDef, nil)
 	go runWire(TemplateMLDSAExt50, sni, func(k *iobuf.KeySlot) []byte { return k.X25519Pub[:] }, &respExt50, &errExt50)
 
-	var certWithSNI []model.CertInfo
-	var ocspStapled bool
-	var alpnProto string
-	var sctCount int
+	var certRes certCaptureResult
 	var certErr error
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		certs, stapled, alpn, scts, err := p.captureCertificates(ctx, addr, target.StartTLS, sni)
+		res, err := p.captureCertificates(ctx, addr, target.StartTLS, sni)
 		mu.Lock()
-		certWithSNI = certs
-		ocspStapled = stapled
-		alpnProto = alpn
-		sctCount = scts
+		certRes = res
 		certErr = err
 		mu.Unlock()
 	}()
@@ -122,15 +117,20 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.TLSTran
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			certs, _, _, _, _ := p.captureCertificates(ctx, addr, target.StartTLS, "")
+			res, _ := p.captureCertificates(ctx, addr, target.StartTLS, "")
 			mu.Lock()
-			certNoSNI = certs
+			certNoSNI = res.certs
 			mu.Unlock()
 		}()
 	}
 
 	wg.Wait()
 	tx.StartTLSSucceeded = startTLSSucceeded
+
+	certWithSNI := certRes.certs
+	ocspStapled := certRes.ocsp
+	alpnProto := certRes.alpn
+	sctCount := certRes.sctCount
 
 	primary := resp11EC
 	if primary == nil || primary.CipherSuite == 0 {
@@ -154,6 +154,16 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.TLSTran
 		if primary.OCSPStapled {
 			tx.OCSPStapling = true
 		}
+		if primary.CertRequestReceived {
+			mergeCertRequestAudit(tx, primary.CertRequestAudit)
+		}
+	}
+	if certRes.mtlsRequested {
+		tx.MTLSClientCertRequested = true
+		if certRes.mtlsRequired {
+			tx.MTLSClientCertRequired = true
+		}
+		mergeCertRequestAudit(tx, &certRes.mtlsAudit)
 	}
 
 	if len(certWithSNI) > 0 {
@@ -319,18 +329,72 @@ func (p *Prober) dialWithStartTLS(ctx context.Context, addr, startTLSProto, sni 
 	return conn, false, nil
 }
 
-// captureCertificates runs a non-authenticating TLS handshake and aborts inside
-// VerifyPeerCertificate (before sending ClientFinished / application data) for TLS <=1.2
-// or right after server handshake completion for TLS 1.3 so encrypted chains are captured cleanly.
-func (p *Prober) captureCertificates(ctx context.Context, addr, startTLSProto, sni string) (certs []model.CertInfo, ocsp bool, alpn string, sctCount int, err error) {
+type certCaptureResult struct {
+	certs         []model.CertInfo
+	ocsp          bool
+	alpn          string
+	sctCount      int
+	mtlsRequested bool
+	mtlsRequired  bool
+	mtlsAudit     CertificateRequestAudit
+}
+
+func isTLSAlertError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var alertErr tls.AlertError
+	if errors.As(err, &alertErr) {
+		return true
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "remote error: tls:")
+}
+
+func appendUniqueStr(slice []string, item string) []string {
+	if item == "" {
+		return slice
+	}
+	for _, existing := range slice {
+		if existing == item {
+			return slice
+		}
+	}
+	return append(slice, item)
+}
+
+func mergeCertRequestAudit(tx *model.TLSTranscript, aud *CertificateRequestAudit) {
+	if aud == nil {
+		return
+	}
+	tx.MTLSClientCertRequested = true
+	if aud.PostHandshakeAuth {
+		tx.MTLSPostHandshakeAuth = true
+	}
+	if aud.InternalCADisclosed {
+		tx.MTLSInternalCADisclosed = true
+	}
+	for _, dn := range aud.AuthorityDNs {
+		tx.MTLSAcceptableCADNs = appendUniqueStr(tx.MTLSAcceptableCADNs, dn)
+	}
+	for _, sig := range aud.SignatureSchemes {
+		tx.MTLSClientSigAlgs = appendUniqueStr(tx.MTLSClientSigAlgs, SignatureSchemeName(sig))
+	}
+}
+
+// captureCertificates runs a non-authenticating TLS handshake, capturing server
+// certificates and any mTLS CertificateRequest / post-handshake auth parameters
+// without sending a client private key.
+func (p *Prober) captureCertificates(ctx context.Context, addr, startTLSProto, sni string) (certCaptureResult, error) {
+	var res certCaptureResult
 	conn, _, err := p.dialWithStartTLS(ctx, addr, startTLSProto, sni)
 	if err != nil {
-		return nil, false, "", 0, err
+		return res, err
 	}
 	defer func() { _ = p.dialer.CloseConn(conn, p.opts.Gentle) }()
 
 	_ = conn.SetDeadline(time.Now().Add(p.opts.Timeout))
 	var captured [][]byte
+	var phaPhase bool
 	cfg := &tls.Config{
 		ServerName:         sni,
 		InsecureSkipVerify: true,
@@ -340,7 +404,26 @@ func (p *Prober) captureCertificates(ctx context.Context, addr, startTLSProto, s
 		CurvePreferences:   []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256, tls.CurveP384},
 		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 			captured = rawCerts
-			return errAbortAfterCert
+			return nil
+		},
+		GetClientCertificate: func(cri *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			res.mtlsRequested = true
+			schemes := make([]uint16, len(cri.SignatureSchemes))
+			for i, s := range cri.SignatureSchemes {
+				schemes[i] = uint16(s)
+			}
+			aud := AuditClientCertRequestInfo(cri.AcceptableCAs, schemes, phaPhase)
+			if aud.PostHandshakeAuth {
+				res.mtlsAudit.PostHandshakeAuth = true
+			}
+			if aud.InternalCADisclosed {
+				res.mtlsAudit.InternalCADisclosed = true
+			}
+			res.mtlsAudit.AuthorityDNs = append(res.mtlsAudit.AuthorityDNs, aud.AuthorityDNs...)
+			res.mtlsAudit.SignatureSchemes = append(res.mtlsAudit.SignatureSchemes, aud.SignatureSchemes...)
+			res.mtlsAudit.WeakSigAccepted = res.mtlsAudit.WeakSigAccepted || aud.WeakSigAccepted
+			res.mtlsAudit.PQCSigAccepted = res.mtlsAudit.PQCSigAccepted || aud.PQCSigAccepted
+			return &tls.Certificate{}, nil
 		},
 	}
 
@@ -350,22 +433,40 @@ func (p *Prober) captureCertificates(ctx context.Context, addr, startTLSProto, s
 		hsErr = tconn.HandshakeContext(ctx)
 	})
 	st := tconn.ConnectionState()
-	ocsp = len(st.OCSPResponse) > 0
-	alpn = st.NegotiatedProtocol
-	sctCount = len(st.SignedCertificateTimestamps)
+	res.ocsp = len(st.OCSPResponse) > 0
+	res.alpn = st.NegotiatedProtocol
+	res.sctCount = len(st.SignedCertificateTimestamps)
+
+	if res.mtlsRequested {
+		if hsErr != nil {
+			if isTLSAlertError(hsErr) {
+				res.mtlsRequired = true
+			}
+		} else if st.Version == tls.VersionTLS13 {
+			waitDur := min(150*time.Millisecond, p.opts.Timeout)
+			if waitDur > 0 {
+				_ = tconn.SetReadDeadline(time.Now().Add(waitDur))
+				phaPhase = true
+				var one [1]byte
+				if _, readErr := tconn.Read(one[:]); isTLSAlertError(readErr) {
+					res.mtlsRequired = true
+				}
+			}
+		}
+	}
 
 	if len(captured) > 0 {
 		for idx, raw := range captured {
 			if info, ok := ParseX509Info(raw, idx); ok {
-				certs = append(certs, info)
+				res.certs = append(res.certs, info)
 			}
 		}
-		return certs, ocsp, alpn, sctCount, nil
+		return res, nil
 	}
 	if hsErr != nil && !errors.Is(hsErr, errAbortAfterCert) {
-		return nil, ocsp, alpn, sctCount, hsErr
+		return res, hsErr
 	}
-	return certs, ocsp, alpn, sctCount, nil
+	return res, nil
 }
 
 func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sni string, tx *model.TLSTranscript) {
@@ -540,6 +641,9 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 		}
 	}
 	if ccm8Resp != nil {
+		if ccm8Resp.CertRequestReceived {
+			mergeCertRequestAudit(tx, ccm8Resp.CertRequestAudit)
+		}
 		if tx.NegotiatedVersion == "" || tx.NegotiatedCipherID == 0 {
 			tx.NegotiatedVersion = "TLS 1.2"
 			tx.NegotiatedCipherID = 0xC0AE
@@ -553,8 +657,11 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 			}
 		}
 	}
-	if len(tx.Certificates) == 0 {
-		if r12 := versionResps["TLS 1.2"]; r12 != nil && len(r12.Certificates) > 0 {
+	if r12 := versionResps["TLS 1.2"]; r12 != nil {
+		if r12.CertRequestReceived {
+			mergeCertRequestAudit(tx, r12.CertRequestAudit)
+		}
+		if len(tx.Certificates) == 0 && len(r12.Certificates) > 0 {
 			tx.Certificates = r12.Certificates
 			tx.SNILeafSHA256 = r12.Certificates[0].SHA256
 			if len(tx.Certificates) == 1 && !tx.Certificates[0].IsSelfSigned {

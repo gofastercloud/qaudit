@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	cdx "github.com/CycloneDX/cyclonedx-go"
 )
 
 func sampleScanResult(ipInfo bool) ScanResult {
@@ -149,5 +151,165 @@ func TestSARIF210AndNDJSON(t *testing.T) {
 	}
 	if lines := strings.Split(strings.TrimSpace(ndjsonBuf.String()), "\n"); len(lines) != 1 {
 		t.Fatalf("expected 1 NDJSON line, got %d", len(lines))
+	}
+}
+
+func TestBuildCycloneDX_MTLSAndServiceRole(t *testing.T) {
+	now := time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)
+	resTLS := ScanResult{
+		Target: Target{
+			IP:        "203.0.113.50",
+			FQDN:      "b2b.aemo.example.au",
+			Port:      443,
+			Transport: TransportTLS,
+			Tags:      map[string]string{"service_role": "AEMO_MARKET_B2B_GATEWAY"},
+		},
+		Transcript: ProtocolTranscript{
+			TLS: &TLSTranscript{
+				NegotiatedVersion:       "TLS 1.3",
+				NegotiatedCipher:        "TLS_AES_256_GCM_SHA384",
+				NegotiatedCipherID:      0x1302,
+				NegotiatedGroup:         "X25519",
+				MTLSClientCertRequested: true,
+				MTLSClientCertRequired:  true,
+				MTLSPostHandshakeAuth:   true,
+				MTLSAcceptableCADNs:     []string{"CN=AEMO B2B Root CA,O=AEMO,C=AU", "CN=corp.local CA"},
+				MTLSClientSigAlgs:       []string{"ecdsa_secp256r1_sha256", "rsa_pkcs1_sha1"},
+				MTLSInternalCADisclosed: true,
+				Certificates: []CertInfo{
+					{
+						Index:              0,
+						SHA256:             "aaaa",
+						SPKISHA256:         "bbbb",
+						Subject:            "CN=b2b.aemo.example.au",
+						Issuer:             "CN=AEMO B2B Root CA,O=AEMO,C=AU",
+						NotBefore:          now.Add(-time.Hour),
+						NotAfter:           now.Add(24 * time.Hour),
+						KeyAlgorithm:       "ECDSA",
+						KeyBits:            256,
+						Curve:              "P-256",
+						SignatureAlgorithm: "ECDSA-SHA256",
+					},
+				},
+			},
+		},
+	}
+
+	resSSH := ScanResult{
+		Target: Target{
+			IP:        "203.0.113.51",
+			FQDN:      "bastion.example.au",
+			Port:      22,
+			Transport: TransportSSH,
+			Tags:      map[string]string{"service_role": "OT_JUMP_HOST"},
+		},
+		Transcript: ProtocolTranscript{
+			SSH: &SSHTranscript{
+				Banner:        "SSH-1.99-OpenSSH_7.4",
+				SSH1Supported: true,
+				Terrapin:      TerrapinNotAffected,
+			},
+		},
+	}
+
+	resDTLS := ScanResult{
+		Target: Target{
+			IP:        "203.0.113.52",
+			FQDN:      "dtls.example.au",
+			Port:      4433,
+			Transport: TransportDTLS,
+			Tags:      map[string]string{"service_role": "SCADA_TELEMETRY"},
+		},
+		Transcript: ProtocolTranscript{
+			DTLS: &DTLSTranscript{
+				NegotiatedVersion: "DTLS 1.2",
+			},
+		},
+	}
+
+	bom := BuildCycloneDX("0.2.1-test", resTLS, resSSH, resDTLS)
+	if bom.Components == nil {
+		t.Fatalf("expected non-nil BOM components")
+	}
+
+	propMap := func(props *[]cdx.Property) map[string]string {
+		m := make(map[string]string)
+		if props == nil {
+			return m
+		}
+		for _, p := range *props {
+			m[p.Name] = p.Value
+		}
+		return m
+	}
+
+	var foundTLSProto, foundSSHProto, foundDTLSProto, foundLeafCert bool
+	for _, c := range *bom.Components {
+		if c.CryptoProperties == nil {
+			continue
+		}
+		// Ensure classical MTLSClientSigAlgs are NOT emitted as standalone algorithm components.
+		if c.CryptoProperties.AssetType == cdx.CryptoAssetTypeAlgorithm {
+			if c.Name == "ecdsa_secp256r1_sha256" || c.Name == "rsa_pkcs1_sha1" {
+				t.Fatalf("unexpected standalone algorithm component for client sig alg %q", c.Name)
+			}
+		}
+		switch c.BOMRef {
+		case "protocol:tls:b2b.aemo.example.au:443":
+			foundTLSProto = true
+			pm := propMap(c.Properties)
+			wantProps := map[string]string{
+				"qaudit:endpoint:service_role":          "AEMO_MARKET_B2B_GATEWAY",
+				"qaudit:tls:mtls_client_cert_requested": "true",
+				"qaudit:tls:mtls_client_cert_required":  "true",
+				"qaudit:tls:mtls_post_handshake_auth":   "true",
+				"qaudit:tls:mtls_acceptable_ca_dns":     "CN=AEMO B2B Root CA,O=AEMO,C=AU | CN=corp.local CA",
+				"qaudit:tls:mtls_client_sig_algs":       "ecdsa_secp256r1_sha256,rsa_pkcs1_sha1",
+				"qaudit:tls:mtls_internal_ca_disclosed": "true",
+			}
+			for k, want := range wantProps {
+				if pm[k] != want {
+					t.Errorf("TLS property %q = %q, want %q", k, pm[k], want)
+				}
+			}
+		case "protocol:ssh:bastion.example.au:22":
+			foundSSHProto = true
+			pm := propMap(c.Properties)
+			if pm["qaudit:endpoint:service_role"] != "OT_JUMP_HOST" {
+				t.Errorf("SSH service_role = %q, want OT_JUMP_HOST", pm["qaudit:endpoint:service_role"])
+			}
+			if pm["qaudit:ssh:ssh1_supported"] != "true" {
+				t.Errorf("SSH ssh1_supported = %q, want true", pm["qaudit:ssh:ssh1_supported"])
+			}
+		case "protocol:dtls:dtls.example.au:4433":
+			foundDTLSProto = true
+			pm := propMap(c.Properties)
+			if pm["qaudit:endpoint:service_role"] != "SCADA_TELEMETRY" {
+				t.Errorf("DTLS service_role = %q, want SCADA_TELEMETRY", pm["qaudit:endpoint:service_role"])
+			}
+		}
+		if c.CryptoProperties.AssetType == cdx.CryptoAssetTypeCertificate && c.CryptoProperties.CertificateProperties != nil {
+			foundLeafCert = true
+			exts := c.CryptoProperties.CertificateProperties.CertificateExtensions
+			if exts == nil {
+				t.Fatalf("expected non-nil CertificateExtensions on TLS leaf cert")
+			}
+			custom := make(map[string]string)
+			for _, ext := range *exts {
+				if ext.Custom != nil {
+					custom[ext.Custom.Name] = ext.Custom.Value
+				}
+			}
+			if custom["qaudit:tls:certificate_authorities"] != "CN=AEMO B2B Root CA,O=AEMO,C=AU | CN=corp.local CA" {
+				t.Errorf("unexpected custom cert ext certificate_authorities: %q", custom["qaudit:tls:certificate_authorities"])
+			}
+			if custom["qaudit:tls:client_signature_algorithms"] != "ecdsa_secp256r1_sha256,rsa_pkcs1_sha1" {
+				t.Errorf("unexpected custom cert ext client_signature_algorithms: %q", custom["qaudit:tls:client_signature_algorithms"])
+			}
+		}
+	}
+
+	if !foundTLSProto || !foundSSHProto || !foundDTLSProto || !foundLeafCert {
+		t.Fatalf("missing expected components: tls=%v ssh=%v dtls=%v leafCert=%v", foundTLSProto, foundSSHProto, foundDTLSProto, foundLeafCert)
 	}
 }

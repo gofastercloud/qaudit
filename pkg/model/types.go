@@ -152,6 +152,12 @@ type TLSTranscript struct {
 	DelegatedCredentialAlg     string     `json:"delegated_credential_alg,omitempty"`
 	DelegatedCredentialValidS  uint32     `json:"delegated_credential_valid_s,omitempty"`
 	DelegatedCredentialClassic bool       `json:"delegated_credential_classical_under_pqc,omitempty"`
+	MTLSClientCertRequested    bool       `json:"mtls_client_cert_requested,omitempty"`
+	MTLSClientCertRequired     bool       `json:"mtls_client_cert_required,omitempty"`
+	MTLSPostHandshakeAuth      bool       `json:"mtls_post_handshake_auth,omitempty"`
+	MTLSAcceptableCADNs        []string   `json:"mtls_acceptable_ca_dns,omitempty"`
+	MTLSClientSigAlgs          []string   `json:"mtls_client_sig_algs,omitempty"`
+	MTLSInternalCADisclosed    bool       `json:"mtls_internal_ca_disclosed,omitempty"`
 	Certificates               []CertInfo `json:"certificates,omitempty"`
 	EdgeHeaders                []string   `json:"edge_headers,omitempty"`
 	StartTLSProtocol           string     `json:"starttls_protocol,omitempty"`

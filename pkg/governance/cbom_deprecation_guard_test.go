@@ -207,7 +207,49 @@ func buildComprehensiveScanResults(now time.Time) []model.ScanResult {
 		},
 	}
 
-	return []model.ScanResult{tlsHybrid, tlsCSIPAUS, quicRes, dtlsRes, sshRes, ikeRes}
+	tlsMTLS := model.ScanResult{
+		Target: model.Target{
+			FQDN:      "b2b.aemo.example.au",
+			IP:        "198.51.100.70",
+			Port:      443,
+			Transport: model.TransportTLS,
+			Tags:      map[string]string{"service_role": "AEMO_MARKET_B2B_GATEWAY"},
+		},
+		Transcript: model.ProtocolTranscript{
+			TLS: &model.TLSTranscript{
+				NegotiatedVersion:       "TLS 1.3",
+				SupportedVersions:       []string{"TLS 1.3", "TLS 1.2"},
+				NegotiatedCipher:        "TLS_AES_256_GCM_SHA384",
+				NegotiatedCipherID:      0x1302,
+				NegotiatedGroup:         "X25519MLKEM768",
+				PQCSupportedGroups:      []string{"X25519MLKEM768"},
+				MTLSClientCertRequested: true,
+				MTLSClientCertRequired:  true,
+				MTLSPostHandshakeAuth:   true,
+				MTLSAcceptableCADNs:     []string{"CN=AEMO B2B Root CA,O=AEMO,C=AU", "CN=NPP FMI Root CA,O=NPPA,C=AU"},
+				MTLSClientSigAlgs:       []string{"ecdsa_secp256r1_sha256", "rsa_pss_rsae_sha256"},
+				MTLSInternalCADisclosed: false,
+				Certificates: []model.CertInfo{
+					{
+						Index:              0,
+						SHA256:             "9999999999999999999999999999999999999999999999999999999999999999",
+						SPKISHA256:         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+						Subject:            "CN=b2b.aemo.example.au",
+						Issuer:             "CN=AEMO B2B Root CA,O=AEMO,C=AU",
+						SerialNumber:       "5005",
+						KeyAlgorithm:       "ECDSA",
+						Curve:              "P-256",
+						KeyBits:            256,
+						SignatureAlgorithm: "ECDSA-SHA256",
+						NotBefore:          now.Add(-24 * time.Hour),
+						NotAfter:           now.Add(90 * 24 * time.Hour),
+					},
+				},
+			},
+		},
+	}
+
+	return []model.ScanResult{tlsHybrid, tlsCSIPAUS, tlsMTLS, quicRes, dtlsRes, sshRes, ikeRes}
 }
 
 func TestCBOM172_DeprecationGuard_AllTransportsAndFormats(t *testing.T) {
