@@ -15,6 +15,7 @@
     --text-heading: 1.125rem;
     --text-body: 0.9375rem;
     --text-sm: 0.8125rem;
+    --text-xs: 0.75rem;
 
     /* Architectural light & obsidian dark OKLCH tokens */
     --bg: light-dark(oklch(98.6% 0.003 250), oklch(11.5% 0.014 252));
@@ -2008,6 +2009,7 @@
     .topbar,
     .rail,
     .report-header,
+    .summary-strip,
     .report-actions,
     .report-toolbar,
     .filter-bar,
@@ -2023,8 +2025,7 @@
     }
 
     .print-report-header,
-    .print-findings-table,
-    .print-report-footer {
+    .print-findings-table {
       display: block !important;
     }
 
@@ -2235,6 +2236,17 @@
       print-color-adjust: exact;
       -webkit-print-color-adjust: exact;
     }
+
+    .print-findings-table th:nth-child(1) { width: 11%; }
+    .print-findings-table th:nth-child(2) { width: 19%; }
+    .print-findings-table th:nth-child(3) { width: 32%; }
+    .print-findings-table th:nth-child(4) { width: 28%; }
+    .print-findings-table th:nth-child(5) { width: 10%; }
+
+    .ref-table th:nth-child(1) { width: 18%; }
+    .ref-table th:nth-child(2) { width: 19%; }
+    .ref-table th:nth-child(3) { width: 33%; }
+    .ref-table th:nth-child(4) { width: 30%; }
 
     .status-pill,
     .ref-badge {
