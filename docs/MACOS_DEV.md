@@ -4,7 +4,7 @@
 
 ## 1. Go Toolchain
 - `go.mod` pins `go 1.27.5`. If Homebrew's `go` is older, Go's toolchain auto-download (`GOTOOLCHAIN=auto`) automatically fetches `go1.27.5` for `darwin/arm64` on first invocation.
-- Both `Makefile` and `scripts/flightdeck_test.sh` fall back to `go` on `PATH` when the Linux Pi toolchain path is absent.
+- `Makefile` falls back to `go` on `PATH` when the Linux Pi toolchain path is absent.
 
 ## 2. Standard Socket Fallback (`AF_XDP`, `io_uring`, Kernel Socket Options)
 - Linux-only accelerators (`AF_XDP` via `go-afxdp`, `io_uring` via `gouring`) and Linux-only socket options (`IP_BIND_ADDRESS_NO_PORT`, `TCP_QUICKACK`) are compile-gated out on `!linux` builds.

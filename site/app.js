@@ -903,7 +903,7 @@
       cmd: 'qaudit-forge caps\nqaudit-forge boot --kernel test/forge/vmlinux --rootfs test/forge/rootfs.ext4',
     },
     loopback: {
-      desc: 'Unprivileged loopback or IP_FREEBIND mode for FlightDeck and CI verification across all 73 personas.',
+      desc: 'Unprivileged loopback or IP_FREEBIND mode for local and CI verification across all 73 personas.',
       cmd: 'qaudit-forge verify --bind 127.0.0.1 --perf-bank 55 --json\nqaudit-forge serve --bind 127.0.0.1 --manifest build/manifest.truth.json',
     },
   };

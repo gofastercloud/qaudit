@@ -7,6 +7,9 @@
 default.pgo.tmp
 .narration-cache/
 
+# Local developer harness config
+.flightdeck.env
+
 # IDE & OS metadata
 .DS_Store
 .idea/
