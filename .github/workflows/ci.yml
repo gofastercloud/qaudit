@@ -19,11 +19,12 @@ jobs:
         with:
           go-version: "1.27.5"
       - name: Configure private Go module auth
-        if: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN != '' }}
         env:
           SECGRAPH_CONTRACTS_TOKEN: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN }}
         run: |
-          git config --global url."https://x-access-token:${SECGRAPH_CONTRACTS_TOKEN}@github.com/gofastercloud/".insteadOf "https://github.com/gofastercloud/"
+          if [ -n "$SECGRAPH_CONTRACTS_TOKEN" ]; then
+            git config --global url."https://x-access-token:${SECGRAPH_CONTRACTS_TOKEN}@github.com/gofastercloud/".insteadOf "https://github.com/gofastercloud/"
+          fi
       - name: Go vet
         run: go vet ./...
       - name: Build static CLI, daemon, and forge binaries

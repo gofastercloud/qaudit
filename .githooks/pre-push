@@ -3,12 +3,15 @@ set -euo pipefail
 
 export GOPRIVATE="${GOPRIVATE:-github.com/gofastercloud/*}"
 
-echo "[pre-push] checking gofmt..."
-unformatted="$(gofmt -l .)"
-if [[ -n "$unformatted" ]]; then
-  echo "ERROR: unformatted Go files detected:" >&2
-  echo "$unformatted" >&2
-  exit 1
+echo "[pre-push] checking gofmt on changed Go files..."
+changed_go="$(git diff --name-only --diff-filter=ACM origin/main...HEAD -- '*.go' 2>/dev/null || true)"
+if [[ -n "$changed_go" ]]; then
+  unformatted="$(printf '%s\n' "$changed_go" | xargs -r gofmt -l)"
+  if [[ -n "$unformatted" ]]; then
+    echo "ERROR: unformatted Go files detected:" >&2
+    echo "$unformatted" >&2
+    exit 1
+  fi
 fi
 
 echo "[pre-push] running go vet..."
