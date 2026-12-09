@@ -1,3 +1,5 @@
+<p><img src="docs/assets/qaudit-logo.svg" alt="QAudit — Cryptographic Assurance" width="260"></p>
+
 # qaudit
 
 **High-throughput, FIPS 140-3 compatible Post-Quantum Cryptography (PQC), WebPKI, and non-authenticating cryptographic vulnerability auditor written in Go 1.27.**

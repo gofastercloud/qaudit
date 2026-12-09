@@ -1,17 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="qaudit emblem">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="QAudit">
   <defs>
-    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="qa-grad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#38bdf8" />
-      <stop offset="100%" stop-color="#3b82f6" />
-    </linearGradient>
-    <linearGradient id="core" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0%" stop-color="#10b981" />
-      <stop offset="100%" stop-color="#67e8f9" />
+      <stop offset="100%" stop-color="#2dd4bf" />
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="14" fill="#090d16" />
-  <polygon points="32,6 54,19 54,45 32,58 10,45 10,19" fill="none" stroke="url(#ring)" stroke-width="3.2" stroke-linejoin="round" />
-  <polygon points="32,16 46,24 46,40 32,48 18,40 18,24" fill="none" stroke="url(#core)" stroke-width="2" stroke-linejoin="round" opacity="0.9" />
-  <circle cx="32" cy="32" r="5" fill="#67e8f9" />
-  <path d="M32 6 L32 16 M54 19 L46 24 M54 45 L46 40 M32 58 L32 48 M10 45 L18 40 M10 19 L18 24" stroke="#38bdf8" stroke-width="1.6" opacity="0.7" />
+  <rect width="64" height="64" rx="14" fill="#0b1220" />
+  <path d="M32 8L53 20V44L32 56L11 44V20Z" fill="none" stroke="url(#qa-grad)" stroke-width="3.2" stroke-linejoin="round" />
+  <circle cx="32" cy="32" r="13.5" fill="none" stroke="url(#qa-grad)" stroke-width="3.2" />
+  <path d="M37.5 37.5L48.5 48.5" fill="none" stroke="url(#qa-grad)" stroke-width="3.6" stroke-linecap="round" />
+  <path d="M32 25L39 32L32 39L25 32Z" fill="none" stroke="#2dd4bf" stroke-width="1.8" stroke-linejoin="round" opacity="0.85" />
+  <circle cx="32" cy="25" r="2.2" fill="#38bdf8" />
+  <circle cx="39" cy="32" r="2.2" fill="#2dd4bf" />
+  <circle cx="32" cy="39" r="2.2" fill="#2dd4bf" />
+  <circle cx="25" cy="32" r="2.2" fill="#38bdf8" />
 </svg>

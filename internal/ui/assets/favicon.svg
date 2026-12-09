@@ -1,6 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" rx="14" fill="#0d1320"/>
-  <polygon points="32,10 51,21 51,43 32,54 13,43 13,21" fill="none" stroke="#53d8fb" stroke-width="4" stroke-linejoin="round"/>
-  <polygon points="32,20 43,26.5 43,37.5 32,44 21,37.5 21,26.5" fill="none" stroke="#53d8fb" stroke-width="2.5" stroke-linejoin="round" opacity="0.7"/>
-  <circle cx="32" cy="32" r="4.5" fill="#53d8fb"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="QAudit">
+  <defs>
+    <linearGradient id="qa-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#2dd4bf" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#0b1220" />
+  <path d="M32 8L53 20V44L32 56L11 44V20Z" fill="none" stroke="url(#qa-grad)" stroke-width="3.2" stroke-linejoin="round" />
+  <circle cx="32" cy="32" r="13.5" fill="none" stroke="url(#qa-grad)" stroke-width="3.2" />
+  <path d="M37.5 37.5L48.5 48.5" fill="none" stroke="url(#qa-grad)" stroke-width="3.6" stroke-linecap="round" />
+  <path d="M32 25L39 32L32 39L25 32Z" fill="none" stroke="#2dd4bf" stroke-width="1.8" stroke-linejoin="round" opacity="0.85" />
+  <circle cx="32" cy="25" r="2.2" fill="#38bdf8" />
+  <circle cx="39" cy="32" r="2.2" fill="#2dd4bf" />
+  <circle cx="32" cy="39" r="2.2" fill="#2dd4bf" />
+  <circle cx="25" cy="32" r="2.2" fill="#38bdf8" />
 </svg>

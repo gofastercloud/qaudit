@@ -22,7 +22,7 @@ func TestHandlerAssetsAndHeaders(t *testing.T) {
 		{path: "/index.html", cacheControl: "no-cache", bodySubstr: "<title>qaudit"},
 		{path: "/styles.css", cacheControl: "public, max-age=3600", bodySubstr: "@layer"},
 		{path: "/app.js", cacheControl: "public, max-age=3600", bodySubstr: "SEV_RANK"},
-		{path: "/favicon.svg", cacheControl: "public, max-age=3600", bodySubstr: "<svg"},
+		{path: "/favicon.svg", cacheControl: "public, max-age=3600", bodySubstr: `aria-label="QAudit"`},
 	}
 
 	for _, tc := range cases {
@@ -120,5 +120,21 @@ func TestEmbeddedAssetsHygiene(t *testing.T) {
 		if !strings.Contains(htmlText, id) {
 			t.Errorf("assets/index.html missing %s", id)
 		}
+	}
+
+	if !strings.Contains(htmlText, `<link rel="icon" href="/favicon.svg" type="image/svg+xml">`) {
+		t.Errorf("assets/index.html missing /favicon.svg link")
+	}
+	if !strings.Contains(htmlText, `class="brand-mark"`) || !strings.Contains(htmlText, `M37.5 37.5L48.5 48.5`) {
+		t.Errorf("assets/index.html missing updated .brand-mark QAudit SVG")
+	}
+
+	favData, err := fs.ReadFile(embeddedAssets, "assets/favicon.svg")
+	if err != nil {
+		t.Fatalf("read assets/favicon.svg: %v", err)
+	}
+	favText := string(favData)
+	if !strings.Contains(favText, `aria-label="QAudit"`) || !strings.Contains(favText, `<path`) {
+		t.Errorf("assets/favicon.svg missing QAudit emblem aria-label or <path")
 	}
 }
