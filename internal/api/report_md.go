@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gofastercloud/qaudit/pkg/model"
+	"github.com/gofastercloud/qaudit/pkg/policy"
 )
 
 // WriteMarkdownReport writes a structured, prioritized Markdown report for res to w.
@@ -91,6 +92,9 @@ func WriteMarkdownReport(w io.Writer, version string, res model.ScanResult) erro
 		fmt.Fprintf(&b, "- **Vulnerability DB Notice:** %s\n", res.VulnDBWarning)
 	}
 	b.WriteString("\n")
+
+	// Key Facts
+	writeKeyFactsMarkdown(&b, res, maxSev, activeKEV)
 
 	// Vulnerabilities
 	if len(res.Vulnerabilities) > 0 {
@@ -312,6 +316,9 @@ func WriteMarkdownReport(w io.Writer, version string, res model.ScanResult) erro
 		}
 		b.WriteString("\n")
 	}
+
+	// Authoritative Standards & Profile References
+	writeReferencesMarkdown(&b, res, activeKEV)
 
 	_, err := io.WriteString(w, b.String())
 	return err
@@ -581,4 +588,159 @@ func emptyDash(s string) string {
 
 func mdEscape(s string) string {
 	return strings.ReplaceAll(strings.TrimSpace(s), "|", "\\|")
+}
+
+func writeKeyFactsMarkdown(b *strings.Builder, res model.ScanResult, maxSev model.Severity, activeKEV int) {
+	b.WriteString("## Key Facts\n\n")
+	b.WriteString("| Key Fact | Observed Value |\n")
+	b.WriteString("| --- | --- |\n")
+
+	verdict := string(maxSev)
+	if res.Summary.TotalFindings == 0 && len(res.Vulnerabilities) == 0 {
+		verdict = "PASS (" + string(maxSev) + ")"
+	}
+	fmt.Fprintf(b, "| Overall Verdict / Max Severity | **%s** |\n", mdEscape(verdict))
+
+	sevCounts := fmt.Sprintf("Total %d (Critical: %d, High: %d, Medium: %d, Low: %d, Info: %d)",
+		res.Summary.TotalFindings,
+		res.Summary.BySeverity[model.SeverityCritical],
+		res.Summary.BySeverity[model.SeverityHigh],
+		res.Summary.BySeverity[model.SeverityMedium],
+		res.Summary.BySeverity[model.SeverityLow],
+		res.Summary.BySeverity[model.SeverityInfo],
+	)
+	fmt.Fprintf(b, "| Findings Breakdown | %s |\n", sevCounts)
+	fmt.Fprintf(b, "| PQC Key Exchange Posture | %s |\n", mdEscape(pqcReadinessSummary(res.Transcript)))
+
+	hndlAgility := "-"
+	if pr := res.Summary.PQCReadiness; pr != nil {
+		hndlAgility = fmt.Sprintf("HNDL: %s (%d/100) / Agility: %s (%d/100)",
+			emptyDash(string(pr.HNDLPriority)), pr.HNDLScore,
+			emptyDash(string(pr.CryptoAgilityTier)), pr.CryptoAgilityScore)
+	}
+	fmt.Fprintf(b, "| HNDL / Mosca Priority & Crypto-Agility Tier | %s |\n", mdEscape(hndlAgility))
+
+	fmt.Fprintf(b, "| Negotiated Protocol & Cipher | %s |\n", mdEscape(negotiatedProtocolSummary(res.Transcript)))
+
+	leafCertSummary := "-"
+	if certs := collectCerts(res.Transcript); len(certs) > 0 {
+		leaf := certs[0]
+		leafCertSummary = fmt.Sprintf("%s (%.1f days, expires %s)",
+			emptyDash(leaf.Issuer), leaf.ValidityDays, leaf.NotAfter.UTC().Format("2006-01-02"))
+	}
+	fmt.Fprintf(b, "| Leaf Certificate Issuer & Validity Days | %s |\n", mdEscape(leafCertSummary))
+
+	var topCVSS float32
+	for _, v := range res.Vulnerabilities {
+		if c := maxCVSS(v); c > topCVSS {
+			topCVSS = c
+		}
+	}
+	cveSummary := fmt.Sprintf("%d correlated (%d active CISA KEV)", len(res.Vulnerabilities), activeKEV)
+	if topCVSS > 0 {
+		cveSummary += fmt.Sprintf(", max CVSS %.1f", topCVSS)
+	}
+	fmt.Fprintf(b, "| Correlated CVEs & Active CISA KEV | %s |\n", mdEscape(cveSummary))
+
+	fmt.Fprintf(b, "| Domain Age & Threat Intel | %s |\n", mdEscape(domainThreatSummary(res.Network)))
+
+	svcAndProfiles := "-"
+	var svcParts []string
+	if res.Service != nil && res.Service.Role != "" {
+		s := string(res.Service.Role)
+		if res.Service.Product != "" {
+			s += " (" + res.Service.Product + ")"
+		}
+		svcParts = append(svcParts, s)
+	}
+	if len(res.EvaluatedPolicies) > 0 {
+		var pLinks []string
+		for _, pid := range res.EvaluatedPolicies {
+			if ref, ok := policy.LookupProfileReference(pid); ok {
+				pLinks = append(pLinks, fmt.Sprintf("[%s](%s)", mdEscape(pid), ref.URL))
+			} else {
+				pLinks = append(pLinks, fmt.Sprintf("`%s`", mdEscape(pid)))
+			}
+		}
+		svcParts = append(svcParts, "Profiles: "+strings.Join(pLinks, ", "))
+	}
+	if len(svcParts) > 0 {
+		svcAndProfiles = strings.Join(svcParts, "; ")
+	}
+	fmt.Fprintf(b, "| Detected Service & Evaluated Profiles | %s |\n\n", svcAndProfiles)
+}
+
+func negotiatedProtocolSummary(tx model.ProtocolTranscript) string {
+	if t := tx.TLS; t != nil {
+		parts := []string{emptyDash(t.NegotiatedVersion), emptyDash(t.NegotiatedCipher)}
+		if t.NegotiatedGroup != "" {
+			parts = append(parts, t.NegotiatedGroup)
+		}
+		if t.ALPN != "" {
+			parts = append(parts, "ALPN "+t.ALPN)
+		}
+		return strings.Join(parts, " / ")
+	}
+	if q := tx.QUIC; q != nil {
+		return fmt.Sprintf("QUIC %s / %s / %s", emptyDash(q.Version), emptyDash(q.NegotiatedCipher), emptyDash(q.NegotiatedGroup))
+	}
+	if d := tx.DTLS; d != nil {
+		return fmt.Sprintf("%s / %s", emptyDash(d.NegotiatedVersion), emptyDash(d.NegotiatedCipher))
+	}
+	if s := tx.SSH; s != nil {
+		return fmt.Sprintf("SSH (%s)", emptyDash(s.Banner))
+	}
+	if ike := tx.IKEv2; ike != nil {
+		return fmt.Sprintf("IKEv2 (%s)", emptyDash(ike.SelectedProposal))
+	}
+	return "-"
+}
+
+func domainThreatSummary(n model.NetworkContext) string {
+	var parts []string
+	if n.DomainAgeDays > 0 || n.DomainNewlyReg {
+		age := fmt.Sprintf("RDAP age %dd", n.DomainAgeDays)
+		if n.DomainNewlyReg {
+			age += " (newly registered)"
+		}
+		parts = append(parts, age)
+	}
+	if n.RPKIState != "" {
+		rpki := "RPKI ROA " + n.RPKIState
+		if n.RPKIMaxLengthLoose {
+			rpki += " (maxLength loose)"
+		}
+		parts = append(parts, rpki)
+	}
+	if len(parts) == 0 {
+		return "-"
+	}
+	return strings.Join(parts, "; ")
+}
+
+func writeReferencesMarkdown(b *strings.Builder, res model.ScanResult, activeKEV int) {
+	b.WriteString("## Authoritative Standards & Profile References\n\n")
+	b.WriteString("| ID | Authority | Reference | Scope / Key Milestones |\n")
+	b.WriteString("| --- | --- | --- | --- |\n")
+
+	evaluated := make(map[string]bool, len(res.EvaluatedPolicies))
+	for _, pid := range res.EvaluatedPolicies {
+		if ref, ok := policy.LookupProfileReference(pid); ok {
+			evaluated[ref.ID] = true
+		}
+	}
+
+	for _, ref := range policy.ProfileReferences() {
+		badge := ""
+		if evaluated[ref.ID] {
+			badge = " **(Evaluated)**"
+		} else if ref.ID == "cisa-kev" && (activeKEV > 0 || len(res.Vulnerabilities) > 0) {
+			badge = " *(Applicable)*"
+		} else if ref.ID == "ietf-tls13" && (res.Transcript.TLS != nil || res.Transcript.QUIC != nil || res.Transcript.DTLS != nil) {
+			badge = " *(Applicable)*"
+		}
+		fmt.Fprintf(b, "| `%s`%s | %s | [%s](%s) | %s |\n",
+			mdEscape(ref.ID), badge, mdEscape(ref.Authority), mdEscape(ref.Title), ref.URL, mdEscape(ref.Summary))
+	}
+	b.WriteString("\n")
 }

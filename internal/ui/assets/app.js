@@ -1,5 +1,98 @@
 const SEV_RANK = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1, INFO: 0 };
 
+const PROFILE_REFERENCES = [
+  {
+    id: "asd-ism-2030",
+    authority: "Australian Signals Directorate (ASD)",
+    title: "Information Security Manual (ISM)",
+    url: "https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism",
+    summary: "ML-KEM-1024 & ML-DSA-87 required; classical & ML-KEM-768 disallowed post-2030",
+  },
+  {
+    id: "nist-ir-8547",
+    authority: "US NIST",
+    title: "NIST IR 8547: Transition to Post-Quantum Cryptography Standards",
+    url: "https://csrc.nist.gov/pubs/ir/8547/ipd",
+    summary: "Deprecation 2030, disallowance 2035; PQ/T hybrids permitted",
+  },
+  {
+    id: "nsa-cnsa-2.0",
+    authority: "US NSA",
+    title: "Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)",
+    url: "https://www.nsa.gov/Cybersecurity/Post-Quantum-Cybersecurity-Resources/",
+    summary: "Acquisition 2027, full transition 2030-2031; ML-KEM-1024 & AES-256",
+  },
+  {
+    id: "uk-ncsc-2035",
+    authority: "UK NCSC",
+    title: "Post-Quantum Cryptography Migration Timelines",
+    url: "https://www.ncsc.gov.uk/guidance/pqc-migration-timelines",
+    summary: "Staged UK migration milestones: 2028 / 2031 / 2035",
+  },
+  {
+    id: "canada-itsm-40-001",
+    authority: "Canadian Centre for Cyber Security (CCCS)",
+    title: "ITSAP.00.017 / ITSM.40.001 Quantum-Readiness Guidance",
+    url: "https://www.cyber.gc.ca/en/guidance/preparing-your-organization-quantum-threat-cryptography-itsap00017",
+    summary: "Canadian PQC migration milestones: 2026 / 2031 / 2035",
+  },
+  {
+    id: "nzism-pqc",
+    authority: "NZ NCSC (GCSB)",
+    title: "New Zealand Information Security Manual (NZISM)",
+    url: "https://www.nzism.gcsb.govt.nz/",
+    summary: "New Zealand PQC readiness & 2030 transition target",
+  },
+  {
+    id: "cabf-2026",
+    authority: "CA/Browser Forum",
+    title: "TLS Baseline Requirements (SC-081v3 / SC-098v2)",
+    url: "https://cabforum.org/working-groups/server/baseline-requirements/requirements/",
+    summary: "Leaf validity caps: 200d (2026) -> 100d (2027) -> 47d (2029)",
+  },
+  {
+    id: "chrome-164",
+    authority: "Google Chrome",
+    title: "Chrome Root Program Policy",
+    url: "https://www.chromium.org/Home/chromium-security/root-ca-policy/",
+    summary: "CA ECDSA P-256 distrust & modern WebPKI policy (2027-03-15)",
+  },
+  {
+    id: "cisa-kev",
+    authority: "US CISA",
+    title: "Known Exploited Vulnerabilities (KEV) Catalog & BOD 26-04",
+    url: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+    summary: "72h remediation & forensic hold on exploited edge CVEs",
+  },
+  {
+    id: "ietf-tls13",
+    authority: "IETF",
+    title: "RFC 8446 (TLS 1.3) & RFC 10024 (Hybrid ML-KEM in TLS 1.3)",
+    url: "https://datatracker.ietf.org/doc/rfc8446/",
+    summary: "TLS 1.3 protocol & X25519MLKEM768 (0x11EC) hybrid key exchange",
+  },
+];
+
+const PROFILE_REF_ALIASES = {
+  "cisa-bod-26-04": "cisa-kev",
+  "asd-ism-2026-12": "asd-ism-2030",
+  rfc8446: "ietf-tls13",
+  rfc10024: "ietf-tls13",
+};
+
+function lookupProfileRef(id) {
+  const norm = String(id || "").trim().toLowerCase();
+  if (!norm) return null;
+  const canonical = PROFILE_REF_ALIASES[norm] || norm;
+  return PROFILE_REFERENCES.find((r) => r.id === canonical) || null;
+}
+
+function renderPolicyLinkHtml(id, extraClass = "policy-chip mono") {
+  const ref = lookupProfileRef(id);
+  if (!ref) return `<span class="${esc(extraClass)}">${esc(id)}</span>`;
+  return `<a class="${esc(extraClass)} ref-link" href="${esc(ref.url)}" target="_blank" rel="noopener noreferrer" title="${esc(`${ref.authority}: ${ref.title}`)}">${esc(id)}</a>`;
+}
+
 const state = {
   jobs: [],
   history: [],
@@ -45,6 +138,7 @@ const els = {
   recentAudits: document.getElementById("recent-audits"),
   recentAuditsList: document.getElementById("recent-audits-list"),
   reportView: document.getElementById("report-view"),
+  printReportHeader: document.getElementById("print-report-header"),
   reportTarget: document.getElementById("report-target"),
   reportMeta: document.getElementById("report-meta"),
   reportBadges: document.getElementById("report-badges"),
@@ -54,10 +148,12 @@ const els = {
   exportTrigger: document.getElementById("export-trigger"),
   exportMenu: document.getElementById("export-menu"),
   summaryStrip: document.getElementById("summary-strip"),
+  keyFacts: document.getElementById("key-facts"),
   jumpLinks: document.getElementById("jump-links"),
   reportSearch: document.getElementById("report-search"),
   toggleFoldBtn: document.getElementById("toggle-fold-btn"),
   reportSections: document.getElementById("report-sections"),
+  printReportFooter: document.getElementById("print-report-footer"),
   toast: document.getElementById("status-toast"),
   aiSettingsTrigger: document.getElementById("ai-settings-trigger"),
   aiSettingsMenu: document.getElementById("ai-settings-menu"),
@@ -810,7 +906,7 @@ function renderReport() {
     }
     const evalPolicies = Array.isArray(scan.evaluated_policies) ? scan.evaluated_policies : [];
     for (const pol of evalPolicies) {
-      badgeParts.push(`<span class="policy-chip mono">${esc(pol)}</span>`);
+      badgeParts.push(renderPolicyLinkHtml(pol, "policy-chip mono"));
     }
     if (badgeParts.length > 0) {
       els.reportBadges.innerHTML = badgeParts.join("");
@@ -835,8 +931,235 @@ function renderReport() {
     els.endpointSwitcherWrap.hidden = true;
   }
 
+  renderPrintHeader(scan);
   renderSummaryStrip(scan);
+  renderKeyFacts(scan);
   renderSections(scan);
+  renderPrintFooter(scan);
+}
+
+function renderPrintHeader(scan) {
+  if (!els.printReportHeader) return;
+  const targetHost = scan.target?.fqdn || scan.target?.ip || "Unknown target";
+  const targetPort = scan.target?.port || 443;
+  const transport = (scan.target?.transport || "tls").toUpperCase();
+  const utcDate = scan.completed_at
+    ? new Date(scan.completed_at).toISOString().replace("T", " ").slice(0, 19) + " UTC"
+    : new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC";
+  const svcDesc = scan.service?.role
+    ? scan.service.product
+      ? `${scan.service.role} (${scan.service.product})`
+      : scan.service.role
+    : "Unspecified";
+  const policies = Array.isArray(scan.evaluated_policies) && scan.evaluated_policies.length > 0
+    ? scan.evaluated_policies.join(", ")
+    : "Standard baseline";
+
+  els.printReportHeader.innerHTML = `
+    <div class="print-masthead">
+      <div class="print-brand">
+        <svg class="print-brand-mark" viewBox="0 0 64 64" width="36" height="36" aria-hidden="true">
+          <path d="M32 8L53 20V44L32 56L11 44V20Z" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" />
+          <circle cx="32" cy="32" r="13.5" fill="none" stroke="currentColor" stroke-width="3.5" />
+          <path d="M37.5 37.5L48.5 48.5" fill="none" stroke="currentColor" stroke-width="3.8" stroke-linecap="round" />
+          <path d="M32 25L39 32L32 39L25 32Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" opacity="0.75" />
+          <circle cx="32" cy="25" r="2.3" fill="currentColor" />
+          <circle cx="39" cy="32" r="2.3" fill="currentColor" />
+          <circle cx="32" cy="39" r="2.3" fill="currentColor" />
+          <circle cx="25" cy="32" r="2.3" fill="currentColor" />
+        </svg>
+        <div class="print-brand-text">
+          <span class="print-brand-wordmark">QAudit</span>
+          <span class="print-report-type">Cryptographic Assurance Audit Report</span>
+        </div>
+      </div>
+      <div class="print-classification">NON-AUTHENTICATING WIRE ASSURANCE</div>
+    </div>
+    <dl class="print-meta-grid">
+      <div><dt>Target</dt><dd class="mono">${esc(`${targetHost}:${targetPort} (${transport})`)}</dd></div>
+      <div><dt>Scan ID</dt><dd class="mono">${esc(scan.scan_id || "-")}</dd></div>
+      <div><dt>Completed</dt><dd>${esc(utcDate)}</dd></div>
+      <div><dt>Detected Service</dt><dd>${esc(svcDesc)}</dd></div>
+      <div><dt>Evaluated Profiles</dt><dd class="mono">${esc(policies)}</dd></div>
+      ${scan.target?.fqdn && scan.target?.ip ? `<div><dt>Resolved IP</dt><dd class="mono">${esc(scan.target.ip)}</dd></div>` : ""}
+    </dl>
+  `;
+}
+
+function getNegotiatedProtocolSummary(tx) {
+  if (!tx) return { primary: "Not observed", detail: "-" };
+  if (tx.tls) {
+    const t = tx.tls;
+    const primary = `${t.negotiated_version || "TLS"} / ${t.negotiated_cipher || "-"}`;
+    const parts = [];
+    if (t.negotiated_group) parts.push(`Group: ${t.negotiated_group}`);
+    if (t.alpn) parts.push(`ALPN: ${t.alpn}`);
+    return { primary, detail: parts.join(" | ") || "Standard handshake" };
+  }
+  if (tx.quic) {
+    const q = tx.quic;
+    return {
+      primary: `QUIC ${q.version || ""} / ${q.negotiated_cipher || "-"}`,
+      detail: q.negotiated_group ? `Group: ${q.negotiated_group}` : "QUIC handshake",
+    };
+  }
+  if (tx.dtls) {
+    const d = tx.dtls;
+    return {
+      primary: `${d.negotiated_version || "DTLS"} / ${d.negotiated_cipher || "-"}`,
+      detail: d.cookie_exchange ? "Cookie exchange observed" : "DTLS handshake",
+    };
+  }
+  if (tx.ssh) {
+    const s = tx.ssh;
+    return {
+      primary: "SSH",
+      detail: s.banner || "SSH banner observed",
+    };
+  }
+  if (tx.ikev2) {
+    return {
+      primary: "IKEv2",
+      detail: tx.ikev2.selected_proposal || "IKEv2 proposal",
+    };
+  }
+  return { primary: "Not observed", detail: "-" };
+}
+
+function getLeafCertSummary(tx) {
+  const certs = tx?.tls?.certificates || tx?.quic?.certificates || tx?.dtls?.certificates || [];
+  if (!certs.length) return { primary: "No certificate", detail: "-" };
+  const leaf = certs[0];
+  const days = typeof leaf.validity_days === "number" ? `${leaf.validity_days.toFixed(1)}d` : "-";
+  const exp = leaf.not_after ? new Date(leaf.not_after).toISOString().slice(0, 10) : "-";
+  const keyDesc = [
+    leaf.key_algorithm || "",
+    leaf.key_bits ? `${leaf.key_bits}-bit` : "",
+    leaf.curve || "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return {
+    primary: leaf.issuer || leaf.subject || "Leaf X.509",
+    detail: `Validity ${days} (exp ${exp})${keyDesc ? ` | ${keyDesc}` : ""}`,
+  };
+}
+
+function renderKeyFacts(scan) {
+  if (!els.keyFacts) return;
+  const findings = scan.findings || [];
+  const vulns = scan.vulnerabilities || [];
+  const activeKEV = vulns.filter((v) => v.kev && !v.suppressed).length;
+  const maxCVSS = vulns.reduce((m, v) => Math.max(m, v.cvss_v4 || 0, v.cvss_v3 || 0), 0);
+
+  const bySev = scan.summary?.by_severity || {};
+  const sevParts = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"].map(
+    (k) => `${k[0]}:${bySev[k] || 0}`
+  );
+  const maxSev = findings.length > 0 ? scan.summary?.max_severity || "INFO" : "PASS";
+
+  const pqc = getPqcStatus(scan.transcript);
+  const pr = scan.summary?.pqc_readiness;
+  const downgradeSurf = Array.isArray(pr?.downgrade_surface) && pr.downgrade_surface.length > 0
+    ? ` | Downgrade: ${pr.downgrade_surface.join(", ")}`
+    : "";
+  const pqcDetail = `${pqc.detail}${downgradeSurf}`;
+
+  const hndlValue = pr
+    ? `${pr.hndl_priority || "-"} (${pr.hndl_score ?? "-"}/100)`
+    : "Not scored";
+  const agilityDetail = pr
+    ? `Agility: ${pr.crypto_agility_tier || "-"} (${pr.crypto_agility_score ?? "-"}/100)`
+    : "No PQC readiness summary";
+
+  const proto = getNegotiatedProtocolSummary(scan.transcript);
+  const leaf = getLeafCertSummary(scan.transcript);
+
+  const net = scan.network || {};
+  const hasRoca = findings.some((f) => String(f.rule_id || "").toLowerCase().includes("roca"));
+  const hasSslbl = findings.some((f) => String(f.rule_id || "").toLowerCase().includes("sslbl"));
+  const intelParts = [];
+  if (net.domain_age_days > 0 || net.domain_newly_registered) {
+    intelParts.push(`RDAP ${net.domain_age_days || 0}d${net.domain_newly_registered ? " (newly reg <30d)" : ""}`);
+  }
+  if (net.rpki_state) {
+    intelParts.push(`RPKI ${net.rpki_state}`);
+  }
+  if (hasRoca) intelParts.push("ROCA flagged");
+  if (hasSslbl) intelParts.push("SSLBL flagged");
+  const intelPrimary = intelParts.length > 0 ? intelParts[0] : "No threat flags";
+  const intelDetail = intelParts.length > 1 ? intelParts.slice(1).join(" | ") : "RDAP / RPKI / ROCA / SSLBL checked";
+
+  const svcPrimary = scan.service?.role
+    ? scan.service.product
+      ? `${scan.service.role} (${scan.service.product})`
+      : scan.service.role
+    : "General endpoint";
+  const evalPolicies = Array.isArray(scan.evaluated_policies) ? scan.evaluated_policies : [];
+  const policyHtml = evalPolicies.length > 0
+    ? evalPolicies.map((p) => renderPolicyLinkHtml(p, "kf-policy-link mono")).join(" ")
+    : "Default baseline";
+
+  els.keyFacts.innerHTML = `
+    <div class="key-facts-head">
+      <h2 class="key-facts-title">Key Facts Executive Summary</h2>
+    </div>
+    <div class="key-facts-grid">
+      <div class="key-facts-card">
+        <span class="kf-label">Overall Verdict &amp; Findings</span>
+        <span class="kf-value">${esc(maxSev)} (${findings.length})</span>
+        <span class="kf-detail mono">${esc(sevParts.join("  "))}</span>
+      </div>
+      <div class="key-facts-card">
+        <span class="kf-label">PQC Key Exchange Posture</span>
+        <span class="kf-value">${esc(pqc.label)}</span>
+        <span class="kf-detail">${esc(pqcDetail)}</span>
+      </div>
+      <div class="key-facts-card">
+        <span class="kf-label">HNDL / Mosca &amp; Agility</span>
+        <span class="kf-value">${esc(hndlValue)}</span>
+        <span class="kf-detail">${esc(agilityDetail)}</span>
+      </div>
+      <div class="key-facts-card">
+        <span class="kf-label">Negotiated Protocol &amp; Cipher</span>
+        <span class="kf-value mono">${esc(proto.primary)}</span>
+        <span class="kf-detail">${esc(proto.detail)}</span>
+      </div>
+      <div class="key-facts-card">
+        <span class="kf-label">Leaf Certificate &amp; Validity</span>
+        <span class="kf-value">${esc(leaf.primary)}</span>
+        <span class="kf-detail">${esc(leaf.detail)}</span>
+      </div>
+      <div class="key-facts-card">
+        <span class="kf-label">Correlated CVEs &amp; CISA KEV</span>
+        <span class="kf-value">${vulns.length} CVE(s) / ${activeKEV} KEV</span>
+        <span class="kf-detail">${maxCVSS > 0 ? `Max CVSS ${maxCVSS.toFixed(1)}` : "No active CVSS scored"}</span>
+      </div>
+      <div class="key-facts-card">
+        <span class="kf-label">Domain Age &amp; Threat Intel</span>
+        <span class="kf-value">${esc(intelPrimary)}</span>
+        <span class="kf-detail">${esc(intelDetail)}</span>
+      </div>
+      <div class="key-facts-card">
+        <span class="kf-label">Service &amp; Compliance Scope</span>
+        <span class="kf-value">${esc(svcPrimary)}</span>
+        <span class="kf-detail kf-policies">${policyHtml}</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderPrintFooter(scan) {
+  if (!els.printReportFooter) return;
+  const targetHost = scan.target?.fqdn || scan.target?.ip || "Unknown target";
+  const targetPort = scan.target?.port || 443;
+  const utcDate = scan.completed_at
+    ? new Date(scan.completed_at).toISOString().slice(0, 10)
+    : new Date().toISOString().slice(0, 10);
+  els.printReportFooter.innerHTML = `
+    <span class="mono">${esc(`${targetHost}:${targetPort}`)} | Scan ${esc(scan.scan_id || "-")} | ${esc(utcDate)} UTC</span>
+    <span>Generated by QAudit (non-authenticating wire-level cryptographic assurance probe)</span>
+  `;
 }
 
 function renderSummaryStrip(scan) {
@@ -889,6 +1212,7 @@ function renderSections(scan) {
     renderCertsSection(scan, q),
     renderDnsSection(scan, q),
     renderTelemetrySection(scan, q),
+    renderReferencesSection(scan, q),
     renderRawJsonSection(scan),
   ].join("");
 
@@ -1027,7 +1351,7 @@ function renderFindingsSection(scan, query) {
     </div>` : "";
 
   const rows = filtered.length
-    ? `<div class="row-stack">${filtered
+    ? `<div class="row-stack screen-findings-list">${filtered
         .map(
           (f) => `<details class="item-fold" ${state.allExpanded ? "open" : ""}>
             <summary>
@@ -1040,7 +1364,7 @@ function renderFindingsSection(scan, query) {
               ${f.description ? `<p class="detail-prose">${esc(f.description)}</p>` : ""}
               <dl class="detail-kv">
                 <dt>Rule ID</dt><dd class="mono">${esc(f.rule_id || "-")}</dd>
-                <dt>Policy</dt><dd class="mono">${esc(f.policy || "-")}</dd>
+                <dt>Policy</dt><dd class="mono">${f.policy ? renderPolicyLinkHtml(f.policy, "mono") : "-"}</dd>
                 ${f.clause ? `<dt>Clause</dt><dd>${esc(f.clause)}</dd>` : ""}
                 ${f.sunset_date ? `<dt>Sunset date</dt><dd>${esc(f.sunset_date)}</dd>` : ""}
                 ${f.evidence ? `<dt>Evidence</dt><dd class="mono">${esc(f.evidence)}</dd>` : ""}
@@ -1049,7 +1373,33 @@ function renderFindingsSection(scan, query) {
             </div>
           </details>`
         )
-        .join("")}</div>`
+        .join("")}</div>
+      <div class="table-wrap print-findings-table">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Severity</th>
+              <th>Rule &amp; Profile</th>
+              <th>Finding &amp; Evidence</th>
+              <th>Remediation</th>
+              <th>Sunset</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filtered
+              .map(
+                (f) => `<tr>
+                  <td><span class="status-pill ${severityClass(f.severity)}">${esc(f.severity)}</span></td>
+                  <td class="mono">${esc(f.rule_id || "-")}<br>${f.policy ? renderPolicyLinkHtml(f.policy, "mono") : "-"}</td>
+                  <td><strong>${esc(f.title)}</strong>${f.evidence ? `<br><span class="mono">${esc(f.evidence)}</span>` : ""}</td>
+                  <td>${esc(f.remediation || "-")}</td>
+                  <td class="mono">${esc(f.sunset_date || "-")}</td>
+                </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>`
     : `<p class="muted-note">${all.length === 0 ? "No policy violations recorded." : "No findings match the active filters."}</p>`;
 
   return `<details class="report-section" id="sec-findings" ${openAttr}>
@@ -1459,6 +1809,72 @@ function renderTelemetrySection(scan, query) {
   </details>`;
 }
 
+function renderReferencesSection(scan, query) {
+  const evalSet = new Set();
+  for (const pid of scan.evaluated_policies || []) {
+    const ref = lookupProfileRef(pid);
+    if (ref) evalSet.add(ref.id);
+  }
+  const hasVulns = (scan.vulnerabilities || []).length > 0;
+  const hasWebOrTls = Boolean(scan.transcript?.tls || scan.transcript?.quic || scan.transcript?.dtls);
+
+  const sorted = [...PROFILE_REFERENCES].sort((a, b) => {
+    const ea = evalSet.has(a.id) ? 0 : 1;
+    const eb = evalSet.has(b.id) ? 0 : 1;
+    return ea - eb;
+  });
+
+  const filtered = sorted.filter((r) => {
+    if (!query) return true;
+    return `${r.id} ${r.authority} ${r.title} ${r.summary}`.toLowerCase().includes(query);
+  });
+
+  const openAttr = query || state.allExpanded ? "open" : "";
+  const body = filtered.length
+    ? `<div class="table-wrap">
+        <table class="data-table ref-table">
+          <thead>
+            <tr>
+              <th>Profile / ID</th>
+              <th>Authority</th>
+              <th>Authoritative Document</th>
+              <th>Key Milestones &amp; Scope</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filtered
+              .map((r) => {
+                let scopeTag = "";
+                if (evalSet.has(r.id)) {
+                  scopeTag = `<span class="ref-badge ref-badge-evaluated">Evaluated</span>`;
+                } else if ((r.id === "cisa-kev" && hasVulns) || (r.id === "ietf-tls13" && hasWebOrTls)) {
+                  scopeTag = `<span class="ref-badge ref-badge-applicable">Applicable</span>`;
+                }
+                return `<tr>
+                  <td class="mono">${esc(r.id)}${scopeTag ? `<br>${scopeTag}` : ""}</td>
+                  <td>${esc(r.authority)}</td>
+                  <td><a class="ref-link" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a></td>
+                  <td>${esc(r.summary)}</td>
+                </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>
+      </div>`
+    : `<p class="muted-note">No standards match the current filter.</p>`;
+
+  return `<details class="report-section" id="sec-references" ${openAttr}>
+    <summary>
+      <div class="section-title-wrap">
+        <h2>Authoritative Standards &amp; Profile References</h2>
+        <span class="section-count">${filtered.length} standards</span>
+      </div>
+      ${caretSvg()}
+    </summary>
+    <div class="section-body">${body}</div>
+  </details>`;
+}
+
 function renderRawJsonSection(scan) {
   return `<details class="report-section print-hide" id="sec-raw">
     <summary>
@@ -1545,6 +1961,20 @@ function exportPdfReport() {
   const scan = state.activeScan;
   if (!scan) return;
   const prevTitle = document.title;
+  const prevQuery = state.reportQuery;
+  const prevSeverity = state.findingSeverity;
+  const prevPolicy = state.findingPolicy;
+  const prevSearchVal = els.reportSearch ? els.reportSearch.value : "";
+
+  const hadFilter = Boolean(prevQuery || prevSeverity !== "ALL" || prevPolicy !== "ALL");
+  if (hadFilter) {
+    state.reportQuery = "";
+    state.findingSeverity = "ALL";
+    state.findingPolicy = "ALL";
+    if (els.reportSearch) els.reportSearch.value = "";
+    renderReport();
+  }
+
   const host = (scan.target?.fqdn || scan.target?.ip || "report").replace(/[^a-zA-Z0-9._-]/g, "_");
   const dateStr = new Date().toISOString().slice(0, 10);
   document.title = `qaudit-${host}-${dateStr}`;
@@ -1557,9 +1987,17 @@ function exportPdfReport() {
 
   const restore = () => {
     document.title = prevTitle;
-    detailsEls.forEach((d, i) => {
-      d.open = prevStates[i];
-    });
+    if (hadFilter) {
+      state.reportQuery = prevQuery;
+      state.findingSeverity = prevSeverity;
+      state.findingPolicy = prevPolicy;
+      if (els.reportSearch) els.reportSearch.value = prevSearchVal;
+      renderReport();
+    } else {
+      detailsEls.forEach((d, i) => {
+        d.open = prevStates[i];
+      });
+    }
     window.removeEventListener("afterprint", restore);
   };
   window.addEventListener("afterprint", restore);

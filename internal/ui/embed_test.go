@@ -116,9 +116,40 @@ func TestEmbeddedAssetsHygiene(t *testing.T) {
 		t.Fatalf("read assets/index.html: %v", err)
 	}
 	htmlText := string(htmlData)
-	for _, id := range []string{`id="ai-settings-menu"`, `id="ai-chat-drawer"`, `id="ask-ai-btn"`, `id="discover-toggle"`, `id="discover-preview-btn"`, `id="policy-select"`, `id="jurisdiction-select"`, `id="report-badges"`} {
+	for _, id := range []string{`id="ai-settings-menu"`, `id="ai-chat-drawer"`, `id="ask-ai-btn"`, `id="discover-toggle"`, `id="discover-preview-btn"`, `id="policy-select"`, `id="jurisdiction-select"`, `id="report-badges"`, `id="key-facts"`, `id="print-report-header"`, `id="print-report-footer"`, `href="#sec-references"`} {
 		if !strings.Contains(htmlText, id) {
 			t.Errorf("assets/index.html missing %s", id)
+		}
+	}
+
+	cssText := string(cssData)
+	for _, cssToken := range []string{`@page`, `table-header-group`, `break-inside: avoid`, `:root[data-theme="dark"]`, `.print-report-header`, `.print-findings-table`} {
+		if !strings.Contains(cssText, cssToken) {
+			t.Errorf("assets/styles.css missing %q", cssToken)
+		}
+	}
+
+	jsData, err := fs.ReadFile(embeddedAssets, "assets/app.js")
+	if err != nil {
+		t.Fatalf("read assets/app.js: %v", err)
+	}
+	jsText := string(jsData)
+	for _, jsToken := range []string{
+		`id="sec-references"`,
+		`Cryptographic Assurance Audit Report`,
+		`https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism`,
+		`https://csrc.nist.gov/pubs/ir/8547/ipd`,
+		`https://www.nsa.gov/Cybersecurity/Post-Quantum-Cybersecurity-Resources/`,
+		`https://www.ncsc.gov.uk/guidance/pqc-migration-timelines`,
+		`https://www.cyber.gc.ca/en/guidance/preparing-your-organization-quantum-threat-cryptography-itsap00017`,
+		`https://www.nzism.gcsb.govt.nz/`,
+		`https://cabforum.org/working-groups/server/baseline-requirements/requirements/`,
+		`https://www.chromium.org/Home/chromium-security/root-ca-policy/`,
+		`https://www.cisa.gov/known-exploited-vulnerabilities-catalog`,
+		`https://datatracker.ietf.org/doc/rfc8446/`,
+	} {
+		if !strings.Contains(jsText, jsToken) {
+			t.Errorf("assets/app.js missing %q", jsToken)
 		}
 	}
 
