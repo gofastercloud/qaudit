@@ -170,6 +170,7 @@
   }
 
   .brand-mark {
+    display: block;
     color: var(--accent);
     flex-shrink: 0;
   }

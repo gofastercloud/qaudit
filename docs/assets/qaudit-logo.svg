@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" width="280" height="64" role="img" aria-label="QAudit - Cryptographic Assurance">
+  <style>
+    .qa-title {
+      fill: #0f172a;
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .qa-sub {
+      fill: #475569;
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+    }
+    @media (prefers-color-scheme: dark) {
+      .qa-title {
+        fill: #f8fafc;
+      }
+      .qa-sub {
+        fill: #94a3b8;
+      }
+    }
+  </style>
+  <defs>
+    <linearGradient id="qa-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#2dd4bf" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#0b1220" />
+  <path d="M32 8L53 20V44L32 56L11 44V20Z" fill="none" stroke="url(#qa-grad)" stroke-width="3.2" stroke-linejoin="round" />
+  <circle cx="32" cy="32" r="13.5" fill="none" stroke="url(#qa-grad)" stroke-width="3.2" />
+  <path d="M37.5 37.5L48.5 48.5" fill="none" stroke="url(#qa-grad)" stroke-width="3.6" stroke-linecap="round" />
+  <path d="M32 25L39 32L32 39L25 32Z" fill="none" stroke="#2dd4bf" stroke-width="1.8" stroke-linejoin="round" opacity="0.85" />
+  <circle cx="32" cy="25" r="2.2" fill="#38bdf8" />
+  <circle cx="39" cy="32" r="2.2" fill="#2dd4bf" />
+  <circle cx="32" cy="39" r="2.2" fill="#2dd4bf" />
+  <circle cx="25" cy="32" r="2.2" fill="#38bdf8" />
+  <text x="80" y="34" class="qa-title">QAudit</text>
+  <text x="80" y="50" class="qa-sub">CRYPTOGRAPHIC ASSURANCE</text>
+</svg>
