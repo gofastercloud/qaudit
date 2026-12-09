@@ -7,7 +7,7 @@ endif
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "2026.12.0-dev")
 BUILD_DIR := build
-LDFLAGS := -s -w -X main.version=$(VERSION)
+LDFLAGS := -s -w -X main.Version=$(VERSION)
 
 .PHONY: all build build-pgo test test-fips verify bench ffi forge msf clean
 
