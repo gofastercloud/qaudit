@@ -18,7 +18,7 @@ jobs:
       - name: Go vet
         run: go vet ./...
       - name: Run full test suite with -race
-        run: go test -race -count=1 ./...
+        run: go test -race -timeout 4m -count=1 ./...
       - name: Verify non-commercial JA4+ build tag compiles & passes
         run: go test -tags ja4plus_noncommercial -race -count=1 ./pkg/fingerprint
 
@@ -34,7 +34,7 @@ jobs:
         env:
           GOFIPS140: v1.0.0
           GODEBUG: fips140=only
-        run: go test -count=1 ./...
+        run: go test -timeout 4m -count=1 ./...
 
   goroutineleak-gate:
     name: Go 1.27 goroutineleak pprof Gate
@@ -77,7 +77,8 @@ jobs:
           		os.Exit(1)
           	}
           	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-          	_, _ = sc.ScanTargets(ctx, nil)
+          	for range sc.ScanAll(ctx, nil) {
+          	}
           	cancel()
           	sc.Close()
 
