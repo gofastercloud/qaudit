@@ -31,6 +31,7 @@
 
       <nav class="primary-nav" aria-label="Primary navigation">
         <ul class="nav-list">
+          <li><a href="#demo">Demo</a></li>
           <li><a href="#quickstart">Quickstart</a></li>
           <li><a href="#workbench">Workbench</a></li>
           <li><a href="#wire-probes">Wire probes</a></li>
@@ -53,6 +54,7 @@
         <button type="button" class="drawer-close" popovertarget="mobile-nav-drawer" popovertargetaction="hide">Close</button>
       </div>
       <ul class="mobile-nav-list">
+        <li><a href="#demo">Demo</a></li>
         <li><a href="#quickstart">Quickstart</a></li>
         <li><a href="#workbench">Workbench</a></li>
         <li><a href="#wire-probes">Wire probes</a></li>
@@ -84,7 +86,36 @@
         </p>
         <div class="hero-actions">
           <a class="btn-primary" href="#quickstart">Get started in 60 seconds</a>
+          <a class="btn-secondary" href="#demo">Watch walkthrough</a>
         </div>
+      </div>
+    </section>
+
+    <!-- 1b. Narrated Product Demo Showcase -->
+    <section id="demo" class="section-band section-alt" aria-labelledby="demo-title">
+      <div class="section-shell">
+        <header class="section-header">
+          <h2 id="demo-title">See qaudit in action</h2>
+          <p class="section-summary">
+            A narrated walkthrough covering 2026–2035 cryptographic enforcement deadlines, the 73-persona Forge cyber-range, live CLI scanning, and the self-hosted Web UI.
+          </p>
+        </header>
+
+        <figure class="demo-showcase-frame">
+          <video
+            class="demo-video-player"
+            controls
+            playsinline
+            preload="metadata"
+            width="1360"
+            height="800"
+            poster="./assets/demos/qaudit-demo.png"
+          >
+            <source src="./assets/demos/qaudit-demo.webm" type="video/webm">
+            <source src="./assets/demos/qaudit-demo.mp4" type="video/mp4">
+            <track kind="captions" src="./assets/demos/qaudit-demo.vtt" srclang="en" label="English" default>
+          </video>
+        </figure>
       </div>
     </section>
 

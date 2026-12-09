@@ -1474,6 +1474,24 @@
     color: var(--text-muted);
     min-inline-size: 0;
   }
+
+  .demo-showcase-frame {
+    margin: 0 auto;
+    max-inline-size: 64rem;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    background-color: var(--bg-obsidian);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  }
+
+  .demo-video-player {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    aspect-ratio: 1360 / 800;
+    background-color: var(--bg-obsidian);
+  }
 }
 
 @layer motion {

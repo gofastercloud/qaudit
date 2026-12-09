@@ -1,0 +1,52 @@
+WEBVTT
+
+00:00:00.509 --> 00:00:12.047
+Meet qaudit: a high-throughput, FIPS 140-3
+compatible auditor for post-quantum cryptography,
+WebPKI compliance, and wire-level vulnerability
+checks.
+
+00:00:12.047 --> 00:00:33.260
+Enforcement deadlines are already arriving: 200-day
+certificates in March 2026, Chrome 164 distrusting
+P-256 CAs in March 2027, and classical plus
+ML-KEM-768 sunsets by the end of 2030 across ASD ISM
+and CNSA 2.0.
+
+00:00:33.260 --> 00:00:43.760
+First, qaudit-forge boots 73 synthetic cyber-range
+personas and verifies 100 percent recall with zero
+false positives in under half a second.
+
+00:00:46.360 --> 00:01:03.460
+Next, a live CLI scan of davebarton.cc audits all
+four Cloudflare Anycast endpoints, confirming TLS
+1.3 with hybrid X25519 ML-KEM-768 and flagging seven
+policy findings.
+
+00:01:06.463 --> 00:01:11.938
+For interactive triage, launch the self-hosted web
+interface with qaudit ui.
+
+00:01:14.706 --> 00:01:24.081
+The executive summary immediately surfaces posture
+verdict, post-quantum readiness, and policy findings
+across every resolved IP.
+
+00:01:24.483 --> 00:01:33.383
+Expanding any finding reveals the exact regulatory
+clause, sunset date, wire evidence, and concrete
+remediation steps.
+
+00:01:33.785 --> 00:01:41.585
+Scroll down to inspect full TLS transcripts,
+certificate chains, JARM fingerprints, and alert
+vectors.
+
+00:01:42.631 --> 00:01:52.031
+Export any report as Markdown, JSON, CycloneDX 1.7
+CBOM, SARIF 2.1, or PDF.
+
+00:01:52.381 --> 00:01:58.456
+qaudit is open source under Apache 2.0. Build it
+locally and start auditing in seconds.

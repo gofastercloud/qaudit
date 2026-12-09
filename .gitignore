@@ -5,6 +5,7 @@
 *.prof
 *.qdb
 default.pgo.tmp
+.narration-cache/
 
 # IDE & OS metadata
 .DS_Store
