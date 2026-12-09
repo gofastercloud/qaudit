@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export GOPRIVATE="${GOPRIVATE:-github.com/gofastercloud/*}"
+
+echo "[pre-push] checking gofmt..."
+unformatted="$(gofmt -l .)"
+if [[ -n "$unformatted" ]]; then
+  echo "ERROR: unformatted Go files detected:" >&2
+  echo "$unformatted" >&2
+  exit 1
+fi
+
+echo "[pre-push] running go vet..."
+go vet ./...
+
+echo "[pre-push] building CGO_ENABLED=0 binaries..."
+CGO_ENABLED=0 go build ./cmd/qaudit ./cmd/qauditd ./cmd/qaudit-forge
+
+echo "[pre-push] running CGO_ENABLED=0 unit tests..."
+CGO_ENABLED=0 go test -count=1 ./...
+
+echo "[pre-push] running race detector tests..."
+set +e
+race_output="$(go test -race -count=1 ./... 2>&1)"
+race_status=$?
+set -e
+if [[ $race_status -ne 0 ]]; then
+  if echo "$race_output" | grep -q "ThreadSanitizer: unsupported VMA range"; then
+    echo "WARNING: skipping -race tests (host kernel emits ThreadSanitizer: unsupported VMA range)" >&2
+  else
+    echo "$race_output" >&2
+    exit "$race_status"
+  fi
+fi
+
+echo "[pre-push] running FIPS 140-3 gate..."
+GOFIPS140=v1.0.0 GODEBUG=fips140=only go test -count=1 ./...
+
+echo "[pre-push] running ja4plus_noncommercial tag check..."
+go test -tags ja4plus_noncommercial -count=1 ./pkg/fingerprint
+
+echo "[pre-push] all checks passed."

@@ -2,6 +2,7 @@ package cbombridge
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,6 +67,9 @@ func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPo
 	minTLSRank := 0
 	csipMarker := false
 	csipCCM8Supported := false
+	mlkem1024Ready := false
+	mldsa87Ready := false
+	legacyProtocols := 0
 
 	for _, c := range components {
 		if hasCSIPPropertyMarker(c.Properties) {
@@ -75,13 +79,33 @@ func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPo
 			csipMarker = true
 			csipCCM8Supported = true
 		}
+		if hasMLKEM1024InProperties(c.Properties) {
+			mlkem1024Ready = true
+		}
+		if hasMLDSA87InProperties(c.Properties) {
+			mldsa87Ready = true
+		}
 
 		if c.CryptoProperties == nil {
 			continue
 		}
 
 		switch c.CryptoProperties.AssetType {
+		case cdx.CryptoAssetTypeAlgorithm:
+			ap := c.CryptoProperties.AlgorithmProperties
+			if ap != nil && (ap.Primitive == cdx.CryptoPrimitiveKEM || ap.Primitive == cdx.CryptoPrimitiveCombiner) {
+				if isMLKEM1024Token(c.Name) || isMLKEM1024Token(c.BOMRef) || isMLKEM1024Token(ap.ParameterSetIdentifier) {
+					mlkem1024Ready = true
+				}
+			}
+			if containsMLDSA87(c.Name) || containsMLDSA87(c.BOMRef) || (ap != nil && containsMLDSA87(ap.ParameterSetIdentifier)) {
+				mldsa87Ready = true
+			}
+
 		case cdx.CryptoAssetTypeProtocol:
+			if isLegacyUnrestrictedProtocol(c) {
+				legacyProtocols++
+			}
 			pp := c.CryptoProperties.ProtocolProperties
 			if pp == nil {
 				continue
@@ -145,6 +169,11 @@ func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPo
 			if hasCSIPCertExtension(cp, c.Properties) {
 				csipMarker = true
 			}
+			if containsMLDSA87(c.Name) || containsMLDSA87(c.BOMRef) ||
+				hasMLDSA87InRelatedAssets(cp.RelatedCryptographicAssets) ||
+				hasMLDSA87InAnyProperty(c.Properties) {
+				mldsa87Ready = true
+			}
 			if isCertExpiringWithin30D(cp, c.Properties, now) {
 				facts.ExpiringCerts30D++
 			}
@@ -188,6 +217,10 @@ func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPo
 		v := csipCCM8Supported
 		facts.CSIPAUSTLSCCM8Compliant = &v
 	}
+
+	facts.FIPSPQCKEMMLKEM1024Ready = &mlkem1024Ready
+	facts.FIPSPQCSigMLDSA87Ready = &mldsa87Ready
+	facts.LegacyOutboundUnrestrictedProtocols = &legacyProtocols
 
 	return facts, nil
 }
@@ -421,4 +454,275 @@ func isCertExpiringWithin30D(cp *cdx.CertificateProperties, props *[]cdx.Propert
 		return false
 	}
 	return !t.After(now.Add(30 * 24 * time.Hour))
+}
+
+func normalizeAlgToken(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range strings.ToUpper(s) {
+		if r == '-' || r == '_' || r == ' ' || r == '\t' {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func isMLKEM1024Token(s string) bool {
+	if strings.TrimSpace(s) == "" {
+		return false
+	}
+	norm := normalizeAlgToken(s)
+	return strings.Contains(norm, "MLKEM1024") ||
+		strings.Contains(norm, "SECP384R1MLKEM1024") ||
+		strings.Contains(norm, "0X11ED")
+}
+
+func hasMLKEM1024InProperties(props *[]cdx.Property) bool {
+	if props == nil {
+		return false
+	}
+	for _, p := range *props {
+		if p.Name != "qaudit:pqc:negotiated_group" && p.Name != "qaudit:pqc:supported_groups" {
+			continue
+		}
+		for _, part := range strings.Split(p.Value, ",") {
+			if isMLKEM1024Token(part) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func containsMLDSA87(s string) bool {
+	if strings.TrimSpace(s) == "" {
+		return false
+	}
+	norm := normalizeAlgToken(s)
+	return strings.Contains(norm, "MLDSA87") || strings.Contains(norm, "0X0906")
+}
+
+func hasMLDSA87InProperties(props *[]cdx.Property) bool {
+	if props == nil {
+		return false
+	}
+	for _, p := range *props {
+		switch p.Name {
+		case "qaudit:tls:signature_algorithms_cert",
+			"qaudit:tls:mtls_client_sig_algs",
+			"qaudit:pqc:signature_schemes":
+			if containsMLDSA87(p.Value) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasMLDSA87InAnyProperty(props *[]cdx.Property) bool {
+	if props == nil {
+		return false
+	}
+	for _, p := range *props {
+		if containsMLDSA87(p.Name) || containsMLDSA87(p.Value) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasMLDSA87InRelatedAssets(assets *[]cdx.RelatedCryptographicAsset) bool {
+	if assets == nil {
+		return false
+	}
+	for _, rca := range *assets {
+		if containsMLDSA87(rca.Ref) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasPropertyTrue(props *[]cdx.Property, name string) bool {
+	if props == nil {
+		return false
+	}
+	for _, p := range *props {
+		if p.Name == name && strings.EqualFold(strings.TrimSpace(p.Value), "true") {
+			return true
+		}
+	}
+	return false
+}
+
+func isTLSOrDTLSProtocolType(t cdx.CryptoProtocolType) bool {
+	return strings.EqualFold(string(t), string(cdx.CryptoProtocolTypeTLS)) ||
+		strings.EqualFold(string(t), "dtls")
+}
+
+func isDeprecatedTLSOrDTLSVersion(raw string) bool {
+	s := strings.ToUpper(strings.TrimSpace(raw))
+	if s == "" {
+		return false
+	}
+	if s == "DTLS 1.0" || s == "DTLSV1.0" || s == "DTLS 1" || s == "DTLSV1" {
+		return true
+	}
+	_, rank := normalizeTLSVersion(raw)
+	return rank > 0 && rank <= 4
+}
+
+func isModernDTLSVersion(raw string) bool {
+	s := strings.ToUpper(strings.TrimSpace(raw))
+	s = strings.TrimPrefix(s, "DTLSV")
+	s = strings.TrimPrefix(s, "DTLS ")
+	s = strings.TrimSpace(s)
+	return s == "1.2" || s == "1.3"
+}
+
+func isProtectedModernTransport(pp *cdx.CryptoProtocolProperties, props *[]cdx.Property) bool {
+	if pp == nil {
+		return false
+	}
+	pType := strings.ToLower(strings.TrimSpace(string(pp.Type)))
+	switch pType {
+	case "tls":
+		if _, rank := normalizeTLSVersion(pp.Version); rank >= 5 {
+			return true
+		}
+		for _, v := range supportedVersionsFromProps(props) {
+			if _, rank := normalizeTLSVersion(v); rank >= 5 {
+				return true
+			}
+		}
+		return false
+	case "dtls":
+		if isModernDTLSVersion(pp.Version) {
+			return true
+		}
+		for _, v := range supportedVersionsFromProps(props) {
+			if isModernDTLSVersion(v) {
+				return true
+			}
+		}
+		return false
+	case "quic", "ssh", "ikev2":
+		return true
+	case "ike":
+		return strings.Contains(strings.ToUpper(pp.Version), "2")
+	default:
+		return false
+	}
+}
+
+func hasCleartextProtocolIndicator(c cdx.Component) bool {
+	check := func(s string) bool {
+		lower := strings.ToLower(s)
+		for _, kw := range []string{"smpp", "modbus", "dnp3", "telnet", "ftp"} {
+			if strings.Contains(lower, kw) {
+				return true
+			}
+		}
+		if strings.Contains(lower, "cleartext") && strings.Contains(lower, "b2b") {
+			return true
+		}
+		// Match plain "http" without matching "https".
+		idx := 0
+		for {
+			pos := strings.Index(lower[idx:], "http")
+			if pos < 0 {
+				break
+			}
+			abs := idx + pos
+			if abs+4 >= len(lower) || lower[abs+4] != 's' {
+				return true
+			}
+			idx = abs + 4
+		}
+		return false
+	}
+
+	if check(c.Name) || check(c.BOMRef) {
+		return true
+	}
+	if c.Properties != nil {
+		for _, p := range *c.Properties {
+			if check(p.Name) || check(p.Value) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func extractProtocolPort(c cdx.Component) (int, bool) {
+	if c.Properties != nil {
+		for _, p := range *c.Properties {
+			if p.Name == "qaudit:endpoint:port" {
+				if port, err := strconv.Atoi(strings.TrimSpace(p.Value)); err == nil && port > 0 {
+					return port, true
+				}
+			}
+		}
+	}
+	if idx := strings.LastIndex(c.BOMRef, ":"); idx >= 0 && idx+1 < len(c.BOMRef) {
+		if port, err := strconv.Atoi(strings.TrimSpace(c.BOMRef[idx+1:])); err == nil && port > 0 {
+			return port, true
+		}
+	}
+	return 0, false
+}
+
+func isLegacyCleartextPort(port int) bool {
+	switch port {
+	case 21, 23, 80, 502, 2775, 20000:
+		return true
+	default:
+		return false
+	}
+}
+
+func isLegacyUnrestrictedProtocol(c cdx.Component) bool {
+	if hasPropertyTrue(c.Properties, "qaudit:protocol:cleartext") ||
+		hasPropertyTrue(c.Properties, "qaudit:endpoint:cleartext") ||
+		hasPropertyTrue(c.Properties, "qaudit:ssh:ssh1_supported") {
+		return true
+	}
+
+	pp := c.CryptoProperties.ProtocolProperties
+	if pp != nil {
+		if isTLSOrDTLSProtocolType(pp.Type) {
+			if isDeprecatedTLSOrDTLSVersion(pp.Version) {
+				return true
+			}
+			for _, v := range supportedVersionsFromProps(c.Properties) {
+				if isDeprecatedTLSOrDTLSVersion(v) {
+					return true
+				}
+			}
+		}
+		if strings.EqualFold(string(pp.Type), "ssh") &&
+			strings.HasPrefix(strings.ToUpper(strings.TrimSpace(pp.Version)), "SSH-1.") {
+			return true
+		}
+	}
+
+	if !isProtectedModernTransport(pp, c.Properties) {
+		if pp == nil {
+			return true
+		}
+		pType := strings.ToLower(strings.TrimSpace(string(pp.Type)))
+		if pType == "" || pType == "http" || pType == "other" {
+			return true
+		}
+		if hasCleartextProtocolIndicator(c) {
+			return true
+		}
+		if port, ok := extractProtocolPort(c); ok && isLegacyCleartextPort(port) {
+			return true
+		}
+	}
+
+	return false
 }
