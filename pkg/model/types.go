@@ -73,8 +73,12 @@ type NetworkContext struct {
 	ContinentCode      string `json:"continent_code,omitempty"`
 	Source             string `json:"source,omitempty"`
 	IPInfoLoaded       bool   `json:"ipinfo_loaded,omitempty"`
-	RPKIState          string `json:"rpki_state,omitempty"` // Valid, Invalid, NotFound
-	RPKIMaxLengthLoose bool   `json:"rpki_max_length_loose,omitempty"`
+	RPKIState          string     `json:"rpki_state,omitempty"` // Valid, Invalid, NotFound
+	RPKIMaxLengthLoose bool       `json:"rpki_max_length_loose,omitempty"`
+	RegistrableDomain  string     `json:"registrable_domain,omitempty"`
+	DomainRegisteredAt *time.Time `json:"domain_registered_at,omitempty"`
+	DomainAgeDays      int        `json:"domain_age_days,omitempty"`
+	DomainNewlyReg     bool       `json:"domain_newly_registered,omitempty"`
 }
 
 // CertInfo captures parsed metadata for a single X.509 certificate in a chain.

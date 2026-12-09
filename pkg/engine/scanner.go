@@ -44,9 +44,10 @@ type Config struct {
 	GeoReader       *intel.GeoReader
 	DNSResolver     *dnscrypto.Resolver
 	KeyRing         *iobuf.KeyRing
-	VulnCorrelator  VulnCorrelator
-	VRPTable        *intel.VRPTable
-	PostHooks       []PostProbeHook
+	VulnCorrelator   VulnCorrelator
+	VRPTable         *intel.VRPTable
+	DomainAgeChecker *intel.DomainAgeChecker
+	PostHooks        []PostProbeHook
 }
 
 // Scanner orchestrates the 2-Wave parallel RTT collapse audit pipeline.
@@ -55,6 +56,7 @@ type Scanner struct {
 	dialer       transport.Dialer
 	ownKeyRing   bool
 	liveFallback *intel.LiveFallback
+	domainAge    *intel.DomainAgeChecker
 	fpMatcher    *fingerprint.Matcher
 	policyEval   *policy.Evaluator
 	scanSeq      atomic.Uint64
@@ -113,6 +115,10 @@ func NewScanner(cfg Config) (*Scanner, error) {
 	if !cfg.Offline && cfg.GeoReader == nil {
 		lf = intel.NewLiveFallback(nil, cfg.Timeout)
 	}
+	da := cfg.DomainAgeChecker
+	if !cfg.Offline && da == nil {
+		da = intel.NewDomainAgeChecker(cfg.Timeout, intel.DefaultNewDomainThresholdDays)
+	}
 
 	cfg.CloudTrie = ct
 	cfg.KeyRing = kr
@@ -122,6 +128,7 @@ func NewScanner(cfg Config) (*Scanner, error) {
 		dialer:       dialer,
 		ownKeyRing:   ownKR,
 		liveFallback: lf,
+		domainAge:    da,
 		fpMatcher:    matcher,
 		policyEval:   policy.NewEvaluator(policy.NewCertMemoCache()),
 	}, nil
@@ -177,9 +184,37 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 			nc.RPKIMaxLengthLoose = rov.LooseMaxLength
 		}
 		netMu.Lock()
+		// Preserve any domain-age fields populated concurrently by Wave 0c.
+		nc.RegistrableDomain = res.Network.RegistrableDomain
+		nc.DomainRegisteredAt = res.Network.DomainRegisteredAt
+		nc.DomainAgeDays = res.Network.DomainAgeDays
+		nc.DomainNewlyReg = res.Network.DomainNewlyReg
 		res.Network = nc
 		netMu.Unlock()
 	}()
+
+	// Wave 0c: IANA-bootstrapped RDAP domain registration age check (cached per eTLD+1)
+	domainHost := target.FQDN
+	if domainHost == "" {
+		domainHost = target.SNI
+	}
+	if domainHost != "" && !s.cfg.Offline && s.domainAge != nil {
+		waveWG.Add(1)
+		go func() {
+			defer waveWG.Done()
+			info, ok, err := s.domainAge.Check(ctx, domainHost, started)
+			if err != nil || !ok {
+				return
+			}
+			regAt := info.RegisteredAt
+			netMu.Lock()
+			res.Network.RegistrableDomain = info.RegistrableDomain
+			res.Network.DomainRegisteredAt = &regAt
+			res.Network.DomainAgeDays = info.AgeDays
+			res.Network.DomainNewlyReg = info.NewlyRegistered
+			netMu.Unlock()
+		}()
+	}
 
 	// Wave 0b: Pooled DNS crypto lookup when FQDN is present
 	if target.FQDN != "" && s.cfg.DNSResolver != nil && !s.cfg.Offline {

@@ -139,6 +139,23 @@ func TestASDISM2030AndFiveEyesBoundary(t *testing.T) {
 	}
 }
 
+func TestEvaluateNetworkPolicyNewlyRegisteredDomain(t *testing.T) {
+	reg := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	netCtx := model.NetworkContext{
+		RegistrableDomain:  "fresh-pqc.org",
+		DomainRegisteredAt: &reg,
+		DomainAgeDays:      8,
+		DomainNewlyReg:     true,
+	}
+	findings := EvaluateNetworkPolicy("www.fresh-pqc.org:443", netCtx, &model.DNSCryptoResult{})
+	if !hasRule(findings, "DOMAIN_NEWLY_REGISTERED_30D") {
+		t.Fatalf("expected DOMAIN_NEWLY_REGISTERED_30D finding, got %+v", findings)
+	}
+	if findings[0].Severity != model.SeverityHigh {
+		t.Fatalf("expected HIGH severity when missing DNSSEC and CAA, got %s", findings[0].Severity)
+	}
+}
+
 func BenchmarkCertMemoCacheHit(b *testing.B) {
 	priv, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tmpl := &x509.Certificate{
