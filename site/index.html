@@ -151,7 +151,7 @@
         <header class="section-header">
           <h2 id="quickstart-title">Start auditing in 60 seconds</h2>
           <p class="section-summary">
-            Build a single static binary with Go 1.27.5 or newer, open the self-hosted Web UI or run a terminal scan, and export CI-ready compliance reports.
+            Build a single static binary with Go 1.27.5 or newer, open the self-hosted Web UI or run a terminal scan with opt-in service autodetection, and export CI-ready compliance reports. See the full <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/QUICKSTART.md" target="_blank" rel="noopener noreferrer">Quickstart Guide</a>.
           </p>
         </header>
 
@@ -173,10 +173,10 @@
               <button type="button" class="btn-copy-sm" data-copy-target="qs-step-2" data-copy-label="Quickstart scan commands">Copy</button>
             </div>
             <p class="quickstart-step-desc">
-              Open the self-hosted local console with a live FIFO scan queue, optional multi-provider AI scan chat (Anthropic, OpenAI, Gemini, AWS Bedrock, Antigravity, Claude Code, Codex), and PDF, Markdown, JSON, CBOM, and SARIF exports, or scan an endpoint directly from the CLI.
+              Open the self-hosted local console with a live FIFO scan queue, <strong>Auto-detect services</strong> toggle, <strong>Auto (by service)</strong> policy selector, optional Ask AI scan chat (Anthropic, OpenAI, Gemini, AWS Bedrock, Antigravity, Claude Code, Codex, plus local <strong>Ollama</strong> &amp; <strong>LM Studio</strong> with zero cloud telemetry), and Markdown, JSON, CBOM, and SARIF exports—or scan directly from the CLI.
             </p>
-            <pre role="region" aria-label="Web UI and CLI scan commands" tabindex="0"><code id="qs-step-2">./build/qaudit ui
-./build/qaudit scan example.com --policy cabf-2026,chrome-164,nist-ir-8547</code></pre>
+            <pre role="region" aria-label="Web UI and CLI scan commands" tabindex="0"><code id="qs-step-2">./build/qaudit ui --sslbl ~/.local/share/qaudit/sslblacklist.csv
+./build/qaudit scan vpn.example.com --discover --policy auto,asd-ism-2030</code></pre>
           </article>
 
           <article class="quickstart-step">
@@ -271,6 +271,10 @@
               <legend>Five Eyes &amp; WebPKI policy packs</legend>
               <div class="option-grid" id="policy-options">
                 <label class="control-chip">
+                  <input type="checkbox" name="policy" value="auto">
+                  <span>auto</span>
+                </label>
+                <label class="control-chip">
                   <input type="checkbox" name="policy" value="cabf-2026" checked>
                   <span>cabf-2026</span>
                 </label>
@@ -308,6 +312,10 @@
             <fieldset class="control-group">
               <legend>Delta &amp; transport probes</legend>
               <div class="option-grid" id="flag-options">
+                <label class="control-chip">
+                  <input type="checkbox" name="deltaflag" value="--discover">
+                  <span>--discover</span>
+                </label>
                 <label class="control-chip">
                   <input type="checkbox" name="deltaflag" value="--send-proxy-v2">
                   <span>--send-proxy-v2</span>
@@ -383,7 +391,7 @@
         <header class="section-header">
           <h2 id="wire-title">Inspect live handshakes in two round trips</h2>
           <p class="section-summary">
-            Instead of slow sequential checks, qaudit runs local intelligence first, sends primary handshakes in parallel, and follows up only when middlebox interference or downgrade behavior appears.
+            Instead of slow sequential checks, qaudit runs Wave 0c local intelligence first (including cached RDAP &lt;30d domain-age lookups—skipped in <code>--offline</code> mode—plus zero-I/O ROCA and abuse.ch SSLBL checks), sends primary handshakes in parallel, classifies service roles (<code>web-public</code>, <code>vpn-ssl</code>, <code>vpn-ikev2</code>, <code>ssh</code>, <code>database</code>, <code>mail</code>, <code>internal-tls</code>) with zero extra packets, and follows up only when middlebox interference or downgrade behaviour appears. Opt-in <code>--discover</code> probes a small curated TCP/UDP port list (deliberately excluding WireGuard UDP/51820 and full-range port scanning; use <code>integrations/nmap/qaudit.nse</code> for broad discovery).
           </p>
         </header>
 
@@ -719,7 +727,7 @@
               <div>
                 <h3>Connect AI agents safely with MCP</h3>
                 <p>
-                  Expose 8 read-only scanning tools over stdio or HTTP with built-in SSRF protection, untrusted-data isolation, and human approval for sweeps over 64 targets.
+                  Expose 9 read-only scanning and policy-generation tools over stdio or HTTP with built-in SSRF protection (<code>ScopePolicy.ResolveAndPin</code>), untrusted-data isolation, and human approval for sweeps over 64 targets.
                 </p>
               </div>
               <button type="button" class="btn-secondary" popovertarget="mcp-guardrails-popover">SSRF &amp; HITL policy</button>
@@ -734,9 +742,10 @@
               </ul>
             </div>
 
-            <div class="mcp-tools-grid" aria-label="8 read-only MCP tools">
-              <div class="mcp-tool"><code>qaudit_scan_target</code><span>Single-endpoint audit + resource URIs</span></div>
+            <div class="mcp-tools-grid" aria-label="9 read-only MCP tools">
+              <div class="mcp-tool"><code>qaudit_scan_target</code><span>Single-endpoint audit (supports <code>discover</code> + <code>auto</code>)</span></div>
               <div class="mcp-tool"><code>qaudit_sweep_estate</code><span>Async task sweep with HITL &gt;64 guard</span></div>
+              <div class="mcp-tool"><code>qaudit_generate_policy</code><span>Natural-language <code>policy_generator</code> skill</span></div>
               <div class="mcp-tool"><code>qaudit_ct_discover</code><span>Static CT tile &amp; RFC 6962 discovery</span></div>
               <div class="mcp-tool"><code>qaudit_enrich_ip</code><span>Local BART + MMDB + RPKI VRP lookup</span></div>
               <div class="mcp-tool"><code>qaudit_check_ari</code><span>RFC 9773 ACME renewal info check</span></div>
@@ -797,9 +806,9 @@
               <h3>Update offline QDB, trust &amp; RPKI</h3>
               <button type="button" class="btn-copy-sm" data-copy-target="code-db" data-copy-label="Database update command">Copy</button>
             </div>
-            <pre role="region" aria-label="Database update command" tabindex="0"><code id="code-db">qaudit db update --vulns --trust --vrp
-# qauditd automatically syncs KEV + EPSS at 13:45 UTC daily
-# and retroactively runs store.ReevaluateKEV() on stored scans</code></pre>
+            <pre role="region" aria-label="Database update command" tabindex="0"><code id="code-db">qaudit db update --vulns --trust --vrp --sslbl
+# qauditd automatically syncs KEV + EPSS at 13:45 UTC daily,
+# indexes SPKI key reuse (/api/v1/keys/reuse), and supports POST /api/v1/discover</code></pre>
           </article>
 
           <article class="usage-block">
@@ -817,6 +826,7 @@ docker compose -f test/interop/compose.yml up --abort-on-container-exit
         </div>
 
         <nav class="docs-link-strip" aria-label="Technical documentation">
+          <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/QUICKSTART.md" target="_blank" rel="noopener noreferrer">Quickstart Guide</a>
           <a href="https://github.com/gofastercloud/qaudit/blob/main/README.md" target="_blank" rel="noopener noreferrer">README.md</a>
           <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">Architecture &amp; DAG</a>
           <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/POLICY_MATRIX.md" target="_blank" rel="noopener noreferrer">Policy &amp; SLA Matrix</a>

@@ -18,7 +18,22 @@ All `DefaultPolicies`: `cabf-2026`, `chrome-164`, `nist-ir-8547`, `nsa-cnsa-2.0`
 | `canada-itsm-40-001` | CCCS ITSM.40.001 & TBS SPIN | Flags absence of PQC key agreement against Canadian migration milestones (`2026`/`2031`/`2035`). | `2035-12-31` |
 | `nzism-pqc` | NZ NCSC NZISM PQC Readiness | Flags absence of PQC key agreement for New Zealand ISM readiness. | `2030-12-31` |
 
-## Protocol & PQC Hygiene Rules (Always Evaluated)
+## `--policy auto` Service-Role Mapping & Jurisdiction Composability
+
+Passing `--policy auto` (or selecting **Auto (by service)** in the Web UI / MCP `policies: ["auto"]`) scopes technical WebPKI browser packs based on the zero-extra-packet `ClassifyService` role while **never guessing regulatory jurisdiction**:
+
+| `ServiceRole` | Detection Signals (Zero Extra Packets) | Evaluated Technical Packs (`--policy auto`) | Jurisdiction Composability (`auto,<jurisdiction>`) |
+| :--- | :--- | :--- | :--- |
+| `web-public` | TLS/QUIC with HTTP ALPN (`h2`, `http/1.1`, `h3`) or port `443` + `ScopeWebPKI` (not `vpn-ssl`) | `cabf-2026`, `chrome-164`, `nist-ir-8547` | Replaces default `nist-ir-8547` with explicit packs (e.g. `auto,asd-ism-2030` → `cabf-2026`, `chrome-164`, `asd-ism-2030`). |
+| `vpn-ssl` | TLS/DTLS with SSL-VPN headers/paths (e.g. Cisco AnyConnect `/+CSCOE+/` / `webvpn` / `X-Aggregate-Auth`, FortiGate, GlobalProtect, Ivanti) | Protocol hygiene + `nist-ir-8547` (omits WebPKI browser packs) | Evaluates protocol hygiene + explicit jurisdiction (e.g. `auto,asd-ism-2030` → `asd-ism-2030`). |
+| `vpn-ikev2` | `TransportIKEv2` / `tx.IKEv2 != nil` (UDP `500`/`4500`) | Protocol hygiene + `nist-ir-8547` (omits WebPKI browser packs) | Evaluates protocol hygiene + explicit jurisdiction. |
+| `ssh` | `TransportSSH` / `tx.SSH != nil` (banner/HASSH) | Protocol hygiene + `nist-ir-8547` (omits WebPKI browser packs) | Evaluates protocol hygiene + explicit jurisdiction. |
+| `database` | `StartTLS` or app-framing/port match (`postgres`, `mysql`, `mssql`, `oracle`, `mongodb`) | Protocol hygiene + `nist-ir-8547` (omits WebPKI browser packs) | Evaluates protocol hygiene + explicit jurisdiction. |
+| `mail` | `StartTLS` in `{smtp, imap, pop3}` or implicit-TLS mail ports (`465`, `993`, `995`) | Protocol hygiene + `nist-ir-8547` (omits WebPKI browser packs) | Evaluates protocol hygiene + explicit jurisdiction. |
+| `internal-tls` | TLS/QUIC with `ScopePrivatePKI`, `PKIScopeSPIFFESVID`, or self-signed leaf | Protocol hygiene + `nist-ir-8547` (omits WebPKI browser packs) | Evaluates protocol hygiene + explicit jurisdiction. |
+| `unknown` | Insufficient classification signals | Protocol hygiene + `nist-ir-8547` (omits WebPKI browser packs) | Evaluates protocol hygiene + explicit jurisdiction. |
+
+## Protocol, Threat-Intel & PQC Hygiene Rules
 
 | Rule ID | Severity | Condition |
 | :--- | :--- | :--- |
@@ -26,6 +41,11 @@ All `DefaultPolicies`: `cabf-2026`, `chrome-164`, `nist-ir-8547`, `nsa-cnsa-2.0`
 | `MIDDLEBOX_PQC_CLIENTHELLO_DROP` | `HIGH` | 350 B classical ClientHello succeeds while ~1,450 B / 1,850 B PQC ClientHello times out or receives TCP RST. |
 | `TLS-DEPRECATED-PROTOCOL-*` | `HIGH` / `CRITICAL` | Accepts `TLS 1.0` / `TLS 1.1` (`HIGH`) or `SSL 2.0` / `SSL 3.0` (`CRITICAL`). |
 | `TLS-WEAK-CIPHER-SUITES` | `HIGH` | Offers RC4, 3DES, NULL, EXPORT, or DES cipher suites. |
+| `DOMAIN_NEWLY_REGISTERED_30D` | `MEDIUM` / `HIGH` | Wave 0c cached IANA-bootstrapped RDAP lookup shows eTLD+1 registered `<30d` ago; escalates to `HIGH` when DNSSEC and CAA are absent (skipped in `--offline` mode and for IPs/reserved suffixes). |
+| `PKI_ROCA_WEAK_RSA_KEY` | `CRITICAL` | Pure local primorial check detects Infineon ROCA (`CVE-2017-15361`) weak RSA modulus. |
+| `INTEL_SSLBL_MALICIOUS_CERT` | `CRITICAL` | Offline O(1) SHA-1 lookup (via `--sslbl` `sslblacklist.csv`, FIPS-scoped) matches an abuse.ch SSLBL malicious certificate. |
+| `PQC_CLASSICAL_FALLBACK_SURFACE` | `MEDIUM` / `HIGH` | Endpoint advertises PQC key exchange alongside classical fallback groups, exposing a Mosca/HNDL downgrade surface. |
+| `CRYPTO_AGILITY_47D_NOT_READY` | `MEDIUM` / `HIGH` | Leaf certificate validity/automation posture fails the 47-day crypto-agility readiness threshold (`PQCReadinessSummary` also reports `hndl_priority`, `hndl_score`, `hndl_rationale`, `downgrade_surface`, `crypto_agility_score`, and `crypto_agility_tier`). |
 
 ## Regulatory Vulnerability SLA Clocks (`pkg/policy/sla`)
 
