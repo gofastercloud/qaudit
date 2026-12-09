@@ -389,26 +389,33 @@ func ParseX509Info(der []byte, index int) (model.CertInfo, bool) {
 		pkiScope = pki.PKIScopeSPIFFESVID
 	}
 
+	csipInfo, _ := pki.ParseCSIPAUSCert(c)
+
 	return model.CertInfo{
-		Index:              index,
-		SHA256:             hex.EncodeToString(sum[:]),
-		SPKISHA256:         hex.EncodeToString(spkiSum[:]),
-		Subject:            c.Subject.String(),
-		Issuer:             c.Issuer.String(),
-		SerialNumber:       c.SerialNumber.String(),
-		NotBefore:          c.NotBefore.UTC(),
-		NotAfter:           c.NotAfter.UTC(),
-		ValidityDays:       c.NotAfter.Sub(c.NotBefore).Hours() / 24.0,
-		KeyAlgorithm:       keyAlg,
-		KeyBits:            keyBits,
-		Curve:              curve,
-		SignatureAlgorithm: c.SignatureAlgorithm.String(),
-		IsCA:               c.IsCA,
-		IsSelfSigned:       bytes.Equal(c.RawSubject, c.RawIssuer),
-		SANs:               sans,
-		SCTCount:           sctCount,
-		PKIScope:           pkiScope,
-		RawDER:             append([]byte(nil), der...),
+		Index:                index,
+		SHA256:               hex.EncodeToString(sum[:]),
+		SPKISHA256:           hex.EncodeToString(spkiSum[:]),
+		Subject:              c.Subject.String(),
+		Issuer:               c.Issuer.String(),
+		SerialNumber:         c.SerialNumber.String(),
+		NotBefore:            c.NotBefore.UTC(),
+		NotAfter:             c.NotAfter.UTC(),
+		ValidityDays:         c.NotAfter.Sub(c.NotBefore).Hours() / 24.0,
+		KeyAlgorithm:         keyAlg,
+		KeyBits:              keyBits,
+		Curve:                curve,
+		SignatureAlgorithm:   c.SignatureAlgorithm.String(),
+		IsCA:                 c.IsCA,
+		IsSelfSigned:         bytes.Equal(c.RawSubject, c.RawIssuer),
+		SANs:                 sans,
+		SCTCount:             sctCount,
+		PKIScope:             pkiScope,
+		HardwareModuleType:   csipInfo.HardwareModuleType,
+		HardwareModuleSerial: csipInfo.HardwareModuleSerial,
+		IndefiniteValidity:   csipInfo.IndefiniteValidity,
+		LFDI:                 csipInfo.LFDI,
+		SFDI:                 csipInfo.SFDI,
+		RawDER:               append([]byte(nil), der...),
 	}, true
 }
 

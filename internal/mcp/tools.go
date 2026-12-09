@@ -3,36 +3,25 @@ package mcp
 import (
 	"bytes"
 	"context"
-	"crypto/x509"
-	"encoding/base64"
+	"crypto/rand"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
-	"net/netip"
+	"os"
 	"strings"
 	"time"
 
+	cdx "github.com/CycloneDX/cyclonedx-go"
+	"github.com/gofastercloud/qaudit/pkg/cbombridge"
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/governance"
 	"github.com/gofastercloud/qaudit/pkg/model"
-	"github.com/gofastercloud/qaudit/pkg/pki"
-	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
+	"github.com/gofastercloud/secgraph-contracts/pkg/contracts"
+	"github.com/gofastercloud/secgraph-contracts/pkg/validate"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func boolPtr(v bool) *bool { return &v }
-
-// ScanTargetInput defines parameters for qaudit_scan_target.
-type ScanTargetInput struct {
-	Target            string   `json:"target" jsonschema:"Target IP, host[:port], URL scheme (tls://, https://, ssh://, quic://, mssql://, mongodb://, ovpn://), etc."`
-	Port              uint16   `json:"port,omitempty" jsonschema:"Optional port override (defaults by scheme or 443)"`
-	Policies          []string `json:"policies,omitempty" jsonschema:"Compliance policies to evaluate (default: cabf-2026, chrome-164, nist-ir-8547; supports 'auto' or 'auto,<jurisdiction>' such as 'auto,asd-ism-2030')"`
-	Offline           bool     `json:"offline,omitempty" jsonschema:"Disable live DNS/fallback queries during scan"`
-	Gentle            bool     `json:"gentle,omitempty" jsonschema:"Cap per-IP concurrency to GentleMaxConnsPerIP (2)"`
-	Discover          bool     `json:"discover,omitempty" jsonschema:"Opt in to lightweight service discovery across a curated port list (excludes UDP/51820 WireGuard)"`
-	DiscoverTimeoutMs int      `json:"discover_timeout_ms,omitempty" jsonschema:"Optional per-probe timeout in milliseconds when discover=true (default: 750)"`
-}
 
 // SanitizedBanner captures MCP06-sanitized wire metadata extracted from transcripts.
 type SanitizedBanner struct {
@@ -42,268 +31,103 @@ type SanitizedBanner struct {
 	SSHBanner   string   `json:"ssh_banner,omitempty"`
 }
 
-// AdditionalScanResult represents a secondary discovered service result on the same host.
-type AdditionalScanResult struct {
-	ScanID            string                 `json:"scan_id"`
-	Target            model.Target           `json:"target"`
-	Service           *model.DetectedService `json:"service,omitempty"`
-	EvaluatedPolicies []string               `json:"evaluated_policies,omitempty"`
-	Summary           model.ScanSummary      `json:"summary"`
-	Findings          []model.Finding        `json:"findings,omitempty"`
-	Vulnerabilities   []model.VulnFinding    `json:"vulnerabilities,omitempty"`
-	SanitizedWire     SanitizedBanner        `json:"sanitized_wire,omitempty"`
-	VulnDBWarning     string                 `json:"vuln_db_warning,omitempty"`
-	IPInfoNotice      string                 `json:"ipinfo_notice,omitempty"`
-	EPSSNotice        string                 `json:"epss_notice,omitempty"`
-	ResourceLinks     []ResourceRef          `json:"resource_links,omitempty"`
+// ScanEndpointInput defines parameters for scan_endpoint.
+type ScanEndpointInput struct {
+	Target            string `json:"target" jsonschema:"Target IP, host[:port], or URL scheme (tls://, https://, ssh://, quic://, etc.)"`
+	Port              uint16 `json:"port,omitempty" jsonschema:"Optional port override (defaults by scheme or 443)"`
+	Offline           bool   `json:"offline,omitempty" jsonschema:"Disable live DNS/fallback queries during scan"`
+	Gentle            bool   `json:"gentle,omitempty" jsonschema:"Cap per-IP concurrency to GentleMaxConnsPerIP (2)"`
+	Discover          bool   `json:"discover,omitempty" jsonschema:"Opt in to lightweight service discovery across a curated port list (excludes UDP/51820 WireGuard)"`
+	DiscoverTimeoutMs int    `json:"discover_timeout_ms,omitempty" jsonschema:"Optional per-probe timeout in milliseconds when discover=true (default: 750)"`
 }
 
-// ScanTargetOutput returns concise structured findings + sanitized wire banners + ResourceLinks.
-type ScanTargetOutput struct {
-	ScanID            string                 `json:"scan_id"`
-	Target            model.Target           `json:"target"`
-	Service           *model.DetectedService `json:"service,omitempty"`
-	EvaluatedPolicies []string               `json:"evaluated_policies,omitempty"`
-	Summary           model.ScanSummary      `json:"summary"`
-	Findings          []model.Finding        `json:"findings,omitempty"`
-	Vulnerabilities   []model.VulnFinding    `json:"vulnerabilities,omitempty"`
-	SanitizedWire     SanitizedBanner        `json:"sanitized_wire,omitempty"`
-	VulnDBWarning     string                 `json:"vuln_db_warning,omitempty"`
-	IPInfoNotice      string                 `json:"ipinfo_notice,omitempty"`
-	EPSSNotice        string                 `json:"epss_notice,omitempty"`
-	ResourceLinks     []ResourceRef          `json:"resource_links,omitempty"`
-	AdditionalResults []AdditionalScanResult `json:"additional_results,omitempty"`
+// ScanEndpointOutput returns structured cryptographic sensor observations, CBOM serial, and CryptoPostureFacts.
+type ScanEndpointOutput struct {
+	ScanID             string                       `json:"scan_id"`
+	Target             model.Target                 `json:"target"`
+	Service            *model.DetectedService       `json:"service,omitempty"`
+	CBOMSerialNumber   string                       `json:"cbom_serial_number"`
+	CryptoPostureFacts contracts.CryptoPostureFacts `json:"crypto_posture_facts"`
+	Summary            model.ScanSummary            `json:"summary"`
+	Findings           []model.Finding              `json:"findings,omitempty"`
+	SanitizedWire      SanitizedBanner              `json:"sanitized_wire,omitempty"`
+	ResourceLinks      []ResourceRef                `json:"resource_links,omitempty"`
 }
 
-// SweepEstateInput launches an asynchronous multi-target sweep under io.modelcontextprotocol/tasks.
-type SweepEstateInput struct {
-	Targets      []string `json:"targets" jsonschema:"List of CIDRs, hostnames, or host:port targets"`
-	Ports        []uint16 `json:"ports,omitempty" jsonschema:"Default ports if omitted per target (default: 443)"`
-	Policies     []string `json:"policies,omitempty" jsonschema:"Policy profiles to evaluate"`
-	Gentle       bool     `json:"gentle,omitempty" jsonschema:"Enable gentle per-IP throttling"`
-	Approved     bool     `json:"approved,omitempty" jsonschema:"Set true together with requestState from tasks/update for >64 host sweeps"`
-	RequestState string   `json:"requestState,omitempty" jsonschema:"HMAC-signed state token confirming >64 host sweeps"`
+// ScanEntityProfileInput defines parameters for scan_entity_profile.
+type ScanEntityProfileInput struct {
+	EntityProfileJSON string `json:"entity_profile_json,omitempty" jsonschema:"Inline secgraph EntityProfile JSON payload"`
+	ProfilePath       string `json:"profile_path,omitempty" jsonschema:"Path to a secgraph EntityProfile JSON file"`
+	Offline           bool   `json:"offline,omitempty" jsonschema:"Disable live DNS/fallback queries during scan"`
+	Gentle            bool   `json:"gentle,omitempty" jsonschema:"Cap per-IP concurrency to GentleMaxConnsPerIP (2)"`
 }
 
-// SweepEstateOutput represents the io.modelcontextprotocol/tasks handle returned by qaudit_sweep_estate.
-type SweepEstateOutput struct {
-	ResultType     string                `json:"resultType"`
-	TaskID         string                `json:"taskId"`
-	Status         TaskStatus            `json:"status"`
-	TTLMs          int64                 `json:"ttlMs"`
-	PollIntervalMs int64                 `json:"pollIntervalMs"`
-	TotalTargets   int                   `json:"totalTargets"`
-	RequestState   string                `json:"requestState,omitempty"`
-	PromptMessage  string        `json:"promptMessage,omitempty"`
-	ResourceLinks  []ResourceRef `json:"resource_links,omitempty"`
+// ScanEntityProfileOutput returns scan summary, CBOM serial, CryptoPostureFacts, and validated FactBundle.
+type ScanEntityProfileOutput struct {
+	ScanID             string                       `json:"scan_id"`
+	EntityID           string                       `json:"entity_id"`
+	ScannedTargets     int                          `json:"scanned_targets"`
+	CBOMSerialNumber   string                       `json:"cbom_serial_number"`
+	CryptoPostureFacts contracts.CryptoPostureFacts `json:"crypto_posture_facts"`
+	FactBundle         contracts.FactBundle         `json:"fact_bundle"`
+	ResourceLinks      []ResourceRef                `json:"resource_links,omitempty"`
 }
 
-// CTDiscoverInput defines parameters for passive Certificate Transparency lookup.
-type CTDiscoverInput struct {
-	Domain         string `json:"domain" jsonschema:"Root domain to query in CT sources"`
-	Source         string `json:"source,omitempty" jsonschema:"CT source: certspotter or crtsh (default certspotter)"`
-	BaseURL        string `json:"base_url,omitempty" jsonschema:"Optional CT endpoint override"`
-	ExpectedIssuer string `json:"expected_issuer,omitempty" jsonschema:"Expected issuer CN for shadow-CA detection"`
+// SummarizeCBOMFactsInput defines parameters for summarize_cbom_facts.
+type SummarizeCBOMFactsInput struct {
+	CBOMJSON string `json:"cbom_json,omitempty" jsonschema:"CycloneDX 1.7 CBOM JSON string"`
+	ScanID   string `json:"scan_id,omitempty" jsonschema:"Completed scan_id in the MCP ArtifactStore"`
 }
 
-// CTDiscoverOutput returns discovered CT subdomains with sanitized subjects/SANs.
-type CTDiscoverOutput struct {
-	Domain  string                   `json:"domain"`
-	Count   int                      `json:"count"`
-	Domains []model.DiscoveredDomain `json:"domains"`
-}
-
-// EnrichIPInput defines parameters for offline ASN/cloud/geo enrichment.
-type EnrichIPInput struct {
-	IP string `json:"ip" jsonschema:"IPv4 or IPv6 address to look up"`
-}
-
-// EnrichIPOutput returns BART cloud trie + MMDB metadata + required IPinfo attribution when present.
-type EnrichIPOutput struct {
-	IP           string               `json:"ip"`
-	CloudMatched bool                 `json:"cloud_matched"`
-	Network      model.NetworkContext `json:"network"`
-	IPInfoNotice string               `json:"ipinfo_notice,omitempty"`
-}
-
-// CheckARIInput checks ACME Renewal Information (RFC 9773).
-type CheckARIInput struct {
-	RenewalInfoBase string `json:"renewal_info_base" jsonschema:"ACME directory renewalInfo base URL (HTTPS)"`
-	CertPEM         string `json:"cert_pem,omitempty" jsonschema:"PEM or base64 DER leaf certificate to derive CertID"`
-	CertID          string `json:"cert_id,omitempty" jsonschema:"Pre-computed RFC 9773 CertID (base64url(AKI).base64url(serial))"`
-}
-
-// CheckARIOutput returns the ACME suggested renewal window and revocation warning.
-type CheckARIOutput struct {
-	CertID      string           `json:"cert_id"`
-	ARIResponse pki.ARIResponse  `json:"ari_response"`
-}
-
-// DiffCBOMInput diffs two CycloneDX CBOM documents stored in memory or provided inline.
-type DiffCBOMInput struct {
-	BaselineScanID string  `json:"baseline_scan_id,omitempty" jsonschema:"Previously stored baseline scan_id"`
-	CurrentScanID  string  `json:"current_scan_id,omitempty" jsonschema:"Previously stored current scan_id"`
-	BaselineJSON   string  `json:"baseline_json,omitempty" jsonschema:"Inline CycloneDX baseline JSON"`
-	CurrentJSON    string  `json:"current_json,omitempty" jsonschema:"Inline CycloneDX current JSON"`
-	ShelfLifeYears float64 `json:"shelf_life_years,omitempty" jsonschema:"HNDL shelf life horizon in years (default 10)"`
-}
-
-// DiffCBOMOutput wraps governance.CBOMDiffReport.
-type DiffCBOMOutput struct {
-	Report *governance.CBOMDiffReport `json:"report"`
-}
-
-// ExplainRuleInput queries built-in normative references for a finding rule_id or CVE.
-type ExplainRuleInput struct {
-	RuleID string `json:"rule_id" jsonschema:"Rule ID (e.g. WEBPKI_2027_CLIENT_AUTH_EKU, CNSA_2_0_KEY_NONCONFORMANCE, TERRAPIN_VULN_CVE_2023_48795)"`
-}
-
-// ExplainRuleOutput returns authoritative compliance clause and remediation guidance.
-type ExplainRuleOutput struct {
-	RuleID      string   `json:"rule_id"`
-	Standard    string   `json:"standard"`
-	Clause      string   `json:"clause"`
-	Severity    string   `json:"severity"`
-	SunsetDate  string   `json:"sunset_date,omitempty"`
-	Rationale   string   `json:"rationale"`
-	Remediation string   `json:"remediation"`
-	Policies    []string `json:"policies,omitempty"`
-}
-
-// DBStatusOutput summarizes loaded local intelligence and vulnerability database state.
-type DBStatusOutput struct {
-	VulnDBLoaded  bool           `json:"vulndb_loaded"`
-	VulnDBHeader  model.DBHeader `json:"vulndb_header,omitempty"`
-	VulnDBWarning string         `json:"vulndb_warning,omitempty"`
-	CloudTrieOK   bool           `json:"cloud_trie_loaded"`
-	GeoReaderOK   bool           `json:"geo_reader_loaded"`
-	IPInfoNotice  string         `json:"ipinfo_notice,omitempty"`
-	EPSSNotice    string         `json:"epss_notice,omitempty"`
-	Policies      []string       `json:"available_policies"`
+// SummarizeCBOMFactsOutput returns deterministic secgraph CryptoPostureFacts derived from a CycloneDX 1.7 CBOM.
+type SummarizeCBOMFactsOutput struct {
+	CryptoPostureFacts contracts.CryptoPostureFacts `json:"crypto_posture_facts"`
 }
 
 func (s *Server) registerTools() {
-	// 1. qaudit_scan_target
 	mcpsdk.AddTool(s.mcpServer, &mcpsdk.Tool{
-		Name:        "qaudit_scan_target",
-		Description: "Run non-exploitative single-target cryptographic and compliance audit (TLS/QUIC/DTLS/SSH/IKEv2/STARTTLS). Terminates immediately post-handshake.",
+		Name:        "scan_endpoint",
+		Title:       "Scan Endpoint Cryptographic Sensor",
+		Description: "Perform a non-authenticating cryptographic wire scan of an endpoint (with SSRF/ScopePolicy validation), emit a CycloneDX 1.7 CBOM, and return CryptoPostureFacts + sanitized wire metadata.",
 		Annotations: &mcpsdk.ToolAnnotations{
-			Title:           "Scan Cryptographic Target",
+			Title:           "Scan Endpoint",
 			ReadOnlyHint:    true,
-			DestructiveHint: boolPtr(false),
 			IdempotentHint:  true,
+			DestructiveHint: boolPtr(false),
 			OpenWorldHint:   boolPtr(true),
 		},
-	}, s.handleScanTarget)
+	}, s.handleScanEndpoint)
 
-	// 2. qaudit_sweep_estate
 	mcpsdk.AddTool(s.mcpServer, &mcpsdk.Tool{
-		Name:        "qaudit_sweep_estate",
-		Description: "Launch an asynchronous multi-target cryptographic discovery sweep using io.modelcontextprotocol/tasks. Sweeps >64 targets pause in input_required until confirmed via tasks/update.",
+		Name:        "scan_entity_profile",
+		Title:       "Scan EntityProfile Footprint",
+		Description: "Validate a secgraph EntityProfile, enforce ScopePolicy on all digital_footprint.endpoints, scan them, and return CycloneDX 1.7 CBOM serial, CryptoPostureFacts, and a schema-valid FactBundle.",
 		Annotations: &mcpsdk.ToolAnnotations{
-			Title:           "Sweep Cryptographic Estate",
+			Title:           "Scan EntityProfile",
 			ReadOnlyHint:    true,
+			IdempotentHint:  true,
 			DestructiveHint: boolPtr(false),
-			IdempotentHint:  false,
 			OpenWorldHint:   boolPtr(true),
 		},
-	}, s.handleSweepEstate)
+	}, s.handleScanEntityProfile)
 
-	// 3. qaudit_ct_discover
 	mcpsdk.AddTool(s.mcpServer, &mcpsdk.Tool{
-		Name:        "qaudit_ct_discover",
-		Description: "Discover subdomains and issuing CAs passively via Certificate Transparency logs without scanning hosts.",
+		Name:        "summarize_cbom_facts",
+		Title:       "Summarize CBOM CryptoPostureFacts",
+		Description: "Deterministically derive secgraph CryptoPostureFacts from a CycloneDX 1.7 CBOM JSON payload or stored scan_id.",
 		Annotations: &mcpsdk.ToolAnnotations{
-			Title:           "Certificate Transparency Discovery",
+			Title:           "Summarize CBOM Facts",
 			ReadOnlyHint:    true,
-			DestructiveHint: boolPtr(false),
 			IdempotentHint:  true,
-			OpenWorldHint:   boolPtr(true),
-		},
-	}, s.handleCTDiscover)
-
-	// 4. qaudit_enrich_ip
-	mcpsdk.AddTool(s.mcpServer, &mcpsdk.Tool{
-		Name:        "qaudit_enrich_ip",
-		Description: "Enrich a single IP with local cloud/CDN/WAF BART trie and ASN/country MMDB intelligence without touching external hosts.",
-		Annotations: &mcpsdk.ToolAnnotations{
-			Title:           "Enrich IP Intelligence",
-			ReadOnlyHint:    true,
 			DestructiveHint: boolPtr(false),
-			IdempotentHint:  true,
 			OpenWorldHint:   boolPtr(false),
 		},
-	}, s.handleEnrichIP)
-
-	// 5. qaudit_check_ari
-	mcpsdk.AddTool(s.mcpServer, &mcpsdk.Tool{
-		Name:        "qaudit_check_ari",
-		Description: "Query ACME Renewal Information (RFC 9773) for an X.509 certificate or precomputed CertID.",
-		Annotations: &mcpsdk.ToolAnnotations{
-			Title:           "Check ACME Renewal Info (RFC 9773)",
-			ReadOnlyHint:    true,
-			DestructiveHint: boolPtr(false),
-			IdempotentHint:  true,
-			OpenWorldHint:   boolPtr(true),
-		},
-	}, s.handleCheckARI)
-
-	// 6. qaudit_diff_cbom
-	mcpsdk.AddTool(s.mcpServer, &mcpsdk.Tool{
-		Name:        "qaudit_diff_cbom",
-		Description: "Diff two CycloneDX 1.6/1.7 CBOM documents for HNDL urgency shifts, certificate expirations, and PQC regressions.",
-		Annotations: &mcpsdk.ToolAnnotations{
-			Title:           "Diff CBOM Baseline",
-			ReadOnlyHint:    true,
-			DestructiveHint: boolPtr(false),
-			IdempotentHint:  true,
-			OpenWorldHint:   boolPtr(false),
-		},
-	}, s.handleDiffCBOM)
-
-	// 7. qaudit_explain_rule
-	mcpsdk.AddTool(s.mcpServer, &mcpsdk.Tool{
-		Name:        "qaudit_explain_rule",
-		Description: "Explain any qaudit compliance rule or PQC mandate with exact regulatory clause, sunset date, and remediation guidance.",
-		Annotations: &mcpsdk.ToolAnnotations{
-			Title:           "Explain Compliance Rule",
-			ReadOnlyHint:    true,
-			DestructiveHint: boolPtr(false),
-			IdempotentHint:  true,
-			OpenWorldHint:   boolPtr(false),
-		},
-	}, s.handleExplainRule)
-
-	// 8. qaudit_db_status
-	mcpsdk.AddTool(s.mcpServer, &mcpsdk.Tool{
-		Name:        "qaudit_db_status",
-		Description: "Inspect local vulndb.qdb manifest, GeoIP/CloudTrie status, and supported compliance profiles.",
-		Annotations: &mcpsdk.ToolAnnotations{
-			Title:           "Database & Engine Status",
-			ReadOnlyHint:    true,
-			DestructiveHint: boolPtr(false),
-			IdempotentHint:  true,
-			OpenWorldHint:   boolPtr(false),
-		},
-	}, s.handleDBStatus)
-
-	// 9. qaudit_generate_policy
-	mcpsdk.AddTool(s.mcpServer, &mcpsdk.Tool{
-		Name:        "qaudit_generate_policy",
-		Description: "Translate natural-language compliance, PQC, WebPKI, or remediation SLA requirements into validated qaudit --policy profiles, CLI flags, and normative rationale.",
-		Annotations: &mcpsdk.ToolAnnotations{
-			Title:           "Generate Compliance Policy",
-			ReadOnlyHint:    true,
-			DestructiveHint: boolPtr(false),
-			IdempotentHint:  true,
-			OpenWorldHint:   boolPtr(false),
-		},
-	}, s.handleGeneratePolicy)
+	}, s.handleSummarizeCBOMFacts)
 }
 
-func (s *Server) handleScanTarget(ctx context.Context, _ *mcpsdk.CallToolRequest, in ScanTargetInput) (*mcpsdk.CallToolResult, ScanTargetOutput, error) {
+func (s *Server) handleScanEndpoint(ctx context.Context, _ *mcpsdk.CallToolRequest, in ScanEndpointInput) (*mcpsdk.CallToolResult, ScanEndpointOutput, error) {
 	if strings.TrimSpace(in.Target) == "" {
-		return nil, ScanTargetOutput{}, errors.New("target is required")
+		return nil, ScanEndpointOutput{}, errors.New("target is required")
 	}
 
 	var defaultPorts []uint16
@@ -312,33 +136,28 @@ func (s *Server) handleScanTarget(ctx context.Context, _ *mcpsdk.CallToolRequest
 	}
 	targets, err := engine.ExpandTargets(ctx, []string{strings.TrimSpace(in.Target)}, defaultPorts, s.dnsResolver)
 	if err != nil {
-		return nil, ScanTargetOutput{}, err
+		return nil, ScanEndpointOutput{}, err
 	}
 	if len(targets) == 0 {
-		return nil, ScanTargetOutput{}, fmt.Errorf("no scannable endpoints expanded from %q", in.Target)
+		return nil, ScanEndpointOutput{}, fmt.Errorf("no scannable endpoints expanded from %q", in.Target)
 	}
 	tgt := targets[0]
 	if in.Port != 0 {
 		tgt.Port = in.Port
 	}
 
-	// SSRF post-DNS validation & IP pinning (no DNS rebinding).
 	hostOrIP := tgt.FQDN
 	if hostOrIP == "" {
 		hostOrIP = tgt.IP
 	}
 	pinnedIP, err := s.scope.ResolveAndPin(ctx, hostOrIP)
 	if err != nil {
-		return nil, ScanTargetOutput{}, err
+		return nil, ScanEndpointOutput{}, err
 	}
 	tgt.IP = pinnedIP.String()
 
-	policies := in.Policies
 	var targetsToScan []model.Target
 	if in.Discover {
-		if len(policies) == 0 {
-			policies = []string{"auto"}
-		}
 		discTimeout := engine.DefaultDiscoverTimeout
 		if in.DiscoverTimeoutMs > 0 {
 			discTimeout = time.Duration(in.DiscoverTimeoutMs) * time.Millisecond
@@ -349,330 +168,215 @@ func (s *Server) handleScanTarget(ctx context.Context, _ *mcpsdk.CallToolRequest
 			PinnedIP: pinnedIP.String(),
 		})
 		if derr != nil {
-			return nil, ScanTargetOutput{}, derr
+			return nil, ScanEndpointOutput{}, derr
 		}
 		if len(discovered) == 0 {
-			return nil, ScanTargetOutput{}, fmt.Errorf("no services discovered on %s", hostOrIP)
+			return nil, ScanEndpointOutput{}, fmt.Errorf("no services discovered on %s", hostOrIP)
 		}
 		targetsToScan = discovered
 	} else {
 		targetsToScan = []model.Target{tgt}
 	}
 
-	sc, err := s.getScanner(policies, in.Offline, in.Gentle)
+	sc, err := s.getScanner(nil, in.Offline, in.Gentle)
 	if err != nil {
-		return nil, ScanTargetOutput{}, err
+		return nil, ScanEndpointOutput{}, err
+	}
+	defer sc.Close()
+
+	var results []model.ScanResult
+	for res := range sc.ScanAll(ctx, targetsToScan) {
+		results = append(results, res)
+	}
+	if len(results) == 0 {
+		return nil, ScanEndpointOutput{}, errors.New("scan produced no results")
 	}
 
-	var out ScanTargetOutput
-	var allLinks []ResourceRef
-	var summaryParts []string
-	for idx, scanTgt := range targetsToScan {
-		res := sc.ScanTarget(ctx, scanTgt)
-		itemOut, links, berr := s.buildScanTargetOutput(res)
-		if berr != nil {
-			return nil, ScanTargetOutput{}, berr
-		}
-		allLinks = append(allLinks, links...)
-		summaryParts = append(summaryParts, fmt.Sprintf(
-			"Scan %s completed for %s:%d (%s): %d findings (max severity %s), %d vulnerabilities in %d ms.",
-			res.ScanID, scanTgt.IP, scanTgt.Port, scanTgt.Transport, res.Summary.TotalFindings, res.Summary.MaxSeverity, len(res.Vulnerabilities), res.Summary.DurationMs,
-		))
-		if idx == 0 {
-			out = itemOut
-		} else {
-			out.AdditionalResults = append(out.AdditionalResults, AdditionalScanResult{
-				ScanID:            itemOut.ScanID,
-				Target:            itemOut.Target,
-				Service:           itemOut.Service,
-				EvaluatedPolicies: itemOut.EvaluatedPolicies,
-				Summary:           itemOut.Summary,
-				Findings:          itemOut.Findings,
-				Vulnerabilities:   itemOut.Vulnerabilities,
-				SanitizedWire:     itemOut.SanitizedWire,
-				VulnDBWarning:     itemOut.VulnDBWarning,
-				IPInfoNotice:      itemOut.IPInfoNotice,
-				EPSSNotice:        itemOut.EPSSNotice,
-				ResourceLinks:     itemOut.ResourceLinks,
-			})
-		}
-	}
-
-	content := make([]mcpsdk.Content, 0, 1+len(allLinks))
-	content = append(content, &mcpsdk.TextContent{Text: strings.Join(summaryParts, "\n")})
-	for i := range allLinks {
-		l := allLinks[i]
-		content = append(content, &mcpsdk.ResourceLink{
-			URI:         l.URI,
-			Name:        l.Name,
-			Title:       l.Title,
-			Description: l.Description,
-			MIMEType:    l.MIMEType,
-		})
-	}
-	return &mcpsdk.CallToolResult{Content: content}, out, nil
-}
-
-func (s *Server) buildScanTargetOutput(res model.ScanResult) (ScanTargetOutput, []ResourceRef, error) {
-	links, err := s.storeScanArtifacts(res)
+	primary := results[0]
+	bom, links, err := s.storeBatchArtifactsWithBOM(primary.ScanID, results...)
 	if err != nil {
-		return ScanTargetOutput{}, nil, err
+		return nil, ScanEndpointOutput{}, err
 	}
-	san := sanitizeTranscriptWireData(&res.Transcript)
-	sanFindings := sanitizeFindings(res.Findings)
-
-	var ipNotice, epssNotice string
-	if res.Network.IPInfoLoaded {
-		ipNotice = model.IPInfoAttribution
-	}
-	if hasEPSS(res.Vulnerabilities) {
-		epssNotice = vulnengine.FIRSTEPSSAttribution
-	}
-
-	return ScanTargetOutput{
-		ScanID:            res.ScanID,
-		Target:            res.Target,
-		Service:           res.Service,
-		EvaluatedPolicies: res.EvaluatedPolicies,
-		Summary:           res.Summary,
-		Findings:          sanFindings,
-		Vulnerabilities:   res.Vulnerabilities,
-		SanitizedWire:     san,
-		VulnDBWarning:     res.VulnDBWarning,
-		IPInfoNotice:      ipNotice,
-		EPSSNotice:        epssNotice,
-		ResourceLinks:     links,
-	}, links, nil
-}
-
-func (s *Server) handleSweepEstate(ctx context.Context, _ *mcpsdk.CallToolRequest, in SweepEstateInput) (*mcpsdk.CallToolResult, SweepEstateOutput, error) {
-	if len(in.Targets) == 0 {
-		return nil, SweepEstateOutput{}, errors.New("targets must contain at least one entry")
-	}
-
-	callerSub := callerSubFromContext(ctx)
-	ports := in.Ports
-	if len(ports) == 0 {
-		ports = []uint16{443}
-	}
-
-	// ExpandTargets expands CIDRs locally without DNS I/O on IP CIDRs; resolve/pin non-IP hosts cleanly before scanning.
-	expanded, err := engine.ExpandTargets(ctx, in.Targets, ports, s.dnsResolver)
+	facts, err := cbombridge.DeriveCryptoPostureFacts(bom)
 	if err != nil {
-		return nil, SweepEstateOutput{}, err
-	}
-	if len(expanded) == 0 {
-		return nil, SweepEstateOutput{}, errors.New("target expansion yielded zero targets")
+		return nil, ScanEndpointOutput{}, fmt.Errorf("derive crypto posture facts: %w", err)
 	}
 
-	// SSRF gate every target before queueing.
-	pinned := make([]model.Target, 0, len(expanded))
-	for _, tgt := range expanded {
-		hostOrIP := tgt.FQDN
-		if hostOrIP == "" {
-			hostOrIP = tgt.IP
-		}
-		addr, err := s.scope.ResolveAndPin(ctx, hostOrIP)
-		if err != nil {
-			return nil, SweepEstateOutput{}, err
-		}
-		tgt.IP = addr.String()
-		pinned = append(pinned, tgt)
+	out := ScanEndpointOutput{
+		ScanID:             primary.ScanID,
+		Target:             primary.Target,
+		Service:            primary.Service,
+		CBOMSerialNumber:   bom.SerialNumber,
+		CryptoPostureFacts: facts,
+		Summary:            primary.Summary,
+		Findings:           sanitizeFindings(primary.Findings),
+		SanitizedWire:      sanitizeTranscriptWireData(&primary.Transcript),
+		ResourceLinks:      links,
 	}
 
-	rawTargets := make([]string, len(pinned))
-	for i, t := range pinned {
-		rawTargets[i] = fmt.Sprintf("%s:%d", t.IP, t.Port)
-	}
+	summaryText := fmt.Sprintf("Scanned %s:%d (%s) -> scan_id=%s, cbom=%s, min_tls=%s, pqc_hybrid=%t, findings=%d",
+		primary.Target.FQDN, primary.Target.Port, primary.Target.Transport,
+		primary.ScanID, bom.SerialNumber, facts.MinTLSVersion, facts.PQCKeyExchangeHybrid, len(primary.Findings))
 
-	// Non-blocking input_required approval pause when > 64 targets.
-	if len(pinned) > DefaultSweepApprovalThreshold && !in.Approved {
-		rec := s.tasks.CreateInputRequiredTask(callerSub, rawTargets, SweepRequestMeta{
-			Ports:    ports,
-			Policies: in.Policies,
-			Gentle:   in.Gentle,
-		}, 15*time.Minute)
-		out := SweepEstateOutput{
-			ResultType:     "task",
-			TaskID:         rec.TaskID,
-			Status:         rec.Status,
-			TTLMs:          rec.TTLMs,
-			PollIntervalMs: rec.PollIntervalMs,
-			TotalTargets:   rec.TotalTargets,
-			RequestState:   rec.RequestState,
-			PromptMessage:  rec.PromptMessage,
-		}
-		return &mcpsdk.CallToolResult{
-			Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: rec.PromptMessage}},
-		}, out, nil
-	}
-
-	bgCtx, cancel := context.WithCancel(context.Background())
-	rec := s.tasks.CreateWorkingTask(callerSub, len(pinned), 15*time.Minute, cancel)
-	s.launchSweepWorker(bgCtx, rec.TaskID, pinned, in.Policies, in.Gentle)
-
-	out := SweepEstateOutput{
-		ResultType:     "task",
-		TaskID:         rec.TaskID,
-		Status:         rec.Status,
-		TTLMs:          rec.TTLMs,
-		PollIntervalMs: rec.PollIntervalMs,
-		TotalTargets:   rec.TotalTargets,
-	}
 	return &mcpsdk.CallToolResult{
-		Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: fmt.Sprintf("Started async sweep task %s for %d targets.", rec.TaskID, rec.TotalTargets)}},
+		Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: summaryText}},
 	}, out, nil
 }
 
-func (s *Server) launchSweepWorker(ctx context.Context, taskID string, targets []model.Target, policies []string, gentle bool) {
+func (s *Server) handleScanEntityProfile(ctx context.Context, _ *mcpsdk.CallToolRequest, in ScanEntityProfileInput) (*mcpsdk.CallToolResult, ScanEntityProfileOutput, error) {
+	var rawProfile []byte
+	switch {
+	case strings.TrimSpace(in.EntityProfileJSON) != "":
+		rawProfile = []byte(in.EntityProfileJSON)
+	case strings.TrimSpace(in.ProfilePath) != "":
+		b, err := os.ReadFile(strings.TrimSpace(in.ProfilePath))
+		if err != nil {
+			return nil, ScanEntityProfileOutput{}, fmt.Errorf("read profile_path: %w", err)
+		}
+		rawProfile = b
+	default:
+		return nil, ScanEntityProfileOutput{}, errors.New("entity_profile_json or profile_path is required")
+	}
+
+	v, err := validate.New()
+	if err != nil {
+		return nil, ScanEntityProfileOutput{}, fmt.Errorf("init secgraph validator: %w", err)
+	}
+	profile, err := v.ValidateEntityProfile(rawProfile)
+	if err != nil {
+		return nil, ScanEntityProfileOutput{}, fmt.Errorf("invalid EntityProfile: %w", err)
+	}
+
+	targets := engine.TargetsFromEntityProfile(profile)
+	if len(targets) == 0 {
+		return nil, ScanEntityProfileOutput{}, errors.New("entity profile contains no scannable endpoints")
+	}
+	for i := range targets {
+		hostOrIP := targets[i].FQDN
+		if hostOrIP == "" {
+			hostOrIP = targets[i].IP
+		}
+		pinnedIP, err := s.scope.ResolveAndPin(ctx, hostOrIP)
+		if err != nil {
+			return nil, ScanEntityProfileOutput{}, fmt.Errorf("endpoint %s blocked by scope policy: %w", hostOrIP, err)
+		}
+		targets[i].IP = pinnedIP.String()
+	}
+
+	sc, err := s.getScanner(nil, in.Offline, in.Gentle)
+	if err != nil {
+		return nil, ScanEntityProfileOutput{}, err
+	}
+	defer sc.Close()
+
+	var results []model.ScanResult
+	for res := range sc.ScanAll(ctx, targets) {
+		results = append(results, res)
+	}
+	if len(results) == 0 {
+		return nil, ScanEntityProfileOutput{}, errors.New("entity profile scan produced no results")
+	}
+
+	scanID := results[0].ScanID
+	bom, links, err := s.storeBatchArtifactsWithBOM(scanID, results...)
+	if err != nil {
+		return nil, ScanEntityProfileOutput{}, err
+	}
+
+	bundleID, err := newMCPUUIDv7()
+	if err != nil {
+		return nil, ScanEntityProfileOutput{}, fmt.Errorf("generate bundle id: %w", err)
+	}
+	bundle, err := cbombridge.BuildFactBundle(profile, bom, bundleID)
+	if err != nil {
+		return nil, ScanEntityProfileOutput{}, fmt.Errorf("build fact bundle: %w", err)
+	}
+	bundleRaw, err := json.Marshal(bundle)
+	if err != nil {
+		return nil, ScanEntityProfileOutput{}, err
+	}
+	if _, err := v.ValidateFactBundle(bundleRaw); err != nil {
+		return nil, ScanEntityProfileOutput{}, fmt.Errorf("validate fact bundle: %w", err)
+	}
+
+	out := ScanEntityProfileOutput{
+		ScanID:             scanID,
+		EntityID:           profile.EntityID,
+		ScannedTargets:     len(results),
+		CBOMSerialNumber:   bom.SerialNumber,
+		CryptoPostureFacts: bundle.CryptoPostureFacts,
+		FactBundle:         bundle,
+		ResourceLinks:      links,
+	}
+
+	summaryText := fmt.Sprintf("Scanned %d endpoints for entity %s -> scan_id=%s, bundle_id=%s, min_tls=%s, pqc_hybrid=%t",
+		len(results), profile.EntityID, scanID, bundle.BundleID, bundle.CryptoPostureFacts.MinTLSVersion, bundle.CryptoPostureFacts.PQCKeyExchangeHybrid)
+
+	return &mcpsdk.CallToolResult{
+		Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: summaryText}},
+	}, out, nil
+}
+
+func (s *Server) handleSummarizeCBOMFacts(_ context.Context, _ *mcpsdk.CallToolRequest, in SummarizeCBOMFactsInput) (*mcpsdk.CallToolResult, SummarizeCBOMFactsOutput, error) {
+	var raw []byte
+	switch {
+	case strings.TrimSpace(in.CBOMJSON) != "":
+		raw = []byte(in.CBOMJSON)
+	case strings.TrimSpace(in.ScanID) != "":
+		b, ok := s.artifacts.Get(strings.TrimSpace(in.ScanID), "cbom")
+		if !ok {
+			return nil, SummarizeCBOMFactsOutput{}, fmt.Errorf("no CBOM artifact found for scan_id %q", in.ScanID)
+		}
+		raw = b
+	default:
+		return nil, SummarizeCBOMFactsOutput{}, errors.New("cbom_json or scan_id is required")
+	}
+
+	var bom cdx.BOM
+	if err := cdx.NewBOMDecoder(bytes.NewReader(raw), cdx.BOMFileFormatJSON).Decode(&bom); err != nil {
+		return nil, SummarizeCBOMFactsOutput{}, fmt.Errorf("decode CycloneDX JSON: %w", err)
+	}
+
+	facts, err := cbombridge.DeriveCryptoPostureFacts(&bom)
+	if err != nil {
+		return nil, SummarizeCBOMFactsOutput{}, err
+	}
+
+	out := SummarizeCBOMFactsOutput{CryptoPostureFacts: facts}
+	summaryText := fmt.Sprintf("CBOM %s: min_tls=%s, pqc_hybrid=%t, vuln_kex=%d, vuln_sig=%d, expiring_30d=%d",
+		facts.CBOMSerialNumber, facts.MinTLSVersion, facts.PQCKeyExchangeHybrid,
+		facts.QuantumVulnerableKEXCount, facts.QuantumVulnerableSigCount, facts.ExpiringCerts30D)
+
+	return &mcpsdk.CallToolResult{
+		Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: summaryText}},
+	}, out, nil
+}
+
+func (s *Server) launchSweepWorker(ctx context.Context, taskID string, targets []model.Target, _ []string, gentle bool) {
 	go func() {
-		sc, err := s.getScanner(policies, false, gentle)
+		sc, err := s.getScanner(nil, false, gentle)
 		if err != nil {
 			s.tasks.Fail(taskID, err)
 			return
 		}
-		totalFindings := 0
-		results := make([]model.ScanResult, 0, len(targets))
-		for i, tgt := range targets {
-			select {
-			case <-ctx.Done():
-				s.tasks.Fail(taskID, ctx.Err())
-				return
-			default:
-			}
-			res := sc.ScanTarget(ctx, tgt)
+		defer sc.Close()
+
+		var results []model.ScanResult
+		for res := range sc.ScanAll(ctx, targets) {
 			results = append(results, res)
-			totalFindings += len(res.Findings)
-			s.tasks.UpdateProgress(taskID, i+1, totalFindings)
 		}
-		aggregateID := "sweep-" + taskID[:12]
-		links, err := s.storeBatchArtifacts(aggregateID, results...)
+		if ctx.Err() != nil {
+			return
+		}
+		links, err := s.storeBatchArtifacts(taskID, results...)
 		if err != nil {
 			s.tasks.Fail(taskID, err)
 			return
 		}
-		s.tasks.Complete(taskID, totalFindings, map[string]any{
-			"scan_id":        aggregateID,
-			"total_targets":  len(results),
-			"total_findings": totalFindings,
+		s.tasks.Complete(taskID, len(results), map[string]any{
+			"total_scanned": len(results),
 		}, links)
 	}()
-}
-
-func (s *Server) handleCTDiscover(_ context.Context, _ *mcpsdk.CallToolRequest, in CTDiscoverInput) (*mcpsdk.CallToolResult, CTDiscoverOutput, error) {
-	domain := strings.TrimSpace(in.Domain)
-	if domain == "" {
-		return nil, CTDiscoverOutput{}, errors.New("domain is required")
-	}
-	if !s.scope.IsAllowedDomain(domain) {
-		return nil, CTDiscoverOutput{}, fmt.Errorf("%w: domain %q denied by allowlist", ErrSSRFBlocked, domain)
-	}
-	return nil, CTDiscoverOutput{}, errors.New("CT discovery has been removed from qaudit; supply endpoints via EntityProfile")
-}
-
-func (s *Server) handleEnrichIP(_ context.Context, _ *mcpsdk.CallToolRequest, in EnrichIPInput) (*mcpsdk.CallToolResult, EnrichIPOutput, error) {
-	addr, err := netip.ParseAddr(strings.TrimSpace(in.IP))
-	if err != nil || !addr.IsValid() {
-		return nil, EnrichIPOutput{}, fmt.Errorf("invalid IP address %q", in.IP)
-	}
-	addr = addr.Unmap()
-
-	var nc model.NetworkContext
-	out := EnrichIPOutput{
-		IP:      addr.String(),
-		Network: nc,
-	}
-	return &mcpsdk.CallToolResult{
-		Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: fmt.Sprintf("IP %s enriched (vendor=%s, asn=%d, country=%s).", addr, nc.Vendor, nc.ASN, nc.CountryCode)}},
-	}, out, nil
-}
-
-func (s *Server) handleCheckARI(ctx context.Context, _ *mcpsdk.CallToolRequest, in CheckARIInput) (*mcpsdk.CallToolResult, CheckARIOutput, error) {
-	base := strings.TrimSpace(in.RenewalInfoBase)
-	if base == "" {
-		return nil, CheckARIOutput{}, errors.New("renewal_info_base is required")
-	}
-	certID := strings.TrimSpace(in.CertID)
-	if certID == "" {
-		if strings.TrimSpace(in.CertPEM) == "" {
-			return nil, CheckARIOutput{}, errors.New("either cert_id or cert_pem must be provided")
-		}
-		cert, err := parseCertPEMOrBase64(in.CertPEM)
-		if err != nil {
-			return nil, CheckARIOutput{}, err
-		}
-		certID, err = pki.BuildARICertIDFromCert(cert)
-		if err != nil {
-			return nil, CheckARIOutput{}, err
-		}
-	}
-
-	client := pki.NewARIClient(s.scope.GuardedHTTPClient(8*time.Second), 4)
-	resp, err := client.CheckRenewalInfo(ctx, base, certID, time.Now().UTC())
-	if err != nil {
-		return nil, CheckARIOutput{}, err
-	}
-	out := CheckARIOutput{CertID: certID, ARIResponse: resp}
-	return &mcpsdk.CallToolResult{
-		Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: fmt.Sprintf("ARI status for %s: window [%s, %s], emergency_active=%v", certID, resp.SuggestedWindow.Start.Format(time.RFC3339), resp.SuggestedWindow.End.Format(time.RFC3339), resp.EmergencyActive)}},
-	}, out, nil
-}
-
-func (s *Server) handleDiffCBOM(_ context.Context, _ *mcpsdk.CallToolRequest, in DiffCBOMInput) (*mcpsdk.CallToolResult, DiffCBOMOutput, error) {
-	baseBytes := []byte(in.BaselineJSON)
-	currBytes := []byte(in.CurrentJSON)
-
-	if len(baseBytes) == 0 && in.BaselineScanID != "" {
-		var ok bool
-		baseBytes, ok = s.artifacts.Get(in.BaselineScanID, "cbom")
-		if !ok {
-			return nil, DiffCBOMOutput{}, fmt.Errorf("baseline scan_id %q CBOM not found", in.BaselineScanID)
-		}
-	}
-	if len(currBytes) == 0 && in.CurrentScanID != "" {
-		var ok bool
-		currBytes, ok = s.artifacts.Get(in.CurrentScanID, "cbom")
-		if !ok {
-			return nil, DiffCBOMOutput{}, fmt.Errorf("current scan_id %q CBOM not found", in.CurrentScanID)
-		}
-	}
-	if len(baseBytes) == 0 || len(currBytes) == 0 {
-		return nil, DiffCBOMOutput{}, errors.New("both baseline and current CBOM documents or scan IDs are required")
-	}
-
-	report, err := governance.DiffCBOMs(baseBytes, currBytes, in.ShelfLifeYears)
-	if err != nil {
-		return nil, DiffCBOMOutput{}, err
-	}
-	return &mcpsdk.CallToolResult{
-		Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: fmt.Sprintf("CBOM diff: %d regressions, HNDL score=%d, mosca_at_risk=%v.", len(report.Regressions), report.HNDLPriorityScore, report.MoscaAtRisk)}},
-	}, DiffCBOMOutput{Report: report}, nil
-}
-
-func (s *Server) handleExplainRule(_ context.Context, _ *mcpsdk.CallToolRequest, in ExplainRuleInput) (*mcpsdk.CallToolResult, ExplainRuleOutput, error) {
-	id := strings.ToUpper(strings.TrimSpace(in.RuleID))
-	if id == "" {
-		return nil, ExplainRuleOutput{}, errors.New("rule_id is required")
-	}
-	exp := lookupRuleExplanation(id)
-	return &mcpsdk.CallToolResult{
-		Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: fmt.Sprintf("%s (%s, %s): %s Remediation: %s", exp.RuleID, exp.Standard, exp.Clause, exp.Rationale, exp.Remediation)}},
-	}, exp, nil
-}
-
-func (s *Server) handleDBStatus(_ context.Context, _ *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, DBStatusOutput, error) {
-	var out DBStatusOutput
-	out.Policies = append([]string(nil), legacyDefaultPolicies...)
-	if s.vulnMatcher != nil {
-		out.VulnDBLoaded = true
-		out.VulnDBHeader = s.vulnMatcher.DBMetadata()
-		out.VulnDBWarning = s.vulnMatcher.StaleWarning()
-		out.EPSSNotice = vulnengine.FIRSTEPSSAttribution
-	}
-	// GeoIP/CloudTrie removed
-	return &mcpsdk.CallToolResult{
-		Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: fmt.Sprintf("DB status: vulndb=%v, cloud_trie=%v, geo_reader=%v, policies=%d", out.VulnDBLoaded, out.CloudTrieOK, out.GeoReaderOK, len(out.Policies))}},
-	}, out, nil
 }
 
 func (s *Server) storeScanArtifacts(res model.ScanResult) ([]ResourceRef, error) {
@@ -680,12 +384,23 @@ func (s *Server) storeScanArtifacts(res model.ScanResult) ([]ResourceRef, error)
 }
 
 func (s *Server) storeBatchArtifacts(scanID string, results ...model.ScanResult) ([]ResourceRef, error) {
+	_, links, err := s.storeBatchArtifactsWithBOM(scanID, results...)
+	return links, err
+}
+
+func (s *Server) storeBatchArtifactsWithBOM(scanID string, results ...model.ScanResult) (*cdx.BOM, []ResourceRef, error) {
 	if scanID == "" {
-		return nil, errors.New("empty scan ID")
+		return nil, nil, errors.New("empty scan ID")
 	}
+	bom := governance.BuildCycloneDX17(governance.CBOMOptions{
+		ToolVersion: s.cfg.Version,
+		SpecVersion: "1.7",
+	}, results...)
 	var cbomBuf bytes.Buffer
-	if err := governance.WriteCycloneDX17(&cbomBuf, governance.CBOMOptions{SpecVersion: "1.7"}, results...); err != nil {
-		return nil, err
+	enc := cdx.NewBOMEncoder(&cbomBuf, cdx.BOMFileFormatJSON)
+	enc.SetPretty(true)
+	if err := enc.Encode(bom); err != nil {
+		return nil, nil, err
 	}
 	var sarifBuf bytes.Buffer
 	ver := s.cfg.Version
@@ -693,18 +408,18 @@ func (s *Server) storeBatchArtifacts(scanID string, results ...model.ScanResult)
 		ver = "2026.12.0-dev"
 	}
 	if err := model.WriteSARIF(&sarifBuf, ver, results...); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	findingsJSON, err := json.MarshalIndent(results, "", "  ")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	s.artifacts.Put(scanID, "cbom", cbomBuf.Bytes())
 	s.artifacts.Put(scanID, "sarif", sarifBuf.Bytes())
 	s.artifacts.Put(scanID, "findings", findingsJSON)
 
-	return []ResourceRef{
+	return bom, []ResourceRef{
 		{
 			URI:         fmt.Sprintf("qaudit://scans/%s/cbom", scanID),
 			Name:        "cbom",
@@ -764,97 +479,20 @@ func sanitizeFindings(in []model.Finding) []model.Finding {
 	return out
 }
 
-func hasEPSS(vulns []model.VulnFinding) bool {
-	for _, v := range vulns {
-		if v.EPSS != nil && v.EPSS.Score > 0 {
-			return true
-		}
+func newMCPUUIDv7() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
 	}
-	return false
-}
-
-func parseCertPEMOrBase64(raw string) (*x509.Certificate, error) {
-	raw = strings.TrimSpace(raw)
-	if block, _ := pem.Decode([]byte(raw)); block != nil {
-		return x509.ParseCertificate(block.Bytes)
-	}
-	der, err := base64.StdEncoding.DecodeString(raw)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse certificate PEM or base64 DER: %w", err)
-	}
-	return x509.ParseCertificate(der)
-}
-
-func lookupRuleExplanation(id string) ExplainRuleOutput {
-	catalog := map[string]ExplainRuleOutput{
-		"WEBPKI_2027_CLIENT_AUTH_EKU": {
-			RuleID:      "WEBPKI_2027_CLIENT_AUTH_EKU",
-			Standard:    "Chrome Root Program Policy v1.8",
-			Clause:      "Dedicated TLS Server Authentication PKI (effective 2026-06-15 sub-CAs / 2027-03-15 leaves)",
-			Severity:    "HIGH",
-			SunsetDate:  "2027-03-15",
-			Rationale:   "Publicly trusted TLS server leaf certificates must not assert ExtKeyUsage id-kp-clientAuth under Chrome Root Program v1.8 dedicated serverAuth PKI separation.",
-			Remediation: "Re-issue leaf certificate from a dedicated serverAuth-only sub-CA asserting only id-kp-serverAuth.",
-			Policies:    []string{"chrome-164"},
-		},
-		"CNSA_2_0_KEY_NONCONFORMANCE": {
-			RuleID:      "CNSA_2_0_KEY_NONCONFORMANCE",
-			Standard:    "NSA CNSA 2.0 (FAQ v2.2 Oct 2026 / CSA PP-26-4956)",
-			Clause:      "NSS PQC Algorithms (ML-KEM-1024, ML-DSA-87, AES-256, SHA-384/512)",
-			Severity:    "HIGH",
-			SunsetDate:  "2030-12-31",
-			Rationale:   "CNSA 2.0 requires ML-KEM-1024 for key establishment and ML-DSA-87 / LMS / XMSS for signing in National Security Systems.",
-			Remediation: "Upgrade key exchange and server/PKI credentials to CNSA 2.0 parameter sets (ML-KEM-1024 / ML-DSA-87).",
-			Policies:    []string{"nsa-cnsa-2.0"},
-		},
-		"ASD_ISM_POST2030_QUANTUM_VULNERABLE": {
-			RuleID:      "ASD_ISM_POST2030_QUANTUM_VULNERABLE",
-			Standard:    "ASD Information Security Manual (Sep/Dec 2026)",
-			Clause:      "ISM-1917, ISM-1991, ISM-1995, ISM-1996",
-			Severity:    "HIGH",
-			SunsetDate:  "2030-12-31",
-			Rationale:   "ASD ISM disallows RSA, DH, ECDH, ECDSA, AES-128/192, SHA-224/256, ML-KEM-768, and ML-DSA-65 after 2030, permitting only ML-KEM-1024, ML-DSA-87, AES-256, SHA-384/512.",
-			Remediation: "Plan PQC migration by end 2026 (ISM-2073) and deploy AACA-compliant ML-KEM-1024 / ML-DSA-87 before end 2030.",
-			Policies:    []string{"asd-ism-2030"},
-		},
-		"OBSOLETE_DRAFT_KYBER_ONLY": {
-			RuleID:      "OBSOLETE_DRAFT_KYBER_ONLY",
-			Standard:    "IETF RFC 10024 / NIST FIPS 203",
-			Clause:      "X25519MLKEM768 (0x11EC) vs X25519Kyber768Draft00 (0x6399)",
-			Severity:    "MEDIUM",
-			Rationale:   "Server negotiated draft Kyber (0x6399) but dropped to classical ECDHE on standardized RFC 10024 X25519MLKEM768 (0x11EC).",
-			Remediation: "Update TLS stack (OpenSSL 3.5+, BoringSSL, Go 1.24+) to enable standardized 0x11EC.",
-			Policies:    []string{"pqc-hygiene", "nist-ir-8547"},
-		},
-		"MIDDLEBOX_PQC_CLIENTHELLO_DROP": {
-			RuleID:      "MIDDLEBOX_PQC_CLIENTHELLO_DROP",
-			Standard:    "IETF RFC 10024 / PMTUD Robustness",
-			Clause:      "Two-segment PQ ClientHello middlebox blackhole check",
-			Severity:    "HIGH",
-			Rationale:   "Target answers small classical ClientHello but times out or resets connections on >1400-byte hybrid ML-KEM ClientHello, breaking PQC browsers.",
-			Remediation: "Adjust firewall DPI/IDS MTU buffers and inspect TLS 1.3 multi-segment ClientHello handling.",
-			Policies:    []string{"pqc-hygiene"},
-		},
-		"TERRAPIN_VULN_CVE_2023_48795": {
-			RuleID:      "TERRAPIN_VULN_CVE_2023_48795",
-			Standard:    "CVE-2023-48795 / OpenSSH strict-kex",
-			Clause:      "SSH binary packet prefix truncation",
-			Severity:    "HIGH",
-			Rationale:   "Server supports ChaCha20-Poly1305 or Encrypt-then-MAC CBC without advertising kex-strict-s-v00@openssh.com.",
-			Remediation: "Upgrade SSH server or enable strict-kex extension in sshd configuration.",
-			Policies:    []string{"pqc-hygiene", "cve"},
-		},
-	}
-	if exp, ok := catalog[id]; ok {
-		return exp
-	}
-	return ExplainRuleOutput{
-		RuleID:      id,
-		Standard:    "qaudit Built-in Compliance & CVE Engine",
-		Clause:      "Look up via CA/B Forum BR, Chrome Root Program, Five Eyes PQC, RFC 10024/10073, or CISA KEV",
-		Severity:    "INFO",
-		Rationale:   fmt.Sprintf("Rule %s is evaluated dynamically during cryptographic policy or CVE correlation.", id),
-		Remediation: "Run qaudit_scan_target against the target endpoint or inspect full policy finding descriptions in SARIF output.",
-		Policies:    legacyDefaultPolicies,
-	}
+	ms := uint64(time.Now().UTC().UnixMilli())
+	b[0] = byte(ms >> 40)
+	b[1] = byte(ms >> 32)
+	b[2] = byte(ms >> 24)
+	b[3] = byte(ms >> 16)
+	b[4] = byte(ms >> 8)
+	b[5] = byte(ms)
+	b[6] = (b[6] & 0x0f) | 0x70
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }

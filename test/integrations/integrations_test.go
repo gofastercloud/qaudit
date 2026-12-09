@@ -720,7 +720,7 @@ func testGRPCAndMCPIntegration(t *testing.T, st *integrationStack) {
 		t.Fatalf("unexpected gRPC Scan response: %+v", scanResp)
 	}
 
-	// 2. Live MCP Streamable HTTP tools/call (qaudit_scan_target) over /mcp
+	// 2. Live MCP Streamable HTTP tools/call (scan_endpoint) over /mcp
 	mcpPayload, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      1,
@@ -731,7 +731,7 @@ func testGRPCAndMCPIntegration(t *testing.T, st *integrationStack) {
 				"io.modelcontextprotocol/clientInfo":         map[string]any{"name": "integration-tests", "version": "1.0"},
 				"io.modelcontextprotocol/clientCapabilities": map[string]any{},
 			},
-			"name": "qaudit_scan_target",
+			"name": "scan_endpoint",
 			"arguments": map[string]any{
 				"target":  webpki.Target.IP,
 				"port":    webpki.Target.Port,
@@ -747,7 +747,7 @@ func testGRPCAndMCPIntegration(t *testing.T, st *integrationStack) {
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("MCP-Protocol-Version", "2026-07-28")
 	req.Header.Set("Mcp-Method", "tools/call")
-	req.Header.Set("Mcp-Name", "qaudit_scan_target")
+	req.Header.Set("Mcp-Name", "scan_endpoint")
 
 	resp, err := st.httpClient.Do(req)
 	if err != nil {
@@ -758,13 +758,13 @@ func testGRPCAndMCPIntegration(t *testing.T, st *integrationStack) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("POST /mcp status=%d body=%s", resp.StatusCode, string(body))
 	}
-	if resp.Header.Get("Mcp-Name") != "qaudit_scan_target" {
-		t.Fatalf("expected Mcp-Name=qaudit_scan_target, got %q", resp.Header.Get("Mcp-Name"))
+	if resp.Header.Get("Mcp-Name") != "scan_endpoint" {
+		t.Fatalf("expected Mcp-Name=scan_endpoint, got %q", resp.Header.Get("Mcp-Name"))
 	}
 
 	var mcpRPC struct {
 		Result struct {
-			StructuredContent mcp.ScanTargetOutput `json:"structuredContent"`
+			StructuredContent mcp.ScanEndpointOutput `json:"structuredContent"`
 		} `json:"result"`
 		Error *struct {
 			Code    int    `json:"code"`

@@ -101,8 +101,13 @@ type CertInfo struct {
 	SANs               []string  `json:"sans,omitempty"`
 	SCTCount           int       `json:"sct_count,omitempty"`
 	SCTLogIDs          []string  `json:"sct_log_ids,omitempty"`
-	PKIScope           string    `json:"pki_scope,omitempty"`
-	RawDER             []byte    `json:"-"`
+	PKIScope             string    `json:"pki_scope,omitempty"`
+	HardwareModuleType   string    `json:"hardware_module_type,omitempty"`
+	HardwareModuleSerial string    `json:"hardware_module_serial,omitempty"`
+	IndefiniteValidity   bool      `json:"indefinite_validity,omitempty"`
+	LFDI                 string    `json:"lfdi,omitempty"`
+	SFDI                 string    `json:"sfdi,omitempty"`
+	RawDER               []byte    `json:"-"`
 }
 
 // TLSTranscript holds non-authenticating handshake and capability observations for TLS.
@@ -117,6 +122,7 @@ type TLSTranscript struct {
 	PQCSupportedGroups         []string   `json:"pqc_supported_groups,omitempty"`
 	PureMLKEMGroups            []string   `json:"pure_mlkem_groups,omitempty"`
 	MLDSASignatureSchemes      []string   `json:"mldsa_signature_schemes,omitempty"`
+	CSIPAUSTLSCCM8Supported    bool       `json:"csip_aus_tls_ccm8_supported,omitempty"`
 	MTCSupported               bool       `json:"mtc_supported,omitempty"`
 	DraftKyberSupported        bool       `json:"draft_kyber_supported,omitempty"`
 	ObsoleteDraftKyberOnly     bool       `json:"obsolete_draft_kyber_only,omitempty"`

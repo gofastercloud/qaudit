@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/fips140"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
@@ -27,6 +28,7 @@ import (
 	"github.com/gofastercloud/qaudit/internal/api"
 	"github.com/gofastercloud/qaudit/internal/mcp"
 	"github.com/gofastercloud/qaudit/internal/preflight"
+	"github.com/gofastercloud/qaudit/pkg/cbombridge"
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/governance"
 	"github.com/gofastercloud/qaudit/pkg/model"
@@ -35,6 +37,8 @@ import (
 	"github.com/gofastercloud/qaudit/pkg/transport"
 	"github.com/gofastercloud/qaudit/pkg/vuln/compiler"
 	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
+	"github.com/gofastercloud/secgraph-contracts/pkg/contracts"
+	"github.com/gofastercloud/secgraph-contracts/pkg/validate"
 	"github.com/spf13/cobra"
 )
 
@@ -155,6 +159,8 @@ type scanFlags struct {
 	failOnKEV        bool
 	failOnSeverity   string
 	outputPath       string
+	emitCryptoFacts  string
+	emitFactBundle   string
 }
 
 func newScanCmd(streams ioStreams) *cobra.Command {
@@ -224,12 +230,17 @@ Deliberate Exclusions:
 	cmd.Flags().BoolVar(&f.failOnKEV, "fail-on-kev", false, "Exit with code 3 if any active CISA KEV vulnerability is matched")
 	cmd.Flags().StringVar(&f.failOnSeverity, "fail-on-severity", "", "Exit with code 1 if max finding severity >= threshold (INFO|LOW|MEDIUM|HIGH|CRITICAL)")
 	cmd.Flags().StringVarP(&f.outputPath, "output", "o", "", "Write output to file instead of stdout")
+	cmd.Flags().StringVar(&f.emitCryptoFacts, "emit-crypto-facts", "", "Write secgraph CryptoPostureFacts JSON to file")
+	cmd.Flags().StringVar(&f.emitFactBundle, "emit-fact-bundle", "", "Write secgraph FactBundle JSON to file (requires --entity-profile)")
 	return cmd
 }
 
 func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams) error {
 	if f.entityProfile == "" && len(args) == 0 {
 		return newCLIError(exitConfigError, errors.New("at least one target or --entity-profile is required"))
+	}
+	if f.emitFactBundle != "" && f.entityProfile == "" {
+		return newCLIError(exitConfigError, errors.New("--emit-fact-bundle requires --entity-profile <path.json>"))
 	}
 	if f.sendProxyV2 && f.sendProxyV2Local {
 		return newCLIError(exitConfigError, errors.New("--send-proxy-v2 and --send-proxy-v2-local are mutually exclusive"))
@@ -262,11 +273,13 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 	}
 
 	var targets []model.Target
+	var loadedProfile contracts.EntityProfile
 	if f.entityProfile != "" {
-		_, epTargets, err := engine.LoadEntityProfile(f.entityProfile)
+		prof, epTargets, err := engine.LoadEntityProfile(f.entityProfile)
 		if err != nil {
 			return newCLIError(exitConfigError, err)
 		}
+		loadedProfile = prof
 		targets = append(targets, epTargets...)
 	}
 	if len(args) > 0 {
@@ -404,6 +417,12 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 
 	if err := writeScanResults(f.format, tlpVal, results, outW, streams.err); err != nil {
 		return newCLIError(exitRuntimeError, err)
+	}
+
+	if f.emitCryptoFacts != "" || f.emitFactBundle != "" {
+		if err := emitScanBridgeArtifacts(f, tlpVal, loadedProfile, results); err != nil {
+			return newCLIError(exitRuntimeError, err)
+		}
 	}
 
 	hasKEV, maxSevRank := evaluateExitThresholds(results)
@@ -1086,4 +1105,70 @@ func openBrowserURL(targetURL string) {
 		cmd = exec.Command("xdg-open", targetURL)
 	}
 	_ = cmd.Start()
+}
+
+func emitScanBridgeArtifacts(f scanFlags, tlp cdx.TLPClassification, profile contracts.EntityProfile, results []model.ScanResult) error {
+	bom := governance.BuildCycloneDX17(governance.CBOMOptions{
+		ToolVersion: Version,
+		TLP:         tlp,
+	}, results...)
+
+	if f.emitCryptoFacts != "" {
+		facts, err := cbombridge.DeriveCryptoPostureFacts(bom)
+		if err != nil {
+			return fmt.Errorf("derive crypto posture facts: %w", err)
+		}
+		raw, err := json.MarshalIndent(facts, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := atomicWriteFile(f.emitCryptoFacts, bytes.NewReader(append(raw, '\n')), nil); err != nil {
+			return err
+		}
+	}
+
+	if f.emitFactBundle != "" {
+		bundleID, err := newUUIDv7()
+		if err != nil {
+			return fmt.Errorf("generate bundle id: %w", err)
+		}
+		bundle, err := cbombridge.BuildFactBundle(profile, bom, bundleID)
+		if err != nil {
+			return fmt.Errorf("build fact bundle: %w", err)
+		}
+		raw, err := json.MarshalIndent(bundle, "", "  ")
+		if err != nil {
+			return err
+		}
+		v, err := validate.New()
+		if err != nil {
+			return fmt.Errorf("init secgraph validator: %w", err)
+		}
+		if _, err := v.ValidateFactBundle(raw); err != nil {
+			return fmt.Errorf("validate fact bundle: %w", err)
+		}
+		if err := atomicWriteFile(f.emitFactBundle, bytes.NewReader(append(raw, '\n')), nil); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func newUUIDv7() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	ms := uint64(time.Now().UTC().UnixMilli())
+	b[0] = byte(ms >> 40)
+	b[1] = byte(ms >> 32)
+	b[2] = byte(ms >> 24)
+	b[3] = byte(ms >> 16)
+	b[4] = byte(ms >> 8)
+	b[5] = byte(ms)
+	b[6] = (b[6] & 0x0f) | 0x70
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }

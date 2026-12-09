@@ -133,6 +133,17 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 					Identifiers: &ids,
 				})
 			}
+			if t.CSIPAUSTLSCCM8Supported && t.NegotiatedCipherID != 0xC0AE {
+				ccm8AlgRef := addAlgorithmComponent(addComponent, "AES-128-CCM-8", cdx.CryptoPrimitiveAE)
+				provides = appendUnique(provides, ccm8AlgRef)
+				algs := []cdx.BOMReference{cdx.BOMReference(ccm8AlgRef)}
+				ids := []string{"0xC0AE"}
+				cipherSuites = append(cipherSuites, cdx.CipherSuite{
+					Name:        "TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8",
+					Algorithms:  &algs,
+					Identifiers: &ids,
+				})
+			}
 
 			for _, g := range t.PQCSupportedGroups {
 				if g == "" {
@@ -195,6 +206,12 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				tlsProps = append(tlsProps, cdx.Property{
 					Name:  "qaudit:pqc:supported_groups",
 					Value: strings.Join(t.PQCSupportedGroups, ","),
+				})
+			}
+			if t.CSIPAUSTLSCCM8Supported {
+				tlsProps = append(tlsProps, cdx.Property{
+					Name:  "qaudit:csip_aus:tls_ccm8_supported",
+					Value: "true",
 				})
 			}
 
@@ -643,6 +660,30 @@ func addCertComponents(add func(cdx.Component), targetLabel string, cert CertInf
 			Common: &cdx.CommonCertificateExtension{Name: cdx.CertExtSubjectAlternativeName, Value: strings.Join(cert.SANs, ",")},
 		})
 	}
+	var certProps []cdx.Property
+	if cert.HardwareModuleType != "" || cert.HardwareModuleSerial != "" {
+		exts = append(exts, cdx.CertificateExtension{
+			Custom: &cdx.CustomCertificateExtension{
+				Name:  "1.3.6.1.5.5.7.8.4",
+				Value: fmt.Sprintf("hwType=%s;hwSerialNum=%s", cert.HardwareModuleType, cert.HardwareModuleSerial),
+			},
+		})
+		if cert.HardwareModuleType != "" {
+			certProps = append(certProps, cdx.Property{Name: "qaudit:ieee2030_5:hw_type", Value: cert.HardwareModuleType})
+		}
+		if cert.HardwareModuleSerial != "" {
+			certProps = append(certProps, cdx.Property{Name: "qaudit:ieee2030_5:hw_serial_num", Value: cert.HardwareModuleSerial})
+		}
+	}
+	if cert.LFDI != "" {
+		certProps = append(certProps, cdx.Property{Name: "qaudit:ieee2030_5:lfdi", Value: cert.LFDI})
+	}
+	if cert.SFDI != "" {
+		certProps = append(certProps, cdx.Property{Name: "qaudit:ieee2030_5:sfdi", Value: cert.SFDI})
+	}
+	if cert.IndefiniteValidity {
+		certProps = append(certProps, cdx.Property{Name: "qaudit:cert:indefinite_validity", Value: "true"})
+	}
 	cp := &cdx.CertificateProperties{
 		SerialNumber:               cert.SerialNumber,
 		SubjectName:                cert.Subject,
@@ -659,7 +700,7 @@ func addCertComponents(add func(cdx.Component), targetLabel string, cert CertInf
 	if len(exts) > 0 {
 		cp.CertificateExtensions = &exts
 	}
-	add(cdx.Component{
+	comp := cdx.Component{
 		Type:   cdx.ComponentTypeCryptographicAsset,
 		BOMRef: certRef,
 		Name:   cert.Subject,
@@ -667,7 +708,11 @@ func addCertComponents(add func(cdx.Component), targetLabel string, cert CertInf
 			AssetType:             cdx.CryptoAssetTypeCertificate,
 			CertificateProperties: cp,
 		},
-	})
+	}
+	if len(certProps) > 0 {
+		comp.Properties = &certProps
+	}
+	add(comp)
 	return certRef
 }
 

@@ -23,10 +23,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CycloneDX/cyclonedx-go"
 	"github.com/gofastercloud/qaudit/pkg/governance"
 	"github.com/gofastercloud/qaudit/pkg/model"
 	"github.com/gofastercloud/qaudit/pkg/vuln/compiler"
 	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
+	"github.com/gofastercloud/secgraph-contracts/pkg/contracts"
 )
 
 func startMockTLSServerForCLI(t *testing.T) (string, string) {
@@ -540,5 +542,53 @@ func TestScanHelpAndDiscoverAutoPolicy(t *testing.T) {
 		if !strings.Contains(tblStr, needle) {
 			t.Fatalf("expected %q in table output, got:\n%s", needle, tblStr)
 		}
+	}
+}
+
+func TestEmitBridgeFlags(t *testing.T) {
+	var out, errBuf bytes.Buffer
+	err := execScan(context.Background(), []string{"example.com"}, scanFlags{
+		ports:          []int{443},
+		format:         "table",
+		emitFactBundle: filepath.Join(t.TempDir(), "bundle.json"),
+	}, ioStreams{in: strings.NewReader(""), out: &out, err: &errBuf})
+	if err == nil || !strings.Contains(err.Error(), "--emit-fact-bundle requires --entity-profile") {
+		t.Fatalf("expected --entity-profile requirement error, got: %v", err)
+	}
+
+	tmpDir := t.TempDir()
+	factsPath := filepath.Join(tmpDir, "facts.json")
+	bundlePath := filepath.Join(tmpDir, "bundle.json")
+
+	profile := contracts.EntityProfile{
+		SchemaVersion: contracts.SchemaVersion,
+		EntityID:      "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		SanctionsAndFOCI: contracts.SanctionsAndFOCI{
+			FOCIRiskTier: "NONE",
+		},
+	}
+	results := []model.ScanResult{
+		{
+			Target: model.Target{FQDN: "example.com", Port: 443, Transport: model.TransportTLS},
+			Transcript: model.ProtocolTranscript{
+				TLS: &model.TLSTranscript{
+					NegotiatedVersion: "TLS 1.3",
+					NegotiatedGroup:   "X25519MLKEM768",
+				},
+			},
+		},
+	}
+	if err := emitScanBridgeArtifacts(scanFlags{
+		emitCryptoFacts: factsPath,
+		emitFactBundle:  bundlePath,
+	}, cyclonedx.TLPClassification(""), profile, results); err != nil {
+		t.Fatalf("emitScanBridgeArtifacts() error = %v", err)
+	}
+
+	if _, err := os.Stat(factsPath); err != nil {
+		t.Fatalf("expected facts.json to exist: %v", err)
+	}
+	if _, err := os.Stat(bundlePath); err != nil {
+		t.Fatalf("expected bundle.json to exist: %v", err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/gofastercloud/qaudit/pkg/iobuf"
 	"github.com/gofastercloud/qaudit/pkg/model"
+	"github.com/gofastercloud/qaudit/pkg/pki"
 	"github.com/gofastercloud/qaudit/pkg/transport"
 	"github.com/gofastercloud/qaudit/pkg/transport/starttls"
 )
@@ -161,8 +162,6 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.TLSTran
 	} else if primary != nil && len(primary.Certificates) > 0 {
 		tx.Certificates = primary.Certificates
 		tx.SNILeafSHA256 = primary.Certificates[0].SHA256
-	} else if certErr != nil {
-		tx.Errors = append(tx.Errors, certErr.Error())
 	}
 
 	if ocspStapled {
@@ -246,6 +245,18 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.TLSTran
 
 	if !p.opts.SkipClassical {
 		p.runClassicalSweeps(ctx, addr, target.StartTLS, sni, tx)
+	}
+
+	if len(tx.Certificates) == 0 && certErr != nil {
+		tx.Errors = append(tx.Errors, certErr.Error())
+	}
+	if (tx.NegotiatedCipherID == 0xC0AE || tx.CSIPAUSTLSCCM8Supported) && len(tx.Certificates) > 0 && len(tx.Certificates[0].RawDER) > 0 {
+		if tx.Certificates[0].LFDI == "" {
+			tx.Certificates[0].LFDI = pki.ComputeLFDI(tx.Certificates[0].RawDER)
+		}
+		if tx.Certificates[0].SFDI == "" {
+			tx.Certificates[0].SFDI = pki.ComputeSFDI(tx.Certificates[0].RawDER)
+		}
 	}
 
 	return tx, nil
@@ -375,6 +386,7 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 	supportedMap := make(map[string]bool)
 	versionResps := make(map[string]*ServerResponse)
 	versionErrs := make(map[string]error)
+	var respCCM8 *ServerResponse
 
 	// SSLv2 check
 	wg.Add(1)
@@ -495,7 +507,61 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 		}
 	}()
 
+	// Lightweight CSIP-AUS / IEEE 2030.5 TLS 1.2 0xC0AE (AES-128-CCM-8) probe
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		tpl := BuildTemplate(TemplateConfig{
+			Name:              "csip_aus_ccm8",
+			MaxVersion:        VersionTLS12,
+			CipherSuites:      []uint16{0xC0AE},
+			SupportedVersions: []uint16{VersionTLS12},
+			SupportedGroups:   []uint16{GroupSecp256r1, GroupX25519},
+			SignatureSchemes:  defaultSigSchemes,
+			IncludeRenegInfo:  true,
+		})
+		r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tpl, nil)
+		if err == nil && r != nil && !r.AlertReceived && r.CipherSuite == 0xC0AE {
+			mu.Lock()
+			respCCM8 = r
+			tx.CSIPAUSTLSCCM8Supported = true
+			supportedMap["TLS 1.2"] = true
+			mu.Unlock()
+		}
+	}()
+
 	wg.Wait()
+
+	ccm8Resp := respCCM8
+	if r12 := versionResps["TLS 1.2"]; r12 != nil && !r12.AlertReceived && r12.CipherSuite == 0xC0AE {
+		tx.CSIPAUSTLSCCM8Supported = true
+		if ccm8Resp == nil || len(ccm8Resp.Certificates) == 0 {
+			ccm8Resp = r12
+		}
+	}
+	if ccm8Resp != nil {
+		if tx.NegotiatedVersion == "" || tx.NegotiatedCipherID == 0 {
+			tx.NegotiatedVersion = "TLS 1.2"
+			tx.NegotiatedCipherID = 0xC0AE
+			tx.NegotiatedCipher = LookupCipherSuite(0xC0AE).Name
+		}
+		if len(tx.Certificates) == 0 && len(ccm8Resp.Certificates) > 0 {
+			tx.Certificates = ccm8Resp.Certificates
+			tx.SNILeafSHA256 = ccm8Resp.Certificates[0].SHA256
+			if len(tx.Certificates) == 1 && !tx.Certificates[0].IsSelfSigned {
+				tx.IncompleteCertChainWire = true
+			}
+		}
+	}
+	if len(tx.Certificates) == 0 {
+		if r12 := versionResps["TLS 1.2"]; r12 != nil && len(r12.Certificates) > 0 {
+			tx.Certificates = r12.Certificates
+			tx.SNILeafSHA256 = r12.Certificates[0].SHA256
+			if len(tx.Certificates) == 1 && !tx.Certificates[0].IsSelfSigned {
+				tx.IncompleteCertChainWire = true
+			}
+		}
+	}
 
 	for _, order := range []string{"SSL 2.0", "SSL 3.0", "TLS 1.0", "TLS 1.1", "TLS 1.2", "TLS 1.3"} {
 		if supportedMap[order] {
@@ -557,6 +623,7 @@ func allClassicalAnd13Ciphers() []uint16 {
 	return []uint16{
 		0x1302, 0x1303, 0x1301,
 		0xC02C, 0xC030, 0xC02B, 0xC02F,
+		0xC0AE,
 		0xCCA8, 0xCCA9,
 		0x009E, 0x009F,
 		0xC013, 0xC014, 0x002F, 0x0035, 0x000A,
