@@ -17,6 +17,7 @@ import (
 	"github.com/gofastercloud/qaudit/pkg/probers/sshraw"
 	"github.com/gofastercloud/qaudit/pkg/probers/tlsraw"
 	"github.com/gofastercloud/qaudit/pkg/transport"
+	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
 )
 
 // VulnCorrelator is the Phase 7 zero-I/O vulnerability correlation hook.
@@ -236,7 +237,7 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 	// Zero-extra-packet service classification
 	res.Service = ClassifyService(target, &res.Transcript, &res.Fingerprint)
 
-	// Phase 7 zero-I/O CVE/KEV correlation hook (if attached)
+	// Phase 7 zero-I/O CVE/KEV correlation hook (if attached) or default wire-confirmed CVEs
 	if s.cfg.VulnCorrelator != nil {
 		vulns, warn, err := s.cfg.VulnCorrelator.CorrelateResult(addr, target.Port, target.FQDN, &res.Transcript, &res.Fingerprint)
 		if err == nil {
@@ -245,7 +246,12 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 		if warn != "" {
 			res.VulnDBWarning = warn
 		}
+	} else {
+		res.Vulnerabilities = vulnengine.EvaluateWireConfirmedCVEs(&res.Transcript)
 	}
+
+	// Pure cryptographic posture findings (protocol, cipher, cert, PQC-readiness)
+	res.Findings = append(res.Findings, EvaluateCryptoFindings(target, &res.Transcript, time.Now().UTC())...)
 
 	// Phase 8 post-handshake hooks
 	for _, hook := range s.cfg.PostHooks {

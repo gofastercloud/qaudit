@@ -565,8 +565,8 @@ func testMetasploitIntegration(t *testing.T, st *integrationStack) {
 		"transport": "ssh",
 		"offline":   true,
 	})
-	if chkSSH["non_exploitative"] != true || chkSSH["code"] != "safe" {
-		t.Fatalf("expected non_exploitative=true & code=safe for ssh-vendor-terrapin, got %+v", chkSSH)
+	if chkSSH["non_exploitative"] != true || chkSSH["code"] != "appears" {
+		t.Fatalf("expected non_exploitative=true & code=appears for ssh-vendor-terrapin, got %+v", chkSSH)
 	}
 
 	// 3. run against webpki-2027-timebomb
@@ -577,8 +577,8 @@ func testMetasploitIntegration(t *testing.T, st *integrationStack) {
 		"transport": "tls",
 		"offline":   true,
 	})
-	if runTLS["non_exploitative"] != true || runTLS["compliant"] != true {
-		t.Fatalf("expected non_exploitative=true & compliant=true for webpki-2027-timebomb, got %+v", runTLS)
+	if runTLS["non_exploitative"] != true || runTLS["compliant"] != false {
+		t.Fatalf("expected non_exploitative=true & compliant=false for webpki-2027-timebomb, got %+v", runTLS)
 	}
 	rawRun, _ := json.Marshal(runTLS)
 	if !strings.Contains(string(rawRun), `"results"`) {
