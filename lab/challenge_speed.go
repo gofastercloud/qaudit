@@ -54,7 +54,7 @@ func RunSpeedChallenge(ctx context.Context, cfg ChallengeConfig) (SpeedScorecard
 	}
 
 	// 1. Shared CDN/anycast origin targeted by 150 equivalence-class siblings.
-	//    Simulate a realistic 3ms edge network RTT per connection so 150 uncoalesced
+	//    Simulate a realistic 40ms edge network RTT per connection so 150 uncoalesced
 	//    multi-flight probes vs 150 1-RTT coalesced checks show real-world speedup.
 	cdnCfg := &tls.Config{
 		MinVersion:       tls.VersionTLS13,
