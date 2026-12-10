@@ -1,986 +1,592 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#080b12">
-  <title>qaudit | Post-Quantum &amp; WebPKI Cryptographic Observatory</title>
-  <meta name="description" content="High-throughput, FIPS 140-3 compatible Post-Quantum Cryptography, WebPKI, and non-authenticating cryptographic vulnerability auditor written in Go 1.27.5.">
-  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="preload" as="image" href="./assets/hero-pqc-observatory.jpg" fetchpriority="high">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css">
-  <script defer src="./app.js"></script>
-</head>
-<body>
-  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>qaudit | Live Post-Quantum Cryptography Scanner</title>
+    <meta
+      name="description"
+      content="qaudit probes live network endpoints to report negotiated encryption, post-quantum readiness, and cryptographic weaknesses as terminal tables and CycloneDX CBOM."
+    />
+    <meta property="og:title" content="qaudit | Live Post-Quantum Cryptography Scanner" />
+    <meta
+      property="og:description"
+      content="Test live network endpoints for post-quantum key exchange, negotiated ciphers, and cryptographic weaknesses with CycloneDX CBOM output."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://gofastercloud.github.io/qaudit/" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
 
-  <header class="site-header" id="site-header">
-    <div class="header-inner">
-      <a class="brand" href="#hero">
-        <img src="./assets/qaudit-logo.svg" alt="QAudit — Cryptographic Assurance" width="158" height="36">
-      </a>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="site-logo" href="#top" aria-label="qaudit home">
+          <img src="assets/qaudit-logo.svg" alt="qaudit" width="175" height="40" />
+        </a>
 
-      <nav class="primary-nav" aria-label="Primary navigation">
-        <ul class="nav-list">
-          <li><a href="#demo">Demo</a></li>
-          <li><a href="#quickstart">Quickstart</a></li>
-          <li><a href="#workbench">Workbench</a></li>
-          <li><a href="#wire-probes">Wire probes</a></li>
-          <li><a href="#horizon">Horizon</a></li>
-          <li><a href="#forge">Forge &amp; MCP</a></li>
-          <li><a href="#usage">Usage</a></li>
-          <li><a href="https://github.com/gofastercloud/qaudit/tree/main/docs" target="_blank" rel="noopener noreferrer">Docs</a></li>
-          <li><a href="https://github.com/gofastercloud/qaudit" target="_blank" rel="noopener noreferrer">GitHub</a></li>
-        </ul>
-      </nav>
-
-      <button type="button" class="nav-menu-trigger" popovertarget="mobile-nav-drawer" aria-label="Open navigation menu">
-        Menu
-      </button>
-    </div>
-
-    <nav id="mobile-nav-drawer" class="mobile-nav-drawer" popover="auto" aria-label="Mobile navigation">
-      <div class="mobile-nav-header">
-        <span class="brand">
-          <img src="./assets/qaudit-logo.svg" alt="QAudit — Cryptographic Assurance" width="140" height="32">
-        </span>
-        <button type="button" class="drawer-close" popovertarget="mobile-nav-drawer" popovertargetaction="hide">Close</button>
-      </div>
-      <ul class="mobile-nav-list">
-        <li><a href="#demo">Demo</a></li>
-        <li><a href="#quickstart">Quickstart</a></li>
-        <li><a href="#workbench">Workbench</a></li>
-        <li><a href="#wire-probes">Wire probes</a></li>
-        <li><a href="#horizon">Horizon</a></li>
-        <li><a href="#forge">Forge &amp; MCP</a></li>
-        <li><a href="#usage">Usage</a></li>
-        <li><a href="https://github.com/gofastercloud/qaudit/tree/main/docs" target="_blank" rel="noopener noreferrer">Docs</a></li>
-        <li><a href="https://github.com/gofastercloud/qaudit" target="_blank" rel="noopener noreferrer">GitHub</a></li>
-      </ul>
-    </nav>
-  </header>
-
-  <main id="main-content">
-    <!-- 1. Hero Observatory Showcase -->
-    <section id="hero" class="hero-stage" aria-labelledby="hero-title">
-      <figure class="hero-backdrop">
-        <img
-          src="./assets/hero-pqc-observatory.jpg"
-          alt="Obsidian cryptographic observatory housing a luminous post-quantum lattice crystal inside precision gimbal rings"
-          width="1344"
-          height="756"
-          fetchpriority="high"
-        >
-      </figure>
-      <div class="hero-content">
-        <h1 id="hero-title">Observe post-quantum wire reality before attackers do</h1>
-        <p class="hero-copy">
-          Audit TLS, QUIC, SSH, and VPN endpoints for post-quantum readiness and certificate compliance in milliseconds, with zero authentication required.
-        </p>
-        <div class="hero-actions">
-          <a class="btn-primary" href="#quickstart">Get started in 60 seconds</a>
-          <a class="btn-secondary" href="#demo">Watch walkthrough</a>
-        </div>
-      </div>
-    </section>
-
-    <!-- 1b. Narrated Product Demo Showcase -->
-    <section id="demo" class="section-band section-alt" aria-labelledby="demo-title">
-      <div class="section-shell">
-        <header class="section-header">
-          <h2 id="demo-title">See qaudit in action</h2>
-          <p class="section-summary">
-            Three focused walkthroughs engineered around what security teams care about most: zero-allocation performance, strict read-only safety, and 100% ground-truth quality.
-          </p>
-        </header>
-
-        <div class="demo-showcase-grid">
-          <figure class="demo-showcase-frame">
-            <figcaption class="demo-showcase-caption">
-              <span class="demo-pillar-tag">01 · The Scanner</span>
-              <h3>Wire-Speed PQC &amp; WebPKI Auditing</h3>
-              <p>73-persona Forge verification (100% recall, 0% FP), nanosecond zero-alloc benchmarks, FIPS 140-3 read-only probing, and one-click CycloneDX 1.7 CBOM / SARIF export.</p>
-            </figcaption>
-            <video
-              class="demo-video-player"
-              controls
-              playsinline
-              preload="metadata"
-              width="1352"
-              height="792"
-              poster="./assets/demos/qaudit-scanner.png"
-            >
-              <source src="./assets/demos/qaudit-scanner.webm" type="video/webm">
-              <source src="./assets/demos/qaudit-scanner.mp4" type="video/mp4">
-              <track kind="captions" src="./assets/demos/qaudit-scanner.vtt" srclang="en" label="English" default>
-            </video>
-          </figure>
-
-          <figure class="demo-showcase-frame">
-            <figcaption class="demo-showcase-caption">
-              <span class="demo-pillar-tag">02 · MCP &amp; Ask AI</span>
-              <h3>Hardened AI Agents &amp; Local-First Triage</h3>
-              <p>Local Ollama, LM Studio, and Antigravity ACP with zero cloud telemetry, wire-grounded Ask AI remediation, post-DNS SSRF blocking, and HMAC-signed HITL sweep gates.</p>
-            </figcaption>
-            <video
-              class="demo-video-player"
-              controls
-              playsinline
-              preload="metadata"
-              width="1352"
-              height="792"
-              poster="./assets/demos/qaudit-ai.png"
-            >
-              <source src="./assets/demos/qaudit-ai.webm" type="video/webm">
-              <source src="./assets/demos/qaudit-ai.mp4" type="video/mp4">
-              <track kind="captions" src="./assets/demos/qaudit-ai.vtt" srclang="en" label="English" default>
-            </video>
-          </figure>
-
-          <figure class="demo-showcase-frame">
-            <figcaption class="demo-showcase-caption">
-              <span class="demo-pillar-tag">03 · Ecosystem Integrations</span>
-              <h3>Burp Suite, Metasploit, Nmap &amp; C-ABI</h3>
-              <p>Passive-only Burp Suite Montoya extension over HTTP/2 REST, non-exploitative Metasploit JSON-RPC module, Nmap NSE over Unix sockets, and native <code>libqaudit.so</code> FFI.</p>
-            </figcaption>
-            <video
-              class="demo-video-player"
-              controls
-              playsinline
-              preload="metadata"
-              width="1352"
-              height="792"
-              poster="./assets/demos/qaudit-integrations.png"
-            >
-              <source src="./assets/demos/qaudit-integrations.webm" type="video/webm">
-              <source src="./assets/demos/qaudit-integrations.mp4" type="video/mp4">
-              <track kind="captions" src="./assets/demos/qaudit-integrations.vtt" srclang="en" label="English" default>
-            </video>
-          </figure>
-        </div>
-      </div>
-    </section>
-
-    <!-- 2. 3-Step Quickstart -->
-    <section id="quickstart" class="section-band" aria-labelledby="quickstart-title">
-      <div class="section-shell">
-        <header class="section-header">
-          <h2 id="quickstart-title">Start auditing in 60 seconds</h2>
-          <p class="section-summary">
-            Build a single static binary with Go 1.27.5 or newer, open the self-hosted Web UI or run a terminal scan with opt-in service autodetection, and export CI-ready compliance reports. See the full <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/QUICKSTART.md" target="_blank" rel="noopener noreferrer">Quickstart Guide</a>.
-          </p>
-        </header>
-
-        <div class="quickstart-grid">
-          <article class="quickstart-step">
-            <div class="quickstart-step-head">
-              <h3>1. Build from source</h3>
-              <button type="button" class="btn-copy-sm" data-copy-target="qs-step-1" data-copy-label="Build command">Copy</button>
-            </div>
-            <p class="quickstart-step-desc">
-              Requires Go 1.27.5 or newer. Compiles the static <code>qaudit</code> CLI and <code>qauditd</code> daemon with no external C dependencies.
-            </p>
-            <pre role="region" aria-label="Build from source command" tabindex="0"><code id="qs-step-1">git clone https://github.com/gofastercloud/qaudit.git &amp;&amp; cd qaudit &amp;&amp; make build</code></pre>
-          </article>
-
-          <article class="quickstart-step">
-            <div class="quickstart-step-head">
-              <h3>2. Launch Web UI or run a scan</h3>
-              <button type="button" class="btn-copy-sm" data-copy-target="qs-step-2" data-copy-label="Quickstart scan commands">Copy</button>
-            </div>
-            <p class="quickstart-step-desc">
-              Open the self-hosted local console with a live FIFO scan queue, <strong>Auto-detect services</strong> toggle, <strong>Auto (by service)</strong> policy selector, optional Ask AI scan chat (cloud providers plus local <strong>Ollama</strong> &amp; <strong>LM Studio</strong> with zero cloud telemetry), and <strong>Big-4-grade PDF executive audit reports</strong> (<code>Export report &rarr; PDF document</code> with QAudit branding, executive Key Facts grid, print-paginated tables, and clickable authoritative standards links)—or scan directly from the CLI.
-            </p>
-            <pre role="region" aria-label="Web UI and CLI scan commands" tabindex="0"><code id="qs-step-2">./build/qaudit ui --sslbl ~/.local/share/qaudit/sslblacklist.csv
-./build/qaudit scan vpn.example.com --discover --policy auto,asd-ism-2030</code></pre>
-          </article>
-
-          <article class="quickstart-step">
-            <div class="quickstart-step-head">
-              <h3>3. Export reports for CI/CD</h3>
-              <button type="button" class="btn-copy-sm" data-copy-target="qs-step-3" data-copy-label="CI export commands">Copy</button>
-            </div>
-            <p class="quickstart-step-desc">
-              Generate CycloneDX 1.7 Cryptography Bills of Materials or SARIF findings for GitHub Code Scanning and automated policy gates.
-            </p>
-            <pre role="region" aria-label="CI/CD export commands" tabindex="0"><code id="qs-step-3">./build/qaudit scan example.com --format cbom17 &gt; cbom.json
-./build/qaudit scan example.com --format sarif &gt; results.sarif</code></pre>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- 3. Interactive Live CLI Command & Output Workbench -->
-    <section id="workbench" class="section-band section-alt" aria-labelledby="workbench-title">
-      <div class="section-shell">
-        <header class="section-header">
-          <h2 id="workbench-title">Build scan commands and preview report formats</h2>
-          <p class="section-summary">
-            Choose a protocol, compliance policy pack, and output format to preview the exact command and report structure before running a scan. In the self-hosted Web UI (<code>qaudit ui</code>), <strong>Export report &rarr; PDF document</strong> also generates Big-4-grade PDF executive audit reports with white-paper typography, an executive Key Facts summary grid, print-paginated remediation tables, and clickable primary-source links to ASD ISM, NIST IR 8547, NSA CNSA 2.0, UK NCSC, CCCS, NZISM, CA/B Forum, and Chrome Root Program.
-          </p>
-        </header>
-
-        <dl class="engine-sla-grid" aria-label="Core engine performance and hardening guarantees">
-          <div class="sla-item">
-            <dt>Hot wire latency</dt>
-            <dd class="tabular">&lt;=220ms p50</dd>
-          </div>
-          <div class="sla-item">
-            <dt>Hot path memory</dt>
-            <dd class="tabular">0 allocs/op wire &amp; geo</dd>
-          </div>
-          <div class="sla-item">
-            <dt>FIPS 140-3 runtime</dt>
-            <dd>Go 1.27.5 GOFIPS140=only</dd>
-          </div>
-          <div class="sla-item">
-            <dt>Socket hardening</dt>
-            <dd>Non-MPTCP, zero auth</dd>
-          </div>
-        </dl>
-
-        <div class="workbench-grid">
-          <form class="workbench-controls" id="workbench-form" aria-label="qaudit CLI command builder">
-            <fieldset class="control-group">
-              <legend>Transport or protocol target</legend>
-              <div class="option-grid" id="protocol-options">
-                <label class="control-chip">
-                  <input type="radio" name="protocol" value="tls://" checked>
-                  <span>tls://</span>
-                </label>
-                <label class="control-chip">
-                  <input type="radio" name="protocol" value="quic://">
-                  <span>quic://</span>
-                </label>
-                <label class="control-chip">
-                  <input type="radio" name="protocol" value="ssh://">
-                  <span>ssh://</span>
-                </label>
-                <label class="control-chip">
-                  <input type="radio" name="protocol" value="ikev2://">
-                  <span>ikev2://</span>
-                </label>
-                <label class="control-chip">
-                  <input type="radio" name="protocol" value="https://">
-                  <span>https://</span>
-                </label>
-                <label class="control-chip">
-                  <input type="radio" name="protocol" value="mssql://">
-                  <span>mssql://</span>
-                </label>
-                <label class="control-chip">
-                  <input type="radio" name="protocol" value="mongodb://">
-                  <span>mongodb://</span>
-                </label>
-                <label class="control-chip">
-                  <input type="radio" name="protocol" value="ovpn://">
-                  <span>ovpn://</span>
-                </label>
-                <label class="control-chip">
-                  <input type="radio" name="protocol" value="starttls">
-                  <span>--starttls</span>
-                </label>
-              </div>
-            </fieldset>
-
-            <fieldset class="control-group">
-              <legend>Five Eyes &amp; WebPKI policy packs</legend>
-              <div class="option-grid" id="policy-options">
-                <label class="control-chip">
-                  <input type="checkbox" name="policy" value="auto">
-                  <span>auto</span>
-                </label>
-                <label class="control-chip">
-                  <input type="checkbox" name="policy" value="cabf-2026" checked>
-                  <span>cabf-2026</span>
-                </label>
-                <label class="control-chip">
-                  <input type="checkbox" name="policy" value="chrome-164" checked>
-                  <span>chrome-164</span>
-                </label>
-                <label class="control-chip">
-                  <input type="checkbox" name="policy" value="nist-ir-8547" checked>
-                  <span>nist-ir-8547</span>
-                </label>
-                <label class="control-chip">
-                  <input type="checkbox" name="policy" value="nsa-cnsa-2.0">
-                  <span>nsa-cnsa-2.0</span>
-                </label>
-                <label class="control-chip">
-                  <input type="checkbox" name="policy" value="asd-ism-2030">
-                  <span>asd-ism-2030</span>
-                </label>
-                <label class="control-chip">
-                  <input type="checkbox" name="policy" value="uk-ncsc-2035">
-                  <span>uk-ncsc-2035</span>
-                </label>
-                <label class="control-chip">
-                  <input type="checkbox" name="policy" value="canada-itsm-40-001">
-                  <span>canada-itsm-40-001</span>
-                </label>
-                <label class="control-chip">
-                  <input type="checkbox" name="policy" value="nzism-pqc">
-                  <span>nzism-pqc</span>
-                </label>
-              </div>
-            </fieldset>
-
-            <fieldset class="control-group">
-              <legend>Delta &amp; transport probes</legend>
-              <div class="option-grid" id="flag-options">
-                <label class="control-chip">
-                  <input type="checkbox" name="deltaflag" value="--discover">
-                  <span>--discover</span>
-                </label>
-                <label class="control-chip">
-                  <input type="checkbox" name="deltaflag" value="--send-proxy-v2">
-                  <span>--send-proxy-v2</span>
-                </label>
-                <label class="control-chip">
-                  <input type="checkbox" name="deltaflag" value="--quic-chaos-probe">
-                  <span>--quic-chaos-probe</span>
-                </label>
-                <label class="control-chip">
-                  <input type="checkbox" name="deltaflag" value="--aia-chase">
-                  <span>--aia-chase</span>
-                </label>
-                <label class="control-chip">
-                  <input type="checkbox" name="deltaflag" value="--gentle">
-                  <span>--gentle</span>
-                </label>
-                <label class="control-chip">
-                  <input type="checkbox" name="deltaflag" value="--offline">
-                  <span>--offline</span>
-                </label>
-              </div>
-            </fieldset>
-
-            <fieldset class="control-group">
-              <legend>Output format</legend>
-              <div class="segmented-bar" id="format-options">
-                <label class="segment-option">
-                  <input type="radio" name="format" value="table" checked>
-                  <span>table</span>
-                </label>
-                <label class="segment-option">
-                  <input type="radio" name="format" value="cbom17">
-                  <span>cbom17</span>
-                </label>
-                <label class="segment-option">
-                  <input type="radio" name="format" value="sarif">
-                  <span>sarif</span>
-                </label>
-                <label class="segment-option">
-                  <input type="radio" name="format" value="openvex">
-                  <span>openvex</span>
-                </label>
-                <label class="segment-option">
-                  <input type="radio" name="format" value="ndjson">
-                  <span>ndjson</span>
-                </label>
-              </div>
-            </fieldset>
-          </form>
-
-          <div class="workbench-terminal">
-            <div class="command-bar">
-              <div class="command-display" role="region" aria-label="Generated qaudit CLI command" tabindex="0">
-                <code id="cli-command-preview"></code>
-              </div>
-              <button type="button" class="btn-copy" id="copy-cli-btn">Copy command</button>
-            </div>
-            <div class="output-stage">
-              <div class="output-meta">
-                <span id="output-format-caption">CLI Table &amp; Compliance Summary</span>
-                <span id="output-attribution-note" class="tabular"></span>
-              </div>
-              <pre id="cli-output-preview" role="region" aria-labelledby="output-format-caption" tabindex="0"><code id="cli-output-code"></code></pre>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 4. Interactive 2-Wave RTT Collapse & Wire Dissector -->
-    <section id="wire-probes" class="section-band" aria-labelledby="wire-title">
-      <div class="section-shell">
-        <header class="section-header">
-          <h2 id="wire-title">Inspect live handshakes in two round trips</h2>
-          <p class="section-summary">
-            Instead of slow sequential checks, qaudit runs Wave 0c local intelligence first (including cached RDAP &lt;30d domain-age lookups—skipped in <code>--offline</code> mode—plus zero-I/O ROCA and abuse.ch SSLBL checks), sends primary handshakes in parallel, classifies service roles (<code>web-public</code>, <code>vpn-ssl</code>, <code>vpn-ikev2</code>, <code>ssh</code>, <code>database</code>, <code>mail</code>, <code>internal-tls</code>) with zero extra packets, and follows up only when middlebox interference or downgrade behaviour appears. Opt-in <code>--discover</code> probes a small curated TCP/UDP port list (deliberately excluding WireGuard UDP/51820 and full-range port scanning; use <code>integrations/nmap/qaudit.nse</code> for broad discovery).
-          </p>
-        </header>
-
-        <div class="wave-visual-grid">
-          <figure class="wave-artwork-frame">
-            <img
-              src="./assets/architecture-wave.jpg"
-              alt="Dual photonic wave streams flowing through a hexagonal obsidian resonator over a circuit substrate"
-              width="1344"
-              height="756"
-              loading="lazy"
-            >
-            <figcaption>Photonic 2-Wave parallel probing across TLS, QUIC v1/v2, SSH, IKEv2, and DNSSEC.</figcaption>
-          </figure>
-
-          <div class="wave-svg-panel">
-            <svg class="wave-diagram" viewBox="0 0 680 340" role="img" aria-labelledby="wave-svg-title wave-svg-desc">
-              <title id="wave-svg-title">2-Wave RTT Collapse Pipeline</title>
-              <desc id="wave-svg-desc">Three horizontal execution stages: Wave 0 local intelligence, Wave 1 parallel primary wire probes, and Wave 2 conditional delta probes.</desc>
-              <defs>
-                <linearGradient id="beam-cyan" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.25" />
-                  <stop offset="50%" stop-color="#67e8f9" stop-opacity="0.95" />
-                  <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.35" />
-                </linearGradient>
-                <linearGradient id="beam-amber" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.25" />
-                  <stop offset="50%" stop-color="#fbbf24" stop-opacity="0.95" />
-                  <stop offset="100%" stop-color="#10b981" stop-opacity="0.4" />
-                </linearGradient>
-              </defs>
-
-              <!-- Time Axis -->
-              <line x1="28" y1="304" x2="652" y2="304" stroke="#334155" stroke-width="1.5" />
-              <text x="32" y="324" fill="#94a3b8" font-size="11" font-family="JetBrains Mono, monospace">t = 0 ms</text>
-              <text x="275" y="324" fill="#94a3b8" font-size="11" font-family="JetBrains Mono, monospace">RTT 1 (~65 ms)</text>
-              <text x="530" y="324" fill="#38bdf8" font-size="11" font-family="JetBrains Mono, monospace">RTT 2 (&lt;=220 ms p50)</text>
-
-              <!-- Wave 0 -->
-              <rect x="24" y="24" width="176" height="252" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />
-              <text x="40" y="50" fill="#38bdf8" font-size="12" font-weight="600" font-family="Space Grotesk, sans-serif">Wave 0: Local &amp; DNS</text>
-              <rect x="38" y="68" width="148" height="44" rx="6" fill="#131e33" stroke="#2563eb" stroke-opacity="0.6" />
-              <text x="48" y="88" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">BART + MMDB</text>
-              <text x="48" y="103" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">0 allocs/op geo/ASN</text>
-
-              <rect x="38" y="124" width="148" height="44" rx="6" fill="#131e33" stroke="#2563eb" stroke-opacity="0.6" />
-              <text x="48" y="144" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">DNSSEC / CAA / TLSA</text>
-              <text x="48" y="159" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">HTTPS/SVCB + RPKI VRP</text>
-
-              <rect x="38" y="180" width="148" height="44" rx="6" fill="#131e33" stroke="#2563eb" stroke-opacity="0.6" />
-              <text x="48" y="200" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">SlabPool + KeyRing</text>
-              <text x="48" y="215" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">Pre-rotated ML-KEM</text>
-
-              <!-- Connectors Wave 0 -> 1 -->
-              <path d="M200 90 C222 90, 222 90, 244 90" stroke="url(#beam-cyan)" stroke-width="2" fill="none" />
-              <path d="M200 146 C222 146, 222 146, 244 146" stroke="url(#beam-cyan)" stroke-width="2" fill="none" />
-              <path d="M200 202 C222 202, 222 202, 244 202" stroke="url(#beam-cyan)" stroke-width="2" fill="none" />
-
-              <!-- Wave 1 -->
-              <rect x="244" y="24" width="194" height="252" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />
-              <text x="260" y="50" fill="#67e8f9" font-size="12" font-weight="600" font-family="Space Grotesk, sans-serif">Wave 1: Primary Wire</text>
-              <rect x="258" y="68" width="166" height="44" rx="6" fill="#111d30" stroke="#38bdf8" stroke-opacity="0.7" />
-              <text x="268" y="88" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">TLS 1.3 0x11EC / 11ED</text>
-              <text x="268" y="103" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">Template ClientHello</text>
-
-              <rect x="258" y="124" width="166" height="44" rx="6" fill="#111d30" stroke="#38bdf8" stroke-opacity="0.7" />
-              <text x="268" y="144" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">QUIC v1 + v2 Parallel</text>
-              <text x="268" y="159" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">0x00000001 / 0x6b3343cf</text>
-
-              <rect x="258" y="180" width="166" height="44" rx="6" fill="#111d30" stroke="#38bdf8" stroke-opacity="0.7" />
-              <text x="268" y="200" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">SSH / IKEv2 / Framing</text>
-              <text x="268" y="215" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">PROXY v2 coalesced</text>
-
-              <!-- Connectors Wave 1 -> 2 -->
-              <path d="M438 90 C460 90, 460 90, 482 90" stroke="url(#beam-amber)" stroke-width="2" fill="none" />
-              <path d="M438 146 C460 146, 460 146, 482 146" stroke="url(#beam-amber)" stroke-width="2" fill="none" />
-              <path d="M438 202 C460 202, 460 202, 482 202" stroke="url(#beam-amber)" stroke-width="2" fill="none" />
-
-              <!-- Wave 2 -->
-              <rect x="482" y="24" width="174" height="252" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />
-              <text x="498" y="50" fill="#fbbf24" font-size="12" font-weight="600" font-family="Space Grotesk, sans-serif">Wave 2: Delta Probes</text>
-              <rect x="496" y="68" width="146" height="44" rx="6" fill="#171923" stroke="#f59e0b" stroke-opacity="0.65" />
-              <text x="506" y="88" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">CVE-2026-2673 HRR</text>
-              <text x="506" y="103" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">ML-DSA ext 0x0032</text>
-
-              <rect x="496" y="124" width="146" height="44" rx="6" fill="#171923" stroke="#f59e0b" stroke-opacity="0.65" />
-              <text x="506" y="144" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">DOWNGRD\x01 + PMTUD</text>
-              <text x="506" y="159" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">QUIC ChaosProbe</text>
-
-              <rect x="496" y="180" width="146" height="44" rx="6" fill="#171923" stroke="#10b981" stroke-opacity="0.65" />
-              <text x="506" y="200" fill="#e2e8f0" font-size="11" font-family="JetBrains Mono, monospace">SSH EXT_INFO (7)</text>
-              <text x="506" y="215" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace">Zero ssh-userauth</text>
+        <nav class="site-nav" aria-label="Primary">
+          <button
+            class="menu-button"
+            type="button"
+            popovertarget="site-menu"
+            popovertargetaction="toggle"
+            aria-controls="site-menu"
+            aria-expanded="false"
+          >
+            <svg class="menu-icon" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
             </svg>
-          </div>
-        </div>
+            <span>Menu</span>
+          </button>
 
-        <div class="wire-dissector" id="wire-dissector">
-          <div class="tablist-scroller">
-            <div class="wire-tablist" role="tablist" aria-label="Wire probe dissectors">
-              <button type="button" role="tab" id="tab-x25519mlkem" aria-selected="true" data-probe="x25519mlkem">RFC 10024 X25519MLKEM768 (0x11EC)</button>
-              <button type="button" role="tab" id="tab-cve2673" aria-selected="false" data-probe="cve2673">OpenSSL CVE-2026-2673 HRR</button>
-              <button type="button" role="tab" id="tab-mldsa0032" aria-selected="false" data-probe="mldsa0032">DPI ML-DSA ext 0x0032 (go#82536)</button>
-              <button type="button" role="tab" id="tab-downgrd" aria-selected="false" data-probe="downgrd">RFC 8446 DOWNGRD\x01 Sentinel</button>
-              <button type="button" role="tab" id="tab-quicv2" aria-selected="false" data-probe="quicv2">RFC 9369 QUIC v2 + ChaosProbe</button>
-              <button type="button" role="tab" id="tab-sshextinfo" aria-selected="false" data-probe="sshextinfo">RFC 8308 Pre-Auth SSH_MSG_EXT_INFO</button>
-              <button type="button" role="tab" id="tab-proxyv2" aria-selected="false" data-probe="proxyv2">28B/52B Zero-Alloc PROXY v2</button>
-            </div>
-          </div>
-
-          <div class="wire-panel-container">
-            <div id="wire-panel-active" role="tabpanel" aria-labelledby="tab-x25519mlkem" tabindex="0" class="wire-panel">
-              <div class="wire-panel-header">
-                <div>
-                  <h3 id="wire-probe-heading"></h3>
-                  <p id="wire-probe-summary"></p>
-                </div>
-                <button type="button" class="btn-secondary" id="open-packet-dialog-btn">Inspect wire bytes</button>
-              </div>
-              <div class="wire-bytes-grid" id="wire-bytes-grid"></div>
-              <dl class="wire-facts" id="wire-facts"></dl>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 5. Interactive 2026-2035 Compliance & Migration Horizon -->
-    <section id="horizon" class="section-band section-alt" aria-labelledby="horizon-title">
-      <div class="section-shell">
-        <header class="section-header">
-          <h2 id="horizon-title">Plan every cryptographic deadline through 2035</h2>
-          <p class="section-summary">
-            Filter upcoming certificate lifetime drops and post-quantum mandates across CA/B Forum, Chrome Root Program, NIST, CNSA 2.0, and Five Eyes standards.
-          </p>
-        </header>
-
-        <div class="horizon-stage">
-          <figure class="horizon-artwork">
-            <img
-              src="./assets/compliance-horizon.jpg"
-              alt="Architectural monoliths with sequential amber, gold, cyan, and emerald glass timelines representing cryptographic migration epochs"
-              width="1344"
-              height="756"
-              loading="lazy"
-            >
-          </figure>
-
-          <div class="epoch-scrubber-bar">
-            <div class="epoch-slider-wrap">
-              <label for="epoch-range">Migration epoch scrubber</label>
-              <input id="epoch-range" type="range" min="0" max="6" step="1" value="0" aria-describedby="epoch-active-label">
-              <output id="epoch-active-label" for="epoch-range">All epochs (2026 - 2035)</output>
-            </div>
-
-            <div class="segmented-bar" id="epoch-buttons" role="group" aria-label="Select compliance epoch">
-              <label class="segment-option">
-                <input type="radio" name="epoch" value="all" checked>
-                <span>All</span>
-              </label>
-              <label class="segment-option">
-                <input type="radio" name="epoch" value="2026">
-                <span>2026</span>
-              </label>
-              <label class="segment-option">
-                <input type="radio" name="epoch" value="2027">
-                <span>2027</span>
-              </label>
-              <label class="segment-option">
-                <input type="radio" name="epoch" value="2029">
-                <span>2029</span>
-              </label>
-              <label class="segment-option">
-                <input type="radio" name="epoch" value="2030">
-                <span>2030</span>
-              </label>
-              <label class="segment-option">
-                <input type="radio" name="epoch" value="2031">
-                <span>2031</span>
-              </label>
-              <label class="segment-option">
-                <input type="radio" name="epoch" value="2035">
-                <span>2035</span>
-              </label>
-            </div>
-          </div>
-
-          <div class="horizon-cards-grid" id="horizon-cards-grid" aria-live="polite"></div>
-
-          <div class="sla-clock-panel">
-            <h3>Vulnerability remediation clocks</h3>
-            <div class="table-scroll">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Framework</th>
-                    <th>Control</th>
-                    <th>Trigger condition</th>
-                    <th>Mitigation</th>
-                    <th>Permanent fix</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td><a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog" target="_blank" rel="noopener noreferrer">CISA BOD 26-04</a></td>
-                    <td><code>BOD-26-04</code></td>
-                    <td>Internet-facing + CISA KEV + SSVC Automatable=yes &amp; TechnicalImpact=total (prepends 2-24h Forensic Hold when volatile triage is required)</td>
-                    <td class="tabular">Forensic hold 2-24h</td>
-                    <td class="tabular">72h</td>
-                  </tr>
-                  <tr>
-                    <td><a href="https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism" target="_blank" rel="noopener noreferrer">ASD ISM-2026-12</a></td>
-                    <td><code>ISM-2185</code></td>
-                    <td>Known working exploit (KEV or SSVC Exploitation in active/poc) on internet-facing IP</td>
-                    <td class="tabular">4h</td>
-                    <td class="tabular">24h</td>
-                  </tr>
-                  <tr>
-                    <td><a href="https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism" target="_blank" rel="noopener noreferrer">ASD ISM-2026-12</a></td>
-                    <td><code>ISM-2185</code></td>
-                    <td>Known working exploit on non-internet-facing internal IP</td>
-                    <td class="tabular">24h</td>
-                    <td class="tabular">48h</td>
-                  </tr>
-                  <tr>
-                    <td><a href="https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism" target="_blank" rel="noopener noreferrer">ASD ISM-2026-12</a></td>
-                    <td><code>ISM-2186</code></td>
-                    <td>No known working exploit, CVSS &gt;= 9.0</td>
-                    <td class="tabular">None</td>
-                    <td class="tabular">7d</td>
-                  </tr>
-                  <tr>
-                    <td><a href="https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism" target="_blank" rel="noopener noreferrer">ASD ISM-2026-12</a></td>
-                    <td><code>ISM-2186</code></td>
-                    <td>No known working exploit, CVSS &lt; 9.0</td>
-                    <td class="tabular">None</td>
-                    <td class="tabular">14d</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="sla-clock-panel">
-            <h3>Authoritative primary-source standards &amp; profile references</h3>
-            <div class="table-scroll">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Profile / ID</th>
-                    <th>Authority</th>
-                    <th>Official Primary-Source Document</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td><code>asd-ism-2030</code></td>
-                    <td>Australian Signals Directorate</td>
-                    <td><a href="https://www.cyber.gov.au/resources-business-and-government/essential-cyber-security/ism" target="_blank" rel="noopener noreferrer">ASD Information Security Manual (ISM)</a></td>
-                  </tr>
-                  <tr>
-                    <td><code>nist-ir-8547</code></td>
-                    <td>US NIST</td>
-                    <td><a href="https://csrc.nist.gov/pubs/ir/8547/ipd" target="_blank" rel="noopener noreferrer">NIST IR 8547: Transition to Post-Quantum Cryptography Standards</a></td>
-                  </tr>
-                  <tr>
-                    <td><code>nsa-cnsa-2.0</code></td>
-                    <td>US NSA</td>
-                    <td><a href="https://www.nsa.gov/Cybersecurity/Post-Quantum-Cybersecurity-Resources/" target="_blank" rel="noopener noreferrer">NSA Post-Quantum Cybersecurity Resources &amp; CNSA 2.0</a></td>
-                  </tr>
-                  <tr>
-                    <td><code>uk-ncsc-2035</code></td>
-                    <td>UK NCSC</td>
-                    <td><a href="https://www.ncsc.gov.uk/guidance/pqc-migration-timelines" target="_blank" rel="noopener noreferrer">UK NCSC PQC Migration Timelines</a></td>
-                  </tr>
-                  <tr>
-                    <td><code>canada-itsm-40-001</code></td>
-                    <td>Canada CCCS</td>
-                    <td><a href="https://www.cyber.gc.ca/en/guidance/preparing-your-organization-quantum-threat-cryptography-itsap00017" target="_blank" rel="noopener noreferrer">CCCS ITSAP.00.017 / ITSM.40.001 Quantum Threat Guidance</a></td>
-                  </tr>
-                  <tr>
-                    <td><code>nzism-pqc</code></td>
-                    <td>New Zealand GCSB / NCSC</td>
-                    <td><a href="https://www.nzism.gcsb.govt.nz/" target="_blank" rel="noopener noreferrer">New Zealand Information Security Manual (NZISM)</a></td>
-                  </tr>
-                  <tr>
-                    <td><code>cabf-2026</code></td>
-                    <td>CA/Browser Forum</td>
-                    <td><a href="https://cabforum.org/working-groups/server/baseline-requirements/requirements/" target="_blank" rel="noopener noreferrer">CA/Browser Forum TLS Baseline Requirements</a></td>
-                  </tr>
-                  <tr>
-                    <td><code>chrome-164</code></td>
-                    <td>Google Chrome Root Program</td>
-                    <td><a href="https://www.chromium.org/Home/chromium-security/root-ca-policy/" target="_blank" rel="noopener noreferrer">Chrome Root Program Policy</a></td>
-                  </tr>
-                  <tr>
-                    <td><code>cisa-kev</code> / <code>CISA-BOD-26-04</code></td>
-                    <td>US CISA</td>
-                    <td><a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog" target="_blank" rel="noopener noreferrer">CISA Known Exploited Vulnerabilities (KEV) Catalog</a></td>
-                  </tr>
-                  <tr>
-                    <td><code>ietf-tls13</code></td>
-                    <td>IETF</td>
-                    <td><a href="https://datatracker.ietf.org/doc/rfc8446/" target="_blank" rel="noopener noreferrer">IETF RFC 8446 (TLS 1.3)</a></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 6. 73-Persona qaudit-forge Ground-Truth Range Explorer & MCP/AI/Sidecar Hub -->
-    <section id="forge" class="section-band" aria-labelledby="forge-title">
-      <div class="section-shell">
-        <header class="section-header">
-          <h2 id="forge-title">Verify accuracy against 73 test targets</h2>
-          <p class="section-summary">
-            Test scanners against 73 deterministic network listeners covering healthy hybrids, middlebox drops, STARTTLS/DTLS, and legacy downgrades before touching production.
-          </p>
-        </header>
-
-        <div class="forge-top-split">
-          <figure class="forge-artwork">
-            <img
-              src="./assets/forge-range.jpg"
-              alt="Isometric cyber-range with isolated glass geodesic domes linked by cyan and amber optical network vectors"
-              width="1344"
-              height="756"
-              loading="lazy"
-            >
-          </figure>
-
-          <div class="runtime-switcher">
-            <h3>Isolated microVM and loopback modes</h3>
-            <div class="segmented-bar" id="runtime-mode-options">
-              <label class="segment-option">
-                <input type="radio" name="runtimemode" value="firecracker" checked>
-                <span>Firecracker v1.18</span>
-              </label>
-              <label class="segment-option">
-                <input type="radio" name="runtimemode" value="vfkit">
-                <span>macOS vfkit</span>
-              </label>
-              <label class="segment-option">
-                <input type="radio" name="runtimemode" value="loopback">
-                <span>Loopback / CI</span>
-              </label>
-            </div>
-            <p id="runtime-mode-desc"></p>
-            <pre role="region" aria-label="qaudit-forge runtime command" tabindex="0"><code id="runtime-mode-cmd"></code></pre>
-          </div>
-        </div>
-
-        <div class="persona-explorer">
-          <div class="persona-toolbar">
-            <search>
-              <form id="persona-search-form" role="search">
-                <label class="visually-hidden" for="persona-search-input">Search 73 forge personas</label>
-                <input
-                  id="persona-search-input"
-                  type="search"
-                  placeholder="Filter by persona name, IP (.1-.71 / .166 / .168), protocol, rule, or CVE..."
-                  autocomplete="off"
-                >
-              </form>
-            </search>
-
-            <div class="segmented-bar" id="persona-group-filter" role="group" aria-label="Filter persona group">
-              <label class="segment-option">
-                <input type="radio" name="pgroup" value="all" checked>
-                <span>All 73</span>
-              </label>
-              <label class="segment-option">
-                <input type="radio" name="pgroup" value="core">
-                <span>Core (.1-.9)</span>
-              </label>
-              <label class="segment-option">
-                <input type="radio" name="pgroup" value="perf">
-                <span>Perf bank (.10-.64)</span>
-              </label>
-              <label class="segment-option">
-                <input type="radio" name="pgroup" value="delta">
-                <span>Delta (6)</span>
-              </label>
-              <label class="segment-option">
-                <input type="radio" name="pgroup" value="extended">
-                <span>Extended (3)</span>
-              </label>
-            </div>
-          </div>
-
-          <p class="persona-count" id="persona-count-status" aria-live="polite"></p>
-          <div class="persona-grid" id="persona-grid"></div>
-        </div>
-
-        <div class="mcp-integrations-hub">
-          <div class="mcp-card">
-            <div class="mcp-header">
-              <div>
-                <h3>Connect AI agents safely with MCP</h3>
-                <p>
-                  Expose 9 read-only scanning and policy-generation tools over stdio or HTTP with built-in SSRF protection (<code>ScopePolicy.ResolveAndPin</code>), untrusted-data isolation, and human approval for sweeps over 64 targets.
-                </p>
-              </div>
-              <button type="button" class="btn-secondary" popovertarget="mcp-guardrails-popover">SSRF &amp; HITL policy</button>
-            </div>
-
-            <div id="mcp-guardrails-popover" class="info-popover" popover="auto">
-              <h4>MCP06 &amp; SSRF Guardrails</h4>
-              <ul>
-                <li><strong>ResolveAndPin:</strong> Resolves hostnames once and rejects if any returned IP is loopback, RFC 1918, CGNAT, ULA, or cloud metadata (<code>169.254.169.254</code>, <code>fd00:ec2::254</code>) unless explicitly allowlisted.</li>
-                <li><strong>Untrusted Wire Isolation:</strong> Remote banners and X.509 names are wrapped in <code>&lt;untrusted_wire_data&gt;</code> tags to prevent prompt injection.</li>
-                <li><strong>Human-in-the-Loop Sweeps:</strong> Multi-target sweeps exceeding 64 endpoints require HMAC-signed confirmation before transitioning via <code>tasks/update</code>.</li>
-              </ul>
-            </div>
-
-            <div class="mcp-tools-grid" aria-label="9 read-only MCP tools">
-              <div class="mcp-tool"><code>qaudit_scan_target</code><span>Single-endpoint audit (supports <code>discover</code> + <code>auto</code>)</span></div>
-              <div class="mcp-tool"><code>qaudit_sweep_estate</code><span>Async task sweep with HITL &gt;64 guard</span></div>
-              <div class="mcp-tool"><code>qaudit_generate_policy</code><span>Natural-language <code>policy_generator</code> skill</span></div>
-              <div class="mcp-tool"><code>qaudit_ct_discover</code><span>Static CT tile &amp; RFC 6962 discovery</span></div>
-              <div class="mcp-tool"><code>qaudit_enrich_ip</code><span>Local BART + MMDB + RPKI VRP lookup</span></div>
-              <div class="mcp-tool"><code>qaudit_check_ari</code><span>RFC 9773 ACME renewal info check</span></div>
-              <div class="mcp-tool"><code>qaudit_diff_cbom</code><span>CycloneDX drift + Mosca HNDL delta</span></div>
-              <div class="mcp-tool"><code>qaudit_explain_rule</code><span>Normative clause &amp; remediation lookup</span></div>
-              <div class="mcp-tool"><code>qaudit_db_status</code><span>QDB, KEV, EPSS, and trust store state</span></div>
-            </div>
-          </div>
-
-          <div class="integrations-card">
-            <h3>Security ecosystem adapters</h3>
-            <div class="tablist-scroller">
-              <div class="wire-tablist" role="tablist" aria-label="Integration usage snippets">
-                <button type="button" role="tab" id="int-tab-nmap" aria-selected="true" data-integration="nmap">Nmap NSE</button>
-                <button type="button" role="tab" id="int-tab-burp" aria-selected="false" data-integration="burp">Burp Montoya</button>
-                <button type="button" role="tab" id="int-tab-msf" aria-selected="false" data-integration="msf">Metasploit JSON-RPC</button>
-                <button type="button" role="tab" id="int-tab-ai" aria-selected="false" data-integration="ai">AI Chat &amp; Settings</button>
-                <button type="button" role="tab" id="int-tab-ffi" aria-selected="false" data-integration="ffi">libqaudit.so C-ABI</button>
-              </div>
-            </div>
-            <div role="tabpanel" id="integration-panel" aria-labelledby="int-tab-nmap" tabindex="0">
-              <p id="integration-desc"></p>
-              <pre role="region" aria-labelledby="integration-desc" tabindex="0"><code id="integration-code"></code></pre>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 7. Production Deployment & Documentation -->
-    <section id="usage" class="section-band section-alt" aria-labelledby="usage-title">
-      <div class="section-shell">
-        <header class="section-header">
-          <h2 id="usage-title">Deploy in production and CI</h2>
-          <p class="section-summary">
-            Run the background daemon, keep offline vulnerability and trust feeds current, and verify interoperability against reference TLS, SSH, and VPN containers.
-          </p>
-        </header>
-
-        <div class="usage-grid">
-          <article class="usage-block">
-            <div class="usage-block-head">
-              <h3>Run qauditd daemon &amp; MCP HTTP</h3>
-              <button type="button" class="btn-copy-sm" data-copy-target="code-daemon" data-copy-label="Daemon command">Copy</button>
-            </div>
-            <pre role="region" aria-label="qauditd daemon command" tabindex="0"><code id="code-daemon">qauditd --listen 127.0.0.1:8443 \
-  --db /var/lib/qaudit/scans.db \
-  --qdb /var/lib/qaudit/vulndb.qdb \
-  --vrp /var/lib/qaudit/rpki.json \
-  --rpc-unix /run/qaudit.sock \
-  --grpc-addr 127.0.0.1:9443 \
-  --mcp-http 127.0.0.1:8444 \
-  --mcp-bearer-token "$QAUDIT_MCP_TOKEN"</code></pre>
-          </article>
-
-          <article class="usage-block">
-            <div class="usage-block-head">
-              <h3>Update offline QDB, trust &amp; RPKI</h3>
-              <button type="button" class="btn-copy-sm" data-copy-target="code-db" data-copy-label="Database update command">Copy</button>
-            </div>
-            <pre role="region" aria-label="Database update command" tabindex="0"><code id="code-db">qaudit db update --vulns --trust --vrp --sslbl
-# qauditd automatically syncs KEV + EPSS at 13:45 UTC daily,
-# indexes SPKI key reuse (/api/v1/keys/reuse), and supports POST /api/v1/discover</code></pre>
-          </article>
-
-          <article class="usage-block">
-            <div class="usage-block-head">
-              <h3>Interop containers &amp; MicroVM range</h3>
-              <button type="button" class="btn-copy-sm" data-copy-target="code-range" data-copy-label="Verification command">Copy</button>
-            </div>
-            <pre role="region" aria-label="Container and MicroVM verification" tabindex="0"><code id="code-range"># OpenSSL 3.5+, BoringSSL, OpenSSH 10+, strongSwan RFC 9370
-docker compose -f test/interop/compose.yml up --abort-on-container-exit
-
-# Local, Container, or Firecracker v1.18 MicroVM range suite
-./test/integrations/run_range_integrations.sh --mode=local
-./build/qaudit-forge verify --perf-bank 55</code></pre>
-          </article>
-        </div>
-
-        <nav class="docs-link-strip" aria-label="Technical documentation">
-          <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/QUICKSTART.md" target="_blank" rel="noopener noreferrer">Quickstart Guide</a>
-          <a href="https://github.com/gofastercloud/qaudit/blob/main/README.md" target="_blank" rel="noopener noreferrer">README.md</a>
-          <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">Architecture &amp; DAG</a>
-          <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/POLICY_MATRIX.md" target="_blank" rel="noopener noreferrer">Policy &amp; SLA Matrix</a>
-          <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/TESTING_SCORECARD.md" target="_blank" rel="noopener noreferrer">Testing Scorecard</a>
-          <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/LINUX_TUNING.md" target="_blank" rel="noopener noreferrer">Linux Kernel Tuning</a>
-          <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/MACOS_DEV.md" target="_blank" rel="noopener noreferrer">macOS Dev &amp; Quirks</a>
-          <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/INTEGRATIONS.md" target="_blank" rel="noopener noreferrer">Integrations &amp; RPC</a>
-          <a href="https://github.com/gofastercloud/qaudit/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security &amp; Guardrails</a>
-          <a href="https://github.com/gofastercloud/qaudit/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">Third-Party Notices</a>
+          <ul id="site-menu" class="site-menu" popover="auto">
+            <li><a href="#why-live-scanning">Why Live Scanning</a></li>
+            <li><a href="#speed">Speed</a></li>
+            <li><a href="#capabilities">Capabilities</a></li>
+            <li><a href="#quickstart">Quickstart</a></li>
+            <li><a href="#reference">Reference</a></li>
+            <li>
+              <a
+                class="nav-github"
+                href="https://github.com/gofastercloud/qaudit"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                GitHub
+              </a>
+            </li>
+          </ul>
         </nav>
       </div>
-    </section>
-  </main>
+    </header>
 
-  <footer class="site-footer">
-    <div class="section-shell footer-inner">
-      <div class="footer-brand">
-        <span class="brand">
-          <img src="./assets/qaudit-logo.svg" alt="QAudit — Cryptographic Assurance" width="158" height="36">
-        </span>
-        <p>
-          Licensed under the <a href="https://github.com/gofastercloud/qaudit/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache License, Version 2.0</a>. Strictly non-authenticating, non-exploitative cryptographic audit instrumentation.
-        </p>
+    <main id="main">
+      <section id="top" class="hero">
+        <div class="container hero-stage">
+          <h1>Know your real Post-Quantum Cryptography readiness in seconds.</h1>
+          <p class="hero-subtitle">
+            qaudit tests live network endpoints directly to report actual negotiated encryption, quantum readiness, and cryptographic weaknesses without guesswork or intrusive agents.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#quickstart">Quick Install</a>
+            <a
+              class="btn btn-secondary"
+              href="https://github.com/gofastercloud/qaudit"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              View on GitHub
+            </a>
+          </div>
+
+          <div class="terminal-window" aria-label="Sample qaudit terminal session">
+            <div class="terminal-bar">
+              <span class="terminal-title">qaudit scan example.com</span>
+              <span class="copy">
+                <button
+                  type="button"
+                  class="copy-button"
+                  command="--copy"
+                  commandfor="hero-cmd"
+                  aria-label="Copy qaudit scan command"
+                >
+                  <svg class="icon icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
+                    <path d="M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                  </svg>
+                  <svg class="icon icon-check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
+                <span class="tip" role="status"></span>
+              </span>
+            </div>
+            <pre class="terminal-pre" tabindex="0"><code id="hero-cmd">qaudit scan example.com</code></pre>
+            <div class="terminal-output" aria-label="Sample scan output">
+              <pre class="terminal-pre" tabindex="0"><code>TARGET                  PROTO  SERVICE  NEGOTIATED                  FINDINGS  VULNS  MAX_SEV
+example.com:443         tls    https    TLS 1.3 / X25519MLKEM768    0         0      none
+legacy.example.com:443  tls    https    TLS 1.2 / ECDHE-RSA-AES128  3         1      high
+
+Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallback</code></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="why-live-scanning" class="section">
+        <div class="container">
+          <h2>Why Live Scanning Matters</h2>
+          <p class="section-intro">
+            Static inventories miss what servers and load balancers actually negotiate during a live handshake.
+          </p>
+          <div class="card-grid card-grid-3">
+            <article class="surface-card">
+              <h3>Harvest Now, Decrypt Later</h3>
+              <p>
+                Traffic captured today can be stored and decrypted once quantum computers mature. Organisations need to know which public and internal endpoints still rely on classical key exchange right now.
+              </p>
+            </article>
+            <article class="surface-card">
+              <h3>Installed Code Differs from Wire Behaviour</h3>
+              <p>
+                SBOMs, configuration files, and spreadsheets show what cryptographic libraries sit on a host. Load balancers, reverse proxies, and servers often negotiate different protocols and algorithms on the wire.
+              </p>
+            </article>
+            <article class="surface-card">
+              <h3>One Standard Inventory</h3>
+              <p>
+                Every scan emits a standard OWASP CycloneDX Cryptographic Bill of Materials in JSON or XML alongside readable terminal summaries, ready for engineering pipelines and security leadership.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="speed" class="section section-alt">
+        <div class="container">
+          <h2>Built for Speed at Scale</h2>
+          <p class="section-intro">
+            qaudit sends purpose-built minimal handshakes without heavy protocol stacks, using Go concurrency to scan large fleets with a small memory footprint. All probes are non-intrusive and never authenticate or exploit targets.
+          </p>
+
+          <figure class="diagram-frame">
+            <svg
+              class="arch-svg"
+              viewBox="0 0 920 260"
+              width="920"
+              height="260"
+              role="img"
+              aria-labelledby="arch-title arch-desc"
+            >
+              <title id="arch-title">qaudit Scanning Architecture</title>
+              <desc id="arch-desc">
+                Three-stage pipeline from Targets (URLs, CIDRs, Target Lists) through Concurrent Minimal Handshake Probers (TLS, QUIC, DTLS, SSH, IKEv2) to Outputs (Terminal Table, CycloneDX CBOM JSON or XML, SARIF, MCP and Go Library).
+              </desc>
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 1 L 8 5 L 0 9 z" fill="#38bdf8" />
+                </marker>
+              </defs>
+
+              <!-- Stage 1: Targets -->
+              <rect x="20" y="34" width="230" height="192" rx="12" fill="#101829" stroke="#2c3e5a" stroke-width="1.5" />
+              <text x="135" y="74" text-anchor="middle" fill="#38bdf8" font-family="Inter, sans-serif" font-size="14" font-weight="600">
+                1. Targets
+              </text>
+              <line x1="48" y1="92" x2="222" y2="92" stroke="#1e2d45" stroke-width="1" />
+              <text x="135" y="124" text-anchor="middle" fill="#f1f5f9" font-family="Inter, sans-serif" font-size="14" font-weight="500">
+                Hostnames &amp; URLs
+              </text>
+              <text x="135" y="154" text-anchor="middle" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="14">
+                IPs &amp; CIDR Ranges
+              </text>
+              <text x="135" y="184" text-anchor="middle" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="14">
+                Target Lists &amp; Stdin
+              </text>
+
+              <!-- Arrow 1 -> 2 -->
+              <line x1="254" y1="130" x2="316" y2="130" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow)" />
+
+              <!-- Stage 2: Probers -->
+              <rect x="326" y="24" width="268" height="212" rx="12" fill="#131f35" stroke="#38bdf8" stroke-width="1.5" />
+              <text x="460" y="64" text-anchor="middle" fill="#2dd4bf" font-family="Inter, sans-serif" font-size="14" font-weight="600">
+                2. Concurrent Probers
+              </text>
+              <line x1="354" y1="82" x2="566" y2="82" stroke="#223452" stroke-width="1" />
+              <text x="460" y="114" text-anchor="middle" fill="#f1f5f9" font-family="Inter, sans-serif" font-size="14" font-weight="500">
+                Minimal Handshake Engine
+              </text>
+              <text x="460" y="146" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, monospace" font-size="13">
+                TLS  ·  QUIC  ·  DTLS
+              </text>
+              <text x="460" y="176" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, monospace" font-size="13">
+                SSH  ·  IKEv2  ·  DNS
+              </text>
+              <text x="460" y="210" text-anchor="middle" fill="#94a3b8" font-family="Inter, sans-serif" font-size="13">
+                Non-intrusive, bounded concurrency
+              </text>
+
+              <!-- Arrow 2 -> 3 -->
+              <line x1="598" y1="130" x2="660" y2="130" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow)" />
+
+              <!-- Stage 3: Outputs -->
+              <rect x="670" y="34" width="230" height="192" rx="12" fill="#101829" stroke="#2c3e5a" stroke-width="1.5" />
+              <text x="785" y="74" text-anchor="middle" fill="#38bdf8" font-family="Inter, sans-serif" font-size="14" font-weight="600">
+                3. Outputs
+              </text>
+              <line x1="698" y1="92" x2="872" y2="92" stroke="#1e2d45" stroke-width="1" />
+              <text x="785" y="124" text-anchor="middle" fill="#f1f5f9" font-family="Inter, sans-serif" font-size="14" font-weight="500">
+                Terminal Summary Table
+              </text>
+              <text x="785" y="154" text-anchor="middle" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="14">
+                CycloneDX CBOM (JSON / XML)
+              </text>
+              <text x="785" y="184" text-anchor="middle" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="14">
+                SARIF, MCP &amp; Go Library
+              </text>
+            </svg>
+          </figure>
+
+          <p class="verification-note">
+            qaudit is continuously verified against an automated suite of real-world server configurations.
+          </p>
+        </div>
+      </section>
+
+      <section id="capabilities" class="section">
+        <div class="container">
+          <h2>Capabilities at a Glance</h2>
+          <p class="section-intro">
+            Designed for security teams and engineers who need accurate cryptographic telemetry from live infrastructure.
+          </p>
+          <div class="card-grid card-grid-3">
+            <article class="surface-card">
+              <h3>Live PQC Readiness Auditing</h3>
+              <p>
+                Detects hybrid and pure post-quantum key exchange, downgrade behaviour, and classical fallbacks directly from live endpoint handshakes.
+              </p>
+            </article>
+            <article class="surface-card">
+              <h3>Cryptographic Weakness Detection</h3>
+              <p>
+                Flags deprecated TLS and SSL versions, weak ciphers, certificate chain and expiry issues, and cross-endpoint key reuse.
+              </p>
+            </article>
+            <article class="surface-card">
+              <h3>Multi-Protocol Coverage</h3>
+              <p>
+                Covers TLS, QUIC, DTLS, SSH, IKEv2, DNS cryptographic records, and database or mail STARTTLS framing in a single tool.
+              </p>
+            </article>
+            <article class="surface-card">
+              <h3>Standardised Outputs</h3>
+              <p>
+                Produces OWASP CycloneDX CBOM in JSON and XML, SARIF, OpenVEX, and NDJSON, with built-in CBOM diffing for drift tracking.
+              </p>
+            </article>
+            <article class="surface-card">
+              <h3>Flexible Deployment Modes</h3>
+              <p>
+                Runs as a single static CLI binary, an embeddable Go library, a local web UI, a daemon API, or an MCP server for AI assistants.
+              </p>
+            </article>
+            <article class="surface-card">
+              <h3>Production-Safe Guardrails</h3>
+              <p>
+                Operates without authentication or exploitation, applying gentle per-IP rate limits, offline mode, and SSRF scope controls.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="quickstart" class="section section-alt">
+        <div class="container">
+          <h2>Quickstart &amp; Sample CBOM Output</h2>
+          <p class="section-intro">
+            Install the static Go binary or download a prebuilt archive from GitHub Releases.
+          </p>
+
+          <div class="install-box">
+            <div class="code-header">
+              <span class="code-label">Install with Go</span>
+              <span class="copy">
+                <button
+                  type="button"
+                  class="copy-button"
+                  command="--copy"
+                  commandfor="install-cmd"
+                  aria-label="Copy go install command"
+                >
+                  <svg class="icon icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
+                    <path d="M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                  </svg>
+                  <svg class="icon icon-check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
+                <span class="tip" role="status"></span>
+              </span>
+            </div>
+            <pre class="code-pre" tabindex="0"><code id="install-cmd">go install github.com/gofastercloud/qaudit/cmd/qaudit@latest</code></pre>
+            <p class="install-alt">
+              Prebuilt binaries for Linux, macOS, and Windows are available on
+              <a href="https://github.com/gofastercloud/qaudit/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>.
+            </p>
+          </div>
+
+          <div class="tabs-block">
+            <div class="tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Usage examples">
+              <button type="button" role="tab" id="tab-single" aria-selected="true" focusgroupstart>Single Endpoint</button>
+              <button type="button" role="tab" id="tab-batch" aria-selected="false">Batch Target List</button>
+              <button type="button" role="tab" id="tab-cbom" aria-selected="false">CycloneDX CBOM</button>
+              <button type="button" role="tab" id="tab-mcp" aria-selected="false">MCP &amp; Go Library</button>
+            </div>
+
+            <div class="panels-grid">
+              <div role="tabpanel" aria-labelledby="tab-single" tabindex="0">
+                <div class="panel-body">
+                  <div class="code-header">
+                    <span class="code-label">Scan a live endpoint</span>
+                    <span class="copy">
+                      <button
+                        type="button"
+                        class="copy-button"
+                        command="--copy"
+                        commandfor="code-single"
+                        aria-label="Copy single endpoint command"
+                      >
+                        <svg class="icon icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
+                          <path d="M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                        </svg>
+                        <svg class="icon icon-check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path d="M3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      </button>
+                      <span class="tip" role="status"></span>
+                    </span>
+                  </div>
+                  <pre class="code-pre" tabindex="0"><code id="code-single">qaudit scan example.com</code></pre>
+                </div>
+              </div>
+
+              <div role="tabpanel" aria-labelledby="tab-batch" hidden="until-found">
+                <div class="panel-body">
+                  <div class="code-header">
+                    <span class="code-label">Scan a target list concurrently</span>
+                    <span class="copy">
+                      <button
+                        type="button"
+                        class="copy-button"
+                        command="--copy"
+                        commandfor="code-batch"
+                        aria-label="Copy batch scan command"
+                      >
+                        <svg class="icon icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
+                          <path d="M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                        </svg>
+                        <svg class="icon icon-check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path d="M3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      </button>
+                      <span class="tip" role="status"></span>
+                    </span>
+                  </div>
+                  <pre class="code-pre" tabindex="0"><code id="code-batch">qaudit scan --targets-file targets.txt --concurrency 64</code></pre>
+                </div>
+              </div>
+
+              <div role="tabpanel" aria-labelledby="tab-cbom" hidden="until-found">
+                <div class="panel-body">
+                  <div class="code-header">
+                    <span class="code-label">Export CycloneDX CBOM in JSON or XML</span>
+                    <span class="copy">
+                      <button
+                        type="button"
+                        class="copy-button"
+                        command="--copy"
+                        commandfor="code-cbom"
+                        aria-label="Copy CycloneDX CBOM export commands"
+                      >
+                        <svg class="icon icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
+                          <path d="M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                        </svg>
+                        <svg class="icon icon-check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path d="M3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      </button>
+                      <span class="tip" role="status"></span>
+                    </span>
+                  </div>
+                  <pre class="code-pre" tabindex="0"><code id="code-cbom">qaudit scan example.com --format cbom17 -o cbom.json
+qaudit scan example.com --format cbom-xml -o cbom.xml</code></pre>
+                </div>
+              </div>
+
+              <div role="tabpanel" aria-labelledby="tab-mcp" hidden="until-found">
+                <div class="panel-body">
+                  <div class="code-header">
+                    <span class="code-label">Run as an MCP server or embed in Go</span>
+                    <span class="copy">
+                      <button
+                        type="button"
+                        class="copy-button"
+                        command="--copy"
+                        commandfor="code-mcp"
+                        aria-label="Copy MCP and Go library snippet"
+                      >
+                        <svg class="icon icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
+                          <path d="M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                        </svg>
+                        <svg class="icon icon-check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path d="M3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      </button>
+                      <span class="tip" role="status"></span>
+                    </span>
+                  </div>
+                  <pre class="code-pre" tabindex="0"><code id="code-mcp"># Start MCP server over stdio
+qaudit mcp --stdio
+
+// Embed in Go
+import (
+    "github.com/gofastercloud/qaudit/pkg/engine"
+    "github.com/gofastercloud/qaudit/pkg/governance"
+)
+
+scanner, _ := engine.NewScanner(engine.Config{})
+defer scanner.Close()
+res := scanner.ScanTarget(ctx, target)
+_ = governance.WriteCycloneDX17(os.Stdout, governance.CBOMOptions{}, res)</code></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="cbom-sample">
+            <div class="code-header">
+              <span class="code-label">Sample CycloneDX CBOM Output (JSON)</span>
+              <span class="copy">
+                <button
+                  type="button"
+                  class="copy-button"
+                  command="--copy"
+                  commandfor="cbom-json"
+                  aria-label="Copy sample CycloneDX CBOM JSON"
+                >
+                  <svg class="icon icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
+                    <path d="M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                  </svg>
+                  <svg class="icon icon-check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
+                <span class="tip" role="status"></span>
+              </span>
+            </div>
+            <pre class="code-pre" tabindex="0"><code id="cbom-json">{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "version": 1,
+  "metadata": {
+    "tools": {
+      "components": [
+        { "type": "application", "name": "qaudit" }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "proto-tls-example.com-443",
+      "name": "TLS 1.3",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": { "type": "tls", "version": "1.3" }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "alg-x25519mlkem768",
+      "name": "X25519MLKEM768",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 3
+        }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "cert-example.com-443",
+      "name": "CN=example.com",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "subjectName": "CN=example.com",
+          "notValidAfter": "2027-03-15T23:59:59Z"
+        }
+      }
+    }
+  ]
+}</code></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer id="reference" class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <img src="assets/qaudit-logo.svg" alt="qaudit" width="150" height="34" />
+          <p>
+            Open-source live Post-Quantum Cryptography scanner licensed under Apache 2.0.
+          </p>
+        </div>
+        <nav class="footer-links" aria-label="Reference links">
+          <ul>
+            <li>
+              <a href="https://github.com/gofastercloud/qaudit" target="_blank" rel="noopener noreferrer">
+                GitHub Repository
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://github.com/gofastercloud/qaudit/blob/main/docs/reference.md"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Documentation Reference
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://github.com/gofastercloud/qaudit/blob/main/SECURITY.md"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Security Policy
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://github.com/gofastercloud/qaudit/releases"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Releases
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://github.com/gofastercloud/qaudit/blob/main/LICENSE"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Apache 2.0 Licence
+              </a>
+            </li>
+          </ul>
+        </nav>
       </div>
-
-      <dl class="attributions-list">
-        <div>
-          <dt>FoxIO JA4+ Isolation</dt>
-          <dd>
-            FoxIO JA4+ (JA4S/JA4X, FoxIO License 1.1 non-commercial) is disabled at compile time in default Apache-2.0 builds (<code>JA4PlusEnabled = false</code>) and isolated behind <code>-tags ja4plus_noncommercial</code>.
-          </dd>
-        </div>
-        <div>
-          <dt>IPinfo Geolocation &amp; ASN (CC-BY-SA 4.0)</dt>
-          <dd>
-            IP address data powered by IPinfo (<a href="https://ipinfo.io" target="_blank" rel="noopener noreferrer">https://ipinfo.io</a>).
-          </dd>
-        </div>
-        <div>
-          <dt>FIRST.org EPSS</dt>
-          <dd>
-            Exploitability data includes EPSS scores by FIRST.org: see <a href="https://www.first.org/epss" target="_blank" rel="noopener noreferrer">https://www.first.org/epss</a>.
-          </dd>
-        </div>
-        <div>
-          <dt>JARM, HASSH &amp; Nmap NSE Separation</dt>
-          <dd>
-            Salesforce JARM and HASSH are BSD-3-Clause. <code>integrations/nmap/qaudit.nse</code> is a standalone Apache-2.0 Lua script with zero Nmap code or headers bundled.
-          </dd>
-        </div>
-      </dl>
-    </div>
-  </footer>
-
-  <!-- Native Modal Detail Inspector for Wire Probes & Forge Personas -->
-  <dialog id="detail-dialog" closedby="any" aria-labelledby="dialog-title">
-    <div class="dialog-frame">
-      <header class="dialog-header">
-        <h2 id="dialog-title">Inspector</h2>
-        <form method="dialog">
-          <button type="submit" class="drawer-close" autofocus>Close</button>
-        </form>
-      </header>
-      <div id="dialog-body" class="dialog-body"></div>
-    </div>
-  </dialog>
-
-  <div id="live-announcer" class="visually-hidden" aria-live="polite"></div>
-</body>
+    </footer>
+  </body>
 </html>
