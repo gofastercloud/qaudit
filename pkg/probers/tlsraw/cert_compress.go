@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	HandshakeCompressedCertificate uint8 = 25
+	HandshakeCompressedCertificate uint8  = 25
 	ExtCompressCertificate         uint16 = 0x001B
 
 	CertCompressZlib   uint16 = 1

@@ -31,7 +31,7 @@ type ComponentCoord struct {
 }
 
 var (
-	reOpenSSH = regexp.MustCompile(`OpenSSH_([0-9]+\.[0-9]+(?:p[0-9]+)?)`)
+	reOpenSSH  = regexp.MustCompile(`OpenSSH_([0-9]+\.[0-9]+(?:p[0-9]+)?)`)
 	reDropbear = regexp.MustCompile(`dropbear_([0-9]+\.[0-9]+)`)
 	reOpenSSL  = regexp.MustCompile(`OpenSSL[/ _]([0-9]+\.[0-9]+\.[0-9]+[a-z]*)`)
 )

@@ -10,16 +10,16 @@ import (
 
 // CVE5AffectedRange captures one normalized affected version range from cvelistV5 CNA.
 type CVE5AffectedRange struct {
-	Vendor      string
-	Product     string
-	Ecosystem   string
-	CPEs        []string
-	MinVersion  string
-	MaxVersion  string
-	MinIncl     bool
-	MaxIncl     bool
-	FixedVer    string
-	DistroHint  string
+	Vendor     string
+	Product    string
+	Ecosystem  string
+	CPEs       []string
+	MinVersion string
+	MaxVersion string
+	MinIncl    bool
+	MaxIncl    bool
+	FixedVer   string
+	DistroHint string
 }
 
 // CVE5Record holds parsed CVE JSON 5.x metadata, affected ranges, CWEs, and CISA-ADP SSVC.

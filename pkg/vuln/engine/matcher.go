@@ -30,10 +30,10 @@ type bannerCacheKey struct {
 // Matcher implements vuln.Correlator and engine.VulnCorrelator with zero network I/O
 // and a per-(Product, RawBanner) memoization cache.
 type Matcher struct {
-	qdb       *compiler.QDBReader
-	memoMu    sync.RWMutex
-	memo      map[bannerCacheKey][]model.VulnFinding
-	nowFn     func() time.Time
+	qdb    *compiler.QDBReader
+	memoMu sync.RWMutex
+	memo   map[bannerCacheKey][]model.VulnFinding
+	nowFn  func() time.Time
 }
 
 // OpenQDBFile opens vulndb.qdb from disk and initializes a Matcher.

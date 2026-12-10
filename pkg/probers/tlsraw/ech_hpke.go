@@ -11,7 +11,7 @@ import (
 const (
 	HPKEKEMDHKEMP256           uint16 = 0x0010
 	HPKEKEMDHKEMP384           uint16 = 0x0011
-	HPKEKEMDHKEMX25519          uint16 = 0x0020
+	HPKEKEMDHKEMX25519         uint16 = 0x0020
 	HPKEKEMX25519Kyber768Draft uint16 = 0x0030 // Obsolete draft
 	HPKEKEMMLKEM512            uint16 = 0x0040
 	HPKEKEMMLKEM768            uint16 = 0x0041
