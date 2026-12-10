@@ -9,15 +9,15 @@ Static configuration files and port checks do not show what a listener actually 
 | Group | Endpoint | Protocol | Default Port | Wire behaviour |
 | :--- | :--- | :--- | :--- | :--- |
 | `ipsec` | `ipsec-ikev2-pqc` | IKEv2 | 18440 (`500` standard) | IKEv2 RFC 9370 ADDKE1 ML-KEM-1024 + ECP-384 + RFC 7383 fragmentation |
-| `ipsec` | `ipsec-ikev2-classical` | IKEv2 | 18441 (`500` standard) | Classical IKEv2 (MODP-1024/3DES/SHA1) + IKEv1 Aggressive Mode + NAT-T 4500 |
-| `ipsec` | `vpn-dtls` | DTLS | 18442 (`4433` standard) | DTLS 1.2 responder enforcing HelloVerifyRequest cookie exchange |
+| `ipsec` | `ipsec-ikev2-classical` | IKEv2 | 18441 (`4500` standard) | Classical IKEv2 (MODP-1024/3DES/SHA1) + IKEv1 Aggressive Mode + NAT-T 4500 |
+| `ipsec` | `vpn-dtls` | DTLS | 18442 (`443` standard) | DTLS 1.2 responder enforcing HelloVerifyRequest cookie exchange |
 | `wireguard` | `wireguard-stealth` | UDP | 18443 (`51820` standard) | Unauthenticated UDP packets are silently dropped by design |
-| `ieee20305` | `ieee20305-der-mtls` | TLS (mTLS) | 18444 (`8443` standard) | IEEE 2030.5 mTLS ECDSA P-256 with RFC 4108 `hardwareModuleName` SAN |
+| `ieee20305` | `ieee20305-der-mtls` | TLS (mTLS) | 18444 (`443` standard) | IEEE 2030.5 mTLS ECDSA P-256 with RFC 4108 `hardwareModuleName` SAN |
 | `gateway` | `gateway-pqc-tls13` | TLS 1.3 | 18445 (`443` standard) | Modern TLS 1.3 gateway preferring `X25519MLKEM768` with a 30-day P-384 cert |
 | `ssh` | `ssh-bastion-pqc` | SSH | 18446 (`22` standard) | OpenSSH 9.9p1 with `mlkem768x25519-sha256`, `sntrup761`, and strict KEX |
 | `ssh` | `ssh-bastion-classical` | SSH | 18447 (`22` standard) | OpenSSH 8.9p1 classical-only KEX, deprecated SHA-1, Terrapin vulnerable |
 | `quic` | `edge-quic-pqc` | QUIC | 18448 (`443` standard) | Pure-Go QUIC v1/v2 Initial responder with `X25519MLKEM768` key share |
-| `starttls` | `mail-starttls-smtp` | SMTP STARTTLS | 18449 (`25` standard) | ESMTP STARTTLS upgrading to TLS 1.3 `X25519MLKEM768` |
+| `starttls` | `mail-starttls-smtp` | SMTP STARTTLS | 18449 (`587` standard) | ESMTP STARTTLS upgrading to TLS 1.3 `X25519MLKEM768` |
 | `starttls` | `dir-starttls-ldap` | LDAP StartTLS | 18450 (`389` standard) | RFC 4511 LDAP StartTLS upgrading to TLS 1.2 classical ECDHE-ECDSA |
 | `legacy` | `legacy-tls10-expiring` | TLS 1.0 | 18451 (`443` standard) | Legacy TLS 1.0 static RSA CBC responder with a 5-day expiring cert |
 
