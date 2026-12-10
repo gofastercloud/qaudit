@@ -2,7 +2,9 @@
 
 # qaudit
 
-`qaudit` is an open-source network scanner that tests live endpoints to see what cryptography they actually negotiate on the wire, including post-quantum key exchange. It produces terminal summaries and standardised OWASP CycloneDX Cryptography Bills of Materials (CBOM) from a single static binary, Go library, or MCP server.
+`qaudit` (`v0.4.0`) is an ultra-fast, lightweight, single-binary (`CGO_ENABLED=0`, `12.57 MiB` static binary, `GOFIPS140=v1.0.0` compatible) multi-protocol post-quantum (PQC) and traditional cryptographic wire analyser and lossless OWASP CycloneDX 1.7.2 CBOM producer. It also exports OASIS SARIF 2.1.0, OpenVEX, NDJSON, and terminal tables, and runs as a CLI, embeddable Go library, local self-hosted web UI, daemon API, or MCP server.
+
+Documentation and release overview: [https://gofastercloud.github.io/qaudit/](https://gofastercloud.github.io/qaudit/)
 
 ## The problem
 
@@ -10,18 +12,35 @@ Attackers can record encrypted traffic today and decrypt it later once quantum c
 
 Software Bills of Materials (SBOMs) and configuration spreadsheets show which cryptographic libraries are installed on a host, never what a load balancer, reverse proxy, or TLS terminator actually negotiates with clients. Middleboxes can strip post-quantum key shares, legacy fallback listeners can stay open, and certificates can share keys across endpoints without appearing in static inventories. `qaudit` measures live endpoints directly so security teams work from observed wire behaviour.
 
-## What qaudit does
+## Speed and orchestration (`v0.4.0`)
 
-- Detects hybrid and pure post-quantum key agreement across TLS, QUIC, DTLS, SSH, and IKEv2, alongside classical fallback behaviour and middlebox downgrade or drop issues.
-- Flags deprecated protocol versions, weak or non-AEAD ciphers, certificate expiry, broken chains, and cross-endpoint key reuse across network services including DNS cryptographic records and STARTTLS framing.
-- Generates OWASP CycloneDX CBOM in JSON and XML, SARIF, OpenVEX, NDJSON, and terminal tables, plus CBOM diffing to catch cryptographic drift between snapshots.
-- Runs as a single CLI binary, an embeddable Go library, a local self-hosted web interface, a daemon API, or an MCP server for AI assistants.
+`qaudit` sends minimal, purpose-built protocol handshakes instead of spinning up full client stacks or browser engines. Every probe is non-authenticating and non-intrusive, keeping scans safe against production infrastructure without credentials or exploitation.
 
-`qaudit` is continuously verified against an automated suite of real-world server configurations.
+- **Zero-target short-circuit:** Empty or zero-resolved target runs short-circuit in `<50 ms` (`5.37 ms` measured median).
+- **Two-stage equivalence-class coalescing (`--coalesce` / `--no-coalesce`):** Enabled automatically for 10 or more targets (or forced on/off explicitly). Stage 1 probes a lightweight equivalence key (IP, TLS version, cipher, ALPN, leaf certificate fingerprint) and Stage 2 runs full multi-wave probing only on unique anchors, cloning results and tagging `qaudit:scan:coalesced_from` on siblings. On 20 equivalent endpoints, this delivers an `11.29x` wall speedup (`377.8 ms` down to `33.5 ms`) and `20x` probe reduction (`19` coalesced hits).
+- **O(K) batch-rejection cipher enumeration:** Enumerates up to `64` cipher suites per ClientHello instead of one TCP handshake per suite, paired with a 1-flight cipher preference check.
+- **Zero-alloc wire framing and TTY feedback:** `sync.Pool` `16 KiB` wire buffers eliminate per-connection heap churn, an auto-TTY progress bar reports live progress (disabled with `--quiet` / `-q` or `NO_COLOR`), and `qaudit:telemetry:*` CBOM properties record exact phase timings (`resolve_ms`, `coalesce_ms`, `probe_ms`, `cbom_emit_ms`, `total_ms`, `p50_handshake_ms`, `p95_handshake_ms`, `coalesced_hits`).
 
-## Why it is fast
+## Full 7-protocol coverage
 
-`qaudit` sends minimal, purpose-built protocol handshakes instead of spinning up full client stacks or browser engines. High Go concurrency keeps memory usage low across large target lists, and every probe is non-authenticating and non-intrusive so scans remain safe against production infrastructure without credentials or exploitation.
+- **TLS 1.3 (RFC 9846) and PQC:** Hybrid and pure ML-KEM key agreement, obsolete draft Kyber detection (`DEPRECATED_DRAFT_PQC`), jumbo ClientHello MTU middlebox drop detection (`QAUDIT-PQC-MTU-001`), HelloRetryRequest (HRR) PQC downgrade checks, `compress_certificate` (RFC 8879), and Encrypted Client Hello (ECH).
+- **Traditional SSL/TLS parity:** SSLv2/v3 through TLS 1.2 enumeration with safe pre-auth checks for Heartbleed, CCS Injection, ROBOT, and Ticketbleed, gated by `--gentle` and `--skip-vulns`.
+- **Modern X.509 and PKI:** RFC 10073 Composite ML-DSA decomposition (`combiner` + `dependsOn`), CA/B Forum SC-081v3 certificate lifetime checks (`CAB-SC081V3-LIFETIME-GT-200D`, `CAB-SC081V3-LIFETIME-GT-100D`, `CAB-SC081V3-LIFETIME-GT-47D`), OCSP Must-Staple, SCTs, SSRF-guarded AIA chasing (`--aia-chase`), cross-endpoint SPKI key reuse, and IEEE 2030.5 / CSIP-AUS device certificate inspection (`0xC0AE` CCM-8).
+- **QUIC and DTLS:** QUIC v1/v2 with Alt-Svc `h3` UDP blackhole detection (`QAUDIT-QUIC-BLACKHOLE-001`), plus DTLS 1.2/1.3 fragmented PQC handshake probing.
+- **SSH:** RFC 10042 and RFC 9941 PQ-Strict vs Hybrid-Permissive KEX posture, composite host keys, SSH-1 fallback, and Terrapin (`CVE-2023-48795`) detection.
+- **IKEv2 and IKEv1:** UDP/500, UDP/4500, RFC 9329 TCP/4500 encapsulation, RFC 9370 ML-KEM ADDKE negotiation, RFC 8784 Post-quantum Preshared Keys (PPK), and IKEv1 Aggressive Mode / weak DH group checks.
+- **STARTTLS and legacy cleartext:** PostgreSQL, MySQL, SMTP, IMAP, POP3, FTP, and LDAP STARTTLS upgrades plus unencrypted cleartext listener flagging (`qaudit:transport:legacy_or_cleartext`).
+
+## Local-lab benchmark (`v0.4.0`)
+
+Measured on a `CGO_ENABLED=0` static build (`v0.4.0`) against the local multi-protocol test lab:
+
+| Benchmark | Measured Result | Notes |
+| --- | --- | --- |
+| Static binary size | `12.57 MiB` | `CGO_ENABLED=0`, `GOFIPS140=v1.0.0` compatible |
+| Zero-target short-circuit | `5.37 ms` | Median wall time (`<50 ms` budget) |
+| 11-persona multi-protocol lab scan | `633.7 ms` | `p50=13 ms` handshake latency, `48` CBOM 1.7.2 components |
+| 20-endpoint coalescing (`--coalesce`) | `33.5 ms` vs `377.8 ms` | `11.29x` wall speedup, `19` coalesced hits (`20x` probe reduction) |
 
 ## Install
 
@@ -43,7 +62,7 @@ make build
 
 ## Usage
 
-### 1. Single endpoint
+### 1. Single endpoint and service discovery
 
 Scan a single HTTPS endpoint on port 443 and print a terminal summary:
 
@@ -58,12 +77,24 @@ TARGET           PROTO  SERVICE  NEGOTIATED               FINDINGS  VULNS  MAX_S
 example.com:443  tls    https    TLS 1.3 X25519MLKEM768   0         0      INFO
 ```
 
-### 2. Batch target list
-
-Scan a newline-delimited file of hostnames, IPs, CIDRs, or URIs with higher concurrency:
+Enable `--discover` to probe a curated port list (including web TLS ports `443, 8443, 9443, 4443` and DNS `HTTPS`/`SVCB` `port=` hints, SSH `22`, databases, mail, LDAP, QUIC, and IKEv2):
 
 ```sh
-qaudit scan --targets-file targets.txt --concurrency 64
+qaudit scan --discover example.com
+```
+
+### 2. Batch target list and coalescing
+
+Scan a newline-delimited file of hostnames, IPs, CIDRs, or URIs with two-stage coalescing and fast cryptographic-only mode (`--skip-vulns`):
+
+```sh
+qaudit scan --targets-file targets.txt --concurrency 64 --coalesce --skip-vulns
+```
+
+Force-disable coalescing when every target must be probed independently:
+
+```sh
+qaudit scan --targets-file targets.txt --no-coalesce
 ```
 
 You can also pass multiple targets or CIDR ranges directly as positional arguments:
@@ -72,13 +103,23 @@ You can also pass multiple targets or CIDR ranges directly as positional argumen
 qaudit scan 192.0.2.0/28 ssh://bastion.example.com:22 quic://edge.example.com:443
 ```
 
-### 3. CycloneDX CBOM export
+### 3. CycloneDX 1.7.2 CBOM export and stateless push
 
-Generate an OWASP CycloneDX 1.7 CBOM in JSON or XML:
+Generate a lossless OWASP CycloneDX 1.7.2 CBOM in JSON or XML:
 
 ```sh
 qaudit scan example.com --format cbom17 -o cbom.json
 qaudit scan example.com --format cbom-xml -o cbom.xml
+```
+
+Push the generated CycloneDX 1.7.2 CBOM statelessly to an HTTPS ingestion endpoint using a bearer token from an environment variable and optional custom headers:
+
+```sh
+export QAUDIT_PUSH_TOKEN="your-bearer-token"
+qaudit scan example.com --format cbom17 \
+  --push-cbom https://ingest.example.com/v1/cbom \
+  --push-token-env QAUDIT_PUSH_TOKEN \
+  --push-header "X-Environment: production"
 ```
 
 Sample JSON CBOM excerpt:
@@ -100,7 +141,8 @@ Sample JSON CBOM excerpt:
         }
       },
       "properties": [
-        { "name": "qaudit:pqc:negotiated_group", "value": "X25519MLKEM768" }
+        { "name": "qaudit:pqc:negotiated_group", "value": "X25519MLKEM768" },
+        { "name": "qaudit:pqc:hybrid_kex_negotiated", "value": "true" }
       ]
     }
   ]
@@ -146,14 +188,14 @@ func main() {
 
 	targets, _ := engine.ExpandTargets(ctx, []string{"example.com"}, []uint16{443}, nil)
 	for res := range scanner.ScanAll(ctx, targets) {
-		_ = governance.WriteCycloneDX17(os.Stdout, governance.CBOMOptions{ToolVersion: "1.0.0"}, res)
+		_ = governance.WriteCycloneDX17(os.Stdout, governance.CBOMOptions{ToolVersion: "0.4.0"}, res)
 	}
 }
 ```
 
 ## Try the local test lab
 
-Spin up 12 live TLS, QUIC, DTLS, SSH, IKEv2, and STARTTLS endpoints on `127.0.0.1` and scan them in seconds:
+Spin up 12 live TLS, QUIC, DTLS, SSH, IKEv2, and STARTTLS endpoints on `127.0.0.1` and scan them in under a second:
 
 ```sh
 go run ./lab/cmd/qaudit-lab --port-base 18440 --write-targets /tmp/lab-targets.txt
@@ -177,7 +219,7 @@ TARGET           PROTO  SERVICE                  NEGOTIATED                     
 127.0.0.1:18440  ikev2  vpn-ikev2                IKEv2 ECP-384(DH20) + ADDKE-ML-KEM-1024                          0         0      INFO
 ```
 
-Docker Compose (`172.28.0.0/28` subnet) and microVM launchers (Lima on macOS, Firecracker on Linux KVM) are also included. See [lab/README.md](lab/README.md) for the full topology, endpoint table, and CycloneDX 1.7 CBOM walk-through.
+Docker Compose (`172.28.0.0/28` subnet) and microVM launchers (Lima on macOS, Firecracker on Linux KVM) are also included. See [lab/README.md](lab/README.md) for the full topology, endpoint table, and CycloneDX 1.7.2 CBOM walk-through.
 
 ## Integrations
 
@@ -196,6 +238,7 @@ See [Security tooling integrations](docs/reference.md#8-security-tooling-integra
 
 ## Documentation
 
+- [Changelog](CHANGELOG.md)
 - [Local multi-protocol test lab](lab/README.md)
 - [CLI, daemon, CBOM schema, and API reference](docs/reference.md)
 - [Architecture overview](docs/ARCHITECTURE.md)
