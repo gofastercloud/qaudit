@@ -179,6 +179,21 @@ TARGET           PROTO  SERVICE                  NEGOTIATED                     
 
 Docker Compose (`172.28.0.0/28` subnet) and microVM launchers (Lima on macOS, Firecracker on Linux KVM) are also included. See [lab/README.md](lab/README.md) for the full topology, endpoint table, and CycloneDX 1.7 CBOM walk-through.
 
+## Integrations
+
+`qaudit` integrates with existing security toolchains through standalone adapters in `integrations/`:
+
+- **Nmap NSE ([integrations/nmap/qaudit.nse](integrations/nmap/qaudit.nse))**: Runs non-authenticating post-quantum cryptography and cryptographic posture checks per open port via a local `qauditd` UNIX socket (`/run/qaudit.sock`) or direct CLI fallback:
+
+  ```sh
+  nmap -sV -p 22,443,500,8443 --script integrations/nmap/qaudit.nse <target>
+  ```
+
+- **Metasploit External Module ([integrations/metasploit/qaudit_compliance.go](integrations/metasploit/qaudit_compliance.go))**: Standalone JSON-RPC 2.0 auxiliary module (`make msf`) performing non-exploitative `check` and `run` posture scans over TLS, SSH, QUIC, and IKEv2 without authentication or exploitation.
+- **Burp Suite Montoya Extension ([integrations/burpsuite/](integrations/burpsuite/))**: Isolated Java 21 Gradle extension (`cd integrations/burpsuite && ./gradlew jar`, decoupled from core Go builds and releases) registering passive host TLS and PQC checks and a context-menu action backed by `qauditd` (`/api/v1/scans` or `/run/qaudit.sock`).
+
+See [Security tooling integrations](docs/reference.md#8-security-tooling-integrations) and [Integrations and control planes](docs/INTEGRATIONS.md) for options, configuration properties, and sample output.
+
 ## Documentation
 
 - [Local multi-protocol test lab](lab/README.md)
