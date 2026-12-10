@@ -23,12 +23,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CycloneDX/cyclonedx-go"
 	"github.com/gofastercloud/qaudit/pkg/governance"
 	"github.com/gofastercloud/qaudit/pkg/model"
 	"github.com/gofastercloud/qaudit/pkg/vuln/compiler"
 	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
-	"github.com/gofastercloud/secgraph-contracts/pkg/contracts"
 )
 
 func startMockTLSServerForCLI(t *testing.T) (string, string) {
@@ -267,21 +265,30 @@ func TestScanFormatsAndExitCodesAgainstLocalMocks(t *testing.T) {
 		t.Fatalf("expected 1 JSON scan result, err=%v out=%s", err, out)
 	}
 
-	// 2. Exit 0: table format + cbom17 + sarif + openvex + ndjson
-	for _, fmtName := range []string{"table", "ndjson", "cbom", "cbom17", "sarif", "openvex"} {
+	// 2. Exit 0: table format + cbom17 + cbom-xml + sarif + openvex + ndjson
+	for _, fmtName := range []string{"table", "ndjson", "cbom", "cbom17", "cbom-xml", "sarif", "openvex"} {
 		c, o, e := runTestCLI("scan", "--offline", "--format", fmtName, "--tlp", "GREEN", "https://"+tlsHost+":"+tlsPort)
 		if c != exitOK || strings.TrimSpace(o) == "" {
 			t.Fatalf("format %s failed: code=%d out=%q err=%q", fmtName, c, o, e)
 		}
+		if fmtName == "cbom-xml" && !strings.Contains(o, "<bom ") {
+			t.Fatalf("expected XML <bom> element for cbom-xml, got:\n%s", o)
+		}
 	}
 
-	// 3. Deprecated --policy/--compliance/--ism flags succeed with stderr hint
-	code, _, errOut = runTestCLI("scan", "--offline", "--policy", "cabf-2026", "https://"+tlsHost+":"+tlsPort)
-	if code != exitOK {
-		t.Fatalf("expected exit 0 on deprecated --policy, got %d (err=%s)", code, errOut)
+	// 3. --targets-file (-f) reads newline-separated targets, skipping blank lines and # comments
+	targetsPath := filepath.Join(t.TempDir(), "targets.txt")
+	targetsBody := "# comment\n\nhttps://" + tlsHost + ":" + tlsPort + "\n"
+	if err := os.WriteFile(targetsPath, []byte(targetsBody), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(errOut, "gridmap assess") {
-		t.Fatalf("expected gridmap assess hint in stderr, got %q", errOut)
+	code, out, errOut = runTestCLI("scan", "--offline", "-f", targetsPath, "--format", "json")
+	if code != exitOK {
+		t.Fatalf("expected exit 0 on --targets-file, got %d (err=%s)", code, errOut)
+	}
+	var fileResults []model.ScanResult
+	if err := json.Unmarshal([]byte(out), &fileResults); err != nil || len(fileResults) != 1 {
+		t.Fatalf("expected 1 JSON scan result from --targets-file, err=%v out=%s", err, out)
 	}
 
 	// 4. Exit 3: --fail-on-kev triggers against mock SSH + compiled QDB, and prints EPSS attribution
@@ -499,7 +506,8 @@ func TestScanHelpAndDiscoverAutoPolicy(t *testing.T) {
 	for _, needle := range []string{
 		"--discover",
 		"--discover-timeout",
-		"--entity-profile",
+		"--targets-file",
+		"cbom-xml",
 		"integrations/nmap/qaudit.nse",
 		"WireGuard",
 		"51820",
@@ -509,20 +517,16 @@ func TestScanHelpAndDiscoverAutoPolicy(t *testing.T) {
 		}
 	}
 
-	// Verify --policy/--compliance/--ism are accepted as deprecated no-ops without failing.
 	scanCmd := newScanCmd(ioStreams{in: strings.NewReader(""), out: &out, err: &errBuf})
 	if err := scanCmd.ParseFlags([]string{"--discover"}); err != nil {
 		t.Fatalf("ParseFlags(--discover) failed: %v", err)
-	}
-	if scanCmd.Flags().Changed("policy") {
-		t.Fatal("expected policy flag not to be marked Changed when only --discover is passed")
 	}
 	discVal, err := scanCmd.Flags().GetBool("discover")
 	if err != nil || !discVal {
 		t.Fatalf("expected --discover=true, got %v (err=%v)", discVal, err)
 	}
 
-	// Verify writeScanTable renders SERVICE and POLICIES columns.
+	// Verify writeScanTable renders SERVICE column and omits POLICIES.
 	var tbl bytes.Buffer
 	err = writeScanTable(&tbl, []model.ScanResult{
 		{
@@ -531,64 +535,29 @@ func TestScanHelpAndDiscoverAutoPolicy(t *testing.T) {
 				Role:    model.ServiceRoleVPNSSL,
 				Product: "Cisco AnyConnect",
 			},
-			EvaluatedPolicies: []string{"nist-ir-8547"},
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	tblStr := tbl.String()
-	for _, needle := range []string{"SERVICE", "POLICIES", "vpn-ssl (Cisco AnyConnect)", "nist-ir-8547"} {
+	for _, needle := range []string{"SERVICE", "vpn-ssl (Cisco AnyConnect)"} {
 		if !strings.Contains(tblStr, needle) {
 			t.Fatalf("expected %q in table output, got:\n%s", needle, tblStr)
 		}
 	}
+	if strings.Contains(tblStr, "POLICIES") {
+		t.Fatalf("unexpected POLICIES column in table output:\n%s", tblStr)
+	}
 }
 
-func TestEmitBridgeFlags(t *testing.T) {
-	var out, errBuf bytes.Buffer
-	err := execScan(context.Background(), []string{"example.com"}, scanFlags{
-		ports:          []int{443},
-		format:         "table",
-		emitFactBundle: filepath.Join(t.TempDir(), "bundle.json"),
-	}, ioStreams{in: strings.NewReader(""), out: &out, err: &errBuf})
-	if err == nil || !strings.Contains(err.Error(), "--emit-fact-bundle requires --entity-profile") {
-		t.Fatalf("expected --entity-profile requirement error, got: %v", err)
+func TestReadTargetsFileStdin(t *testing.T) {
+	stdin := strings.NewReader("# header comment\n\n  example.com  \n192.0.2.10:8443\n")
+	got, err := readTargetsFile("-", stdin)
+	if err != nil {
+		t.Fatalf("readTargetsFile(-) error = %v", err)
 	}
-
-	tmpDir := t.TempDir()
-	factsPath := filepath.Join(tmpDir, "facts.json")
-	bundlePath := filepath.Join(tmpDir, "bundle.json")
-
-	profile := contracts.EntityProfile{
-		SchemaVersion: contracts.SchemaVersion,
-		EntityID:      "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		SanctionsAndFOCI: contracts.SanctionsAndFOCI{
-			FOCIRiskTier: "NONE",
-		},
-	}
-	results := []model.ScanResult{
-		{
-			Target: model.Target{FQDN: "example.com", Port: 443, Transport: model.TransportTLS},
-			Transcript: model.ProtocolTranscript{
-				TLS: &model.TLSTranscript{
-					NegotiatedVersion: "TLS 1.3",
-					NegotiatedGroup:   "X25519MLKEM768",
-				},
-			},
-		},
-	}
-	if err := emitScanBridgeArtifacts(scanFlags{
-		emitCryptoFacts: factsPath,
-		emitFactBundle:  bundlePath,
-	}, cyclonedx.TLPClassification(""), profile, results); err != nil {
-		t.Fatalf("emitScanBridgeArtifacts() error = %v", err)
-	}
-
-	if _, err := os.Stat(factsPath); err != nil {
-		t.Fatalf("expected facts.json to exist: %v", err)
-	}
-	if _, err := os.Stat(bundlePath); err != nil {
-		t.Fatalf("expected bundle.json to exist: %v", err)
+	if len(got) != 2 || got[0] != "example.com" || got[1] != "192.0.2.10:8443" {
+		t.Fatalf("readTargetsFile(-) = %v, want [example.com 192.0.2.10:8443]", got)
 	}
 }

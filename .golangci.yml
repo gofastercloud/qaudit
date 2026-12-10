@@ -47,8 +47,6 @@ linters:
               desc: "pkg/transport must not depend on pkg/engine"
             - pkg: "github.com/gofastercloud/qaudit/pkg/probers"
               desc: "pkg/transport must not depend on pkg/probers"
-            - pkg: "github.com/gofastercloud/qaudit/pkg/policy"
-              desc: "pkg/transport must not depend on pkg/policy"
             - pkg: "github.com/gofastercloud/qaudit/pkg/governance"
               desc: "pkg/transport must not depend on pkg/governance"
         pkg-probers-dag:
@@ -57,20 +55,8 @@ linters:
           deny:
             - pkg: "github.com/gofastercloud/qaudit/pkg/engine"
               desc: "pkg/probers must not depend on pkg/engine"
-            - pkg: "github.com/gofastercloud/qaudit/pkg/policy"
-              desc: "pkg/probers must not depend on pkg/policy"
             - pkg: "github.com/gofastercloud/qaudit/pkg/governance"
               desc: "pkg/probers must not depend on pkg/governance"
-        pkg-policy-dag:
-          files:
-            - "**/pkg/policy/**/*.go"
-          deny:
-            - pkg: "github.com/gofastercloud/qaudit/pkg/engine"
-              desc: "pkg/policy must not depend on pkg/engine"
-            - pkg: "github.com/gofastercloud/qaudit/pkg/probers"
-              desc: "pkg/policy must not depend on pkg/probers"
-            - pkg: "github.com/gofastercloud/qaudit/pkg/transport"
-              desc: "pkg/policy must not depend on pkg/transport"
         pkg-vuln-dag:
           files:
             - "**/pkg/vuln/**/*.go"

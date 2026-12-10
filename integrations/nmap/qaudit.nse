@@ -1,5 +1,5 @@
--- qaudit.nse — Standalone Nmap NSE script delegating Five Eyes PQC & CISA KEV
--- compliance auditing to a local qauditd UNIX socket or the qaudit CLI.
+-- qaudit.nse: Standalone Nmap NSE script delegating PQC & CISA KEV
+-- cryptographic posture scanning to a local qauditd UNIX socket or the qaudit CLI.
 -- License: Apache-2.0 (zero Nmap source code or headers bundled).
 
 local json = require "json"
@@ -9,20 +9,17 @@ local stdnse = require "stdnse"
 
 description = [[
 Queries a local qauditd UNIX domain socket (/run/qaudit.sock) via JSON-RPC 2.0
-or falls back to `qaudit scan --format json <target>:<port>` to audit endpoints
+or falls back to `qaudit scan --format json <target>:<port>` to inspect endpoints
 for Post-Quantum Cryptography (RFC 10024 ML-KEM, ML-DSA, RFC 9370 IKEv2 ADDKE),
-Five Eyes compliance (NIST IR 8547, NSA CNSA 2.0, ASD ISM-1917, UK NCSC, CCCS
-ITSM.40.001, NZISM), CA/B Forum 2026, and CISA KEV / VEX vulnerability status.
+TLS/SSH/QUIC/IKEv2 cryptographic posture, and CISA KEV / VEX vulnerability status.
 ]]
 
 ---
 -- @usage
 -- nmap -sV -p 22,443,500,8443 --script qaudit <target>
--- nmap -p 443 --script qaudit --script-args 'qaudit.policies="nist-ir-8547,nsa-cnsa-2.0,asd-ism-2030"' <target>
 --
 -- @args qaudit.sock     Path to qauditd JSON-RPC UNIX socket (default: /run/qaudit.sock).
 -- @args qaudit.bin      Path to qaudit CLI binary (default: qaudit).
--- @args qaudit.policies Comma-separated policy list (default: all Five Eyes + CA/B 2026 + Chrome 164).
 -- @args qaudit.offline  Set to "true" to pass offline=true in JSON-RPC / --offline to CLI.
 --
 -- @output
@@ -32,10 +29,8 @@ ITSM.40.001, NZISM), CA/B Forum 2026, and CISA KEV / VEX vulnerability status.
 -- |   Target: 192.0.2.10:443 (tls)
 -- |   Handshake: TLS 1.3 | Cipher: TLS_AES_256_GCM_SHA384 | Group: X25519MLKEM768
 -- |   PQC Readiness: groups=[X25519MLKEM768] pure_mlkem=[] mldsa_sigs=[]
--- |   Five Eyes PQC Compliance:
--- |     [MEDIUM] CNSA2-MLKEM-1024 (nsa-cnsa-2.0): Endpoint does not negotiate CNSA 2.0 ML-KEM-1024 (sunset: 2030-12-31)
 -- |   CISA KEV & Vulnerabilities: none
--- |_  Summary: findings=1 max_severity=MEDIUM kev=0
+-- |_  Summary: findings=0 max_severity=INFO kev=0
 
 author = "qaudit Contributors"
 license = "Apache-2.0"
@@ -43,16 +38,6 @@ categories = {"safe", "discovery", "version"}
 
 local DEFAULT_SOCK = "/run/qaudit.sock"
 local DEFAULT_BIN = "qaudit"
-local DEFAULT_POLICIES = {
-  "cabf-2026",
-  "chrome-164",
-  "nist-ir-8547",
-  "nsa-cnsa-2.0",
-  "asd-ism-2030",
-  "uk-ncsc-2035",
-  "canada-itsm-40-001",
-  "nzism-pqc",
-}
 
 local CRYPTO_PORT_RULE = shortport.port_or_service(
   {21, 22, 25, 110, 143, 389, 443, 465, 500, 587, 636, 853, 993, 995, 3306, 3389, 4500, 5222, 5432, 8443},
@@ -218,7 +203,7 @@ local function query_unix_socket(sock_path, target_arg, port_num, policies, offl
   return decoded.result, nil
 end
 
-local function query_cli_fallback(bin_path, host_port_arg, scheme_target, policies, offline)
+local function query_cli_fallback(bin_path, host_port_arg, scheme_target, offline)
   if not is_safe_token(bin_path, "^[A-Za-z0-9%./_%-]+$") then
     return nil, "invalid qaudit.bin path"
   end
@@ -228,12 +213,10 @@ local function query_cli_fallback(bin_path, host_port_arg, scheme_target, polici
   end
 
   local out_file = os.tmpname()
-  local policy_flag = table.concat(policies, ",")
   local offline_flag = offline and " --offline" or ""
   local cmd = string.format(
-    "%s scan --format json --policy %s%s %s > %s 2>/dev/null",
+    "%s scan --format json%s %s > %s 2>/dev/null",
     shell_quote(bin_path),
-    shell_quote(policy_flag),
     offline_flag,
     shell_quote(target_arg),
     shell_quote(out_file)
@@ -334,33 +317,23 @@ local function format_scan_result(res, source_label)
     out["PQC Readiness"] = string.format("addke_mlkem=[%s]", join_list(i.addke_mlkem_supported))
   end
 
-  local five_eyes = {}
-  local other_findings = {}
+  local findings_lines = {}
   if type(res.findings) == "table" then
     for _, f in ipairs(res.findings) do
       local line = string.format(
-        "[%s] %s (%s): %s%s",
+        "[%s] %s: %s",
         tostring(f.severity or "INFO"),
         tostring(f.rule_id or "RULE"),
-        tostring(f.policy or "policy"),
-        tostring(f.title or ""),
-        (f.sunset_date and f.sunset_date ~= "" and (" [sunset: " .. f.sunset_date .. "]")) or ""
+        tostring(f.title or "")
       )
-      if is_five_eyes_policy(f.policy) then
-        table.insert(five_eyes, line)
-      else
-        table.insert(other_findings, line)
-      end
+      table.insert(findings_lines, line)
     end
   end
 
-  if #five_eyes > 0 then
-    out["Five Eyes PQC Compliance"] = five_eyes
+  if #findings_lines > 0 then
+    out["Findings"] = findings_lines
   else
-    out["Five Eyes PQC Compliance"] = "PASS (0 Five Eyes findings)"
-  end
-  if #other_findings > 0 then
-    out["Protocol & CA/B Findings"] = other_findings
+    out["Findings"] = "none"
   end
 
   local kev_count = 0
@@ -414,16 +387,15 @@ action = function(host, port)
 
   local sock_path = stdnse.get_script_args("qaudit.sock") or DEFAULT_SOCK
   local bin_path = stdnse.get_script_args("qaudit.bin") or DEFAULT_BIN
-  local policies = split_policies(stdnse.get_script_args("qaudit.policies"))
   local offline_arg = stdnse.get_script_args("qaudit.offline")
   local offline = (offline_arg == "true" or offline_arg == "1")
 
-  local res, sock_err = query_unix_socket(sock_path, scheme_target, port_num, policies, offline)
+  local res, sock_err = query_unix_socket(sock_path, scheme_target, port_num, {}, offline)
   if res then
     return format_scan_result(res, "unix:" .. sock_path)
   end
 
-  local cli_res, cli_err = query_cli_fallback(bin_path, host_port, scheme_target, policies, offline)
+  local cli_res, cli_err = query_cli_fallback(bin_path, host_port, scheme_target, offline)
   if cli_res then
     return format_scan_result(cli_res, "cli:" .. bin_path)
   end

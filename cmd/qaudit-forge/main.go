@@ -51,7 +51,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, `qaudit-forge — Synthetic Ground-Truth Cyber-Range & MicroVM Orchestrator
+	fmt.Fprintln(os.Stderr, `qaudit-forge: Automated verification harness for server TLS, SSH, QUIC, and PQC configurations
 Commands:
   serve    Launch loopback/IP_FREEBIND multi-persona range + signed manifest.truth.json
   verify   Boot synthetic + delta range, scan all personas with qaudit engine, verify 100% recall & 0% FP

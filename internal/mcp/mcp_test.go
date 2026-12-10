@@ -23,9 +23,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/gofastercloud/secgraph-contracts/pkg/contracts"
-	"github.com/gofastercloud/secgraph-contracts/pkg/validate"
 )
 
 func startLocalSelfSignedTLSServer(t *testing.T, cn string) (string, uint16) {
@@ -254,7 +251,7 @@ func TestStatelessHTTPDiscoverToolsCallAndResourceLink(t *testing.T) {
 		}
 	}
 
-	// 4. tools/list verifying ONLY the 3 focused sensor tools are exposed.
+	// 4. tools/list verifying ONLY the 2 focused sensor tools are exposed.
 	_, listBody := postMCP(withMeta("tools/list", nil, 2, "2026-07-28"), "2026-07-28")
 	var listRPC struct {
 		Result struct {
@@ -266,10 +263,11 @@ func TestStatelessHTTPDiscoverToolsCallAndResourceLink(t *testing.T) {
 	if err := json.Unmarshal([]byte(listBody), &listRPC); err != nil {
 		t.Fatalf("unmarshal tools/list: %v (%s)", err, listBody)
 	}
-	if len(listRPC.Result.Tools) != 3 {
-		t.Fatalf("expected exactly 3 MCP tools, got %d: %+v", len(listRPC.Result.Tools), listRPC.Result.Tools)
+	if len(listRPC.Result.Tools) != 2 {
+		t.Fatalf("expected exactly 2 MCP tools, got %d: %+v", len(listRPC.Result.Tools), listRPC.Result.Tools)
 	}
 	for _, removed := range []string{
+		"scan_entity_profile",
 		"qaudit_ct_discover", "qaudit_enrich_ip", "qaudit_explain_rule",
 		"qaudit_generate_policy", "qaudit_check_ari", "qaudit_diff_cbom",
 		"qaudit_db_status", "qaudit_sweep_estate", "qaudit_scan_target",
@@ -306,8 +304,8 @@ func TestStatelessHTTPDiscoverToolsCallAndResourceLink(t *testing.T) {
 	if scOut.CBOMSerialNumber == "" {
 		t.Fatalf("expected non-empty CBOMSerialNumber")
 	}
-	if scOut.CryptoPostureFacts.MinTLSVersion != "1.3" {
-		t.Fatalf("expected MinTLSVersion=1.3, got %q", scOut.CryptoPostureFacts.MinTLSVersion)
+	if scOut.PostureSummary.MinTLSVersion != "1.3" {
+		t.Fatalf("expected MinTLSVersion=1.3, got %q", scOut.PostureSummary.MinTLSVersion)
 	}
 	if len(scOut.ResourceLinks) == 0 {
 		t.Fatalf("expected resource links in structuredContent: %+v", scOut)
@@ -318,113 +316,60 @@ func TestStatelessHTTPDiscoverToolsCallAndResourceLink(t *testing.T) {
 		t.Fatalf("expected CycloneDX content from %s, got %s", cbomURI, readResBody)
 	}
 
-	// 6. summarize_cbom_facts by scan_id.
+	// 6. summarize_cbom by scan_id.
 	_, sumBody := postMCP(withMeta("tools/call", map[string]any{
-		"name":      "summarize_cbom_facts",
+		"name":      "summarize_cbom",
 		"arguments": map[string]any{"scan_id": scOut.ScanID},
 	}, 7, "2025-11-25"), "2025-11-25")
 	var rpcSum struct {
 		Result struct {
-			StructuredContent SummarizeCBOMFactsOutput `json:"structuredContent"`
+			StructuredContent SummarizeCBOMOutput `json:"structuredContent"`
 		} `json:"result"`
 	}
 	if err := json.Unmarshal([]byte(sumBody), &rpcSum); err != nil {
-		t.Fatalf("unmarshal summarize_cbom_facts: %v (%s)", err, sumBody)
+		t.Fatalf("unmarshal summarize_cbom: %v (%s)", err, sumBody)
 	}
-	if rpcSum.Result.StructuredContent.CryptoPostureFacts.CBOMSerialNumber != scOut.CBOMSerialNumber {
-		t.Fatalf("summarize_cbom_facts serial = %q, want %q",
-			rpcSum.Result.StructuredContent.CryptoPostureFacts.CBOMSerialNumber, scOut.CBOMSerialNumber)
+	if rpcSum.Result.StructuredContent.PostureSummary.CBOMSerialNumber != scOut.CBOMSerialNumber {
+		t.Fatalf("summarize_cbom serial = %q, want %q",
+			rpcSum.Result.StructuredContent.PostureSummary.CBOMSerialNumber, scOut.CBOMSerialNumber)
 	}
 }
 
-func TestMCPScanEntityProfileAndScopeEnforcement(t *testing.T) {
-	host, port := startLocalSelfSignedTLSServer(t, "entity.example.test")
-
-	profile := contracts.EntityProfile{
-		SchemaVersion: contracts.SchemaVersion,
-		EntityID:      "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		AustralianRegistration: contracts.AustralianRegistration{
-			ABN:        "51824753556",
-			LegalName:  "Test Utility Pty Ltd",
-			EntityType: "PTY_LTD",
-			State:      "NSW",
-			Postcode:   "2000",
-		},
-		CorporateHierarchy: []contracts.CorporateHierarchyNode{},
-		SanctionsAndFOCI: contracts.SanctionsAndFOCI{
-			MatchedListRefs:       []string{},
-			UltimateParentCountry: "AU",
-			FOCIRiskTier:          "NONE",
-			FOCITriggers:          []string{},
-		},
-		DigitalFootprint: contracts.DigitalFootprint{
-			VerifiedDomains: []contracts.VerifiedDomain{},
-			Endpoints: []contracts.DiscoveredEndpoint{
-				{
-					FQDN:               host,
-					IP:                 host,
-					Port:               int(port),
-					ServiceRole:        "DER_CSIP_GATEWAY",
-					HostingCountryISO2: "AU",
-					DiscoverySource:    "CT_LIVE",
-				},
-			},
-		},
-	}
-	profileRaw, err := json.Marshal(profile)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestMCPSummarizeCBOMWithJSONAndScopeEnforcement(t *testing.T) {
+	host, port := startLocalSelfSignedTLSServer(t, "endpoint.example.test")
 
 	// 1. SSRF enforcement: private IP must be rejected when AllowPrivate=false.
 	blockedSrv := NewServer(Config{Scope: &ScopePolicy{AllowPrivate: false}})
-	if _, _, err := blockedSrv.handleScanEntityProfile(context.Background(), nil, ScanEntityProfileInput{
-		EntityProfileJSON: string(profileRaw),
-		Offline:           true,
+	if _, _, err := blockedSrv.handleScanEndpoint(context.Background(), nil, ScanEndpointInput{
+		Target:  host,
+		Port:    port,
+		Offline: true,
 	}); err == nil {
 		t.Fatalf("expected SSRF ScopePolicy rejection for private IP %s", host)
 	}
 
-	// 2. Allowed scan_entity_profile produces schema-valid FactBundle.
+	// 2. Allowed scan_endpoint stores CBOM artifact that summarize_cbom can parse from raw cbom_json.
 	allowedSrv := NewServer(Config{Scope: &ScopePolicy{AllowPrivate: true}})
-	_, out, err := allowedSrv.handleScanEntityProfile(context.Background(), nil, ScanEntityProfileInput{
-		EntityProfileJSON: string(profileRaw),
-		Offline:           true,
+	_, out, err := allowedSrv.handleScanEndpoint(context.Background(), nil, ScanEndpointInput{
+		Target:  host,
+		Port:    port,
+		Offline: true,
 	})
 	if err != nil {
-		t.Fatalf("handleScanEntityProfile() error = %v", err)
+		t.Fatalf("handleScanEndpoint() error = %v", err)
 	}
-	if out.ScannedTargets != 1 {
-		t.Fatalf("ScannedTargets = %d, want 1", out.ScannedTargets)
-	}
-	if out.EntityID != profile.EntityID {
-		t.Fatalf("EntityID = %q, want %q", out.EntityID, profile.EntityID)
-	}
-	v, err := validate.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	bundleRaw, _ := json.Marshal(out.FactBundle)
-	if _, err := v.ValidateFactBundle(bundleRaw); err != nil {
-		t.Fatalf("FactBundle schema validation failed: %v", err)
-	}
-	if len(out.ResourceLinks) == 0 {
-		t.Fatalf("expected resource links from scan_entity_profile")
-	}
-
-	// 3. Verify summarize_cbom_facts with raw cbom_json.
 	cbomRaw, ok := allowedSrv.artifacts.Get(out.ScanID, "cbom")
 	if !ok {
 		t.Fatalf("expected stored CBOM for scan_id %s", out.ScanID)
 	}
-	_, sumOut, err := allowedSrv.handleSummarizeCBOMFacts(context.Background(), nil, SummarizeCBOMFactsInput{
+	_, sumOut, err := allowedSrv.handleSummarizeCBOM(context.Background(), nil, SummarizeCBOMInput{
 		CBOMJSON: string(cbomRaw),
 	})
 	if err != nil {
-		t.Fatalf("handleSummarizeCBOMFacts(cbom_json) error = %v", err)
+		t.Fatalf("handleSummarizeCBOM(cbom_json) error = %v", err)
 	}
-	if sumOut.CryptoPostureFacts.CBOMSerialNumber != out.CBOMSerialNumber {
-		t.Fatalf("CBOMSerialNumber = %q, want %q", sumOut.CryptoPostureFacts.CBOMSerialNumber, out.CBOMSerialNumber)
+	if sumOut.PostureSummary.CBOMSerialNumber != out.CBOMSerialNumber {
+		t.Fatalf("CBOMSerialNumber = %q, want %q", sumOut.PostureSummary.CBOMSerialNumber, out.CBOMSerialNumber)
 	}
 	_ = fmt.Sprintf("verified %s", out.ScanID)
 }
