@@ -1,10 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/fips140"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
@@ -28,7 +28,6 @@ import (
 	"github.com/gofastercloud/qaudit/internal/api"
 	"github.com/gofastercloud/qaudit/internal/mcp"
 	"github.com/gofastercloud/qaudit/internal/preflight"
-	"github.com/gofastercloud/qaudit/pkg/cbombridge"
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/governance"
 	"github.com/gofastercloud/qaudit/pkg/model"
@@ -37,8 +36,6 @@ import (
 	"github.com/gofastercloud/qaudit/pkg/transport"
 	"github.com/gofastercloud/qaudit/pkg/vuln/compiler"
 	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
-	"github.com/gofastercloud/secgraph-contracts/pkg/contracts"
-	"github.com/gofastercloud/secgraph-contracts/pkg/validate"
 	"github.com/spf13/cobra"
 )
 
@@ -46,10 +43,10 @@ import (
 var Version = "2026.12.0-dev"
 
 const (
-	exitOK            = 0
-	exitPolicyFailure = 1
-	exitConfigError   = 2
-	exitRuntimeError  = 3
+	exitOK               = 0
+	exitThresholdFailure = 1
+	exitConfigError      = 2
+	exitRuntimeError     = 3
 )
 
 type cliError struct {
@@ -115,7 +112,7 @@ func newRootCmd(streams ioStreams) *cobra.Command {
 	var launchUI bool
 	root := &cobra.Command{
 		Use:   "qaudit",
-		Short: "qaudit — Post-Quantum & Cryptographic Compliance Scanner",
+		Short: "Fast, non-intrusive Post-Quantum Cryptography and cryptographic posture scanner",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if launchUI {
 				return execUI(cmd.Context(), defaultUIFlags(), streams)
@@ -138,10 +135,7 @@ func newRootCmd(streams ioStreams) *cobra.Command {
 
 type scanFlags struct {
 	ports            []int
-	policies         []string
-	compliance       string
-	ism              string
-	entityProfile    string
+	targetsFile      string
 	format           string
 	tlp              string
 	qdbPath          string
@@ -159,8 +153,6 @@ type scanFlags struct {
 	failOnKEV        bool
 	failOnSeverity   string
 	outputPath       string
-	emitCryptoFacts  string
-	emitFactBundle   string
 }
 
 func newScanCmd(streams ioStreams) *cobra.Command {
@@ -171,9 +163,9 @@ func newScanCmd(streams ioStreams) *cobra.Command {
 		Long: `Probe TLS, QUIC, DTLS, SSH, and IKEv2 endpoints for post-quantum readiness,
 cryptographic posture, and known CVE/KEV exposure.
 
-Entity Profile (--entity-profile):
-  Pass --entity-profile <path.json> to load and validate a secgraph EntityProfile
-  JSON file and probe all discovered endpoints without positional arguments.
+Targets File (-f / --targets-file):
+  Pass -f <path> (or -f - for stdin) to read newline-separated targets,
+  skipping blank lines and # comments.
 
 Service Discovery (--discover):
   Pass --discover to opt in to lightweight, non-authenticating service discovery
@@ -191,8 +183,8 @@ Deliberate Exclusions:
 		Example: `  # Default HTTPS scan (port 443)
   qaudit scan example.com
 
-  # Scan endpoints from a validated secgraph EntityProfile
-  qaudit scan --entity-profile profile.json
+  # Scan targets from a file (one host, CIDR, or URL per line)
+  qaudit scan -f targets.txt --format cbom17
 
   # Opt-in service discovery across curated ports
   qaudit scan --discover vpn.example.com
@@ -200,20 +192,12 @@ Deliberate Exclusions:
   # Explicit SSH endpoint
   qaudit scan ssh://bastion.example.com:22`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cmd.Flags().Changed("policy") || cmd.Flags().Changed("compliance") || cmd.Flags().Changed("ism") {
-				fmt.Fprintln(streams.err, "warning: --policy/--compliance/--ism is deprecated in qaudit; run 'gridmap assess' for normative compliance evaluation")
-			}
 			return execScan(cmd.Context(), args, f, streams)
 		},
 	}
 	cmd.Flags().IntSliceVar(&f.ports, "ports", []int{443}, "Default target ports when omitted in target spec")
-	cmd.Flags().StringVar(&f.entityProfile, "entity-profile", "", "Path to a secgraph EntityProfile JSON file to validate and scan")
-	cmd.Flags().StringSliceVar(&f.policies, "policy", nil, "Deprecated no-op (use 'gridmap assess' for normative compliance evaluation)")
-	cmd.Flags().StringVar(&f.compliance, "compliance", "", "Deprecated no-op (use 'gridmap assess' for normative compliance evaluation)")
-	cmd.Flags().StringVar(&f.ism, "ism", "", "Deprecated no-op (use 'gridmap assess' for normative compliance evaluation)")
-	_ = cmd.Flags().MarkDeprecated("compliance", "use 'gridmap assess' for normative compliance evaluation")
-	_ = cmd.Flags().MarkDeprecated("ism", "use 'gridmap assess' for normative compliance evaluation")
-	cmd.Flags().StringVar(&f.format, "format", "table", "Output format: table|json|ndjson|cbom|cbom17|sarif|openvex")
+	cmd.Flags().StringVarP(&f.targetsFile, "targets-file", "f", "", "Read newline-separated scan targets from file (or - for stdin)")
+	cmd.Flags().StringVar(&f.format, "format", "table", "Output format: table|json|ndjson|cbom|cbom17|cbom-xml|sarif|openvex")
 	cmd.Flags().StringVar(&f.tlp, "tlp", "", "TLP classification for CycloneDX 1.7 CBOM: CLEAR|GREEN|AMBER|RED")
 	cmd.Flags().StringVar(&f.qdbPath, "qdb", "", "Path to compiled vulndb.qdb")
 	cmd.Flags().BoolVar(&f.gentle, "gentle", false, "Throttle per-IP concurrency to GentleMaxConnsPerIP (2)")
@@ -230,23 +214,53 @@ Deliberate Exclusions:
 	cmd.Flags().BoolVar(&f.failOnKEV, "fail-on-kev", false, "Exit with code 3 if any active CISA KEV vulnerability is matched")
 	cmd.Flags().StringVar(&f.failOnSeverity, "fail-on-severity", "", "Exit with code 1 if max finding severity >= threshold (INFO|LOW|MEDIUM|HIGH|CRITICAL)")
 	cmd.Flags().StringVarP(&f.outputPath, "output", "o", "", "Write output to file instead of stdout")
-	cmd.Flags().StringVar(&f.emitCryptoFacts, "emit-crypto-facts", "", "Write secgraph CryptoPostureFacts JSON to file")
-	cmd.Flags().StringVar(&f.emitFactBundle, "emit-fact-bundle", "", "Write secgraph FactBundle JSON to file (requires --entity-profile)")
 	return cmd
 }
 
-func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams) error {
-	if f.entityProfile == "" && len(args) == 0 {
-		return newCLIError(exitConfigError, errors.New("at least one target or --entity-profile is required"))
+func readTargetsFile(path string, stdin io.Reader) ([]string, error) {
+	var r io.Reader
+	if path == "-" {
+		r = stdin
+	} else {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, fmt.Errorf("open targets file %s: %w", path, err)
+		}
+		defer f.Close()
+		r = f
 	}
-	if f.emitFactBundle != "" && f.entityProfile == "" {
-		return newCLIError(exitConfigError, errors.New("--emit-fact-bundle requires --entity-profile <path.json>"))
+	var targets []string
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		targets = append(targets, line)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("read targets file %s: %w", path, err)
+	}
+	return targets, nil
+}
+
+func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams) error {
+	rawTargets := append([]string(nil), args...)
+	if f.targetsFile != "" {
+		fileTargets, err := readTargetsFile(f.targetsFile, streams.in)
+		if err != nil {
+			return newCLIError(exitConfigError, err)
+		}
+		rawTargets = append(rawTargets, fileTargets...)
+	}
+	if len(rawTargets) == 0 {
+		return newCLIError(exitConfigError, errors.New("at least one target or --targets-file is required"))
 	}
 	if f.sendProxyV2 && f.sendProxyV2Local {
 		return newCLIError(exitConfigError, errors.New("--send-proxy-v2 and --send-proxy-v2-local are mutually exclusive"))
 	}
 	if !isValidScanFormat(f.format) {
-		return newCLIError(exitConfigError, fmt.Errorf("invalid --format %q (expected table|json|ndjson|cbom|cbom17|sarif|openvex)", f.format))
+		return newCLIError(exitConfigError, fmt.Errorf("invalid --format %q (expected table|json|ndjson|cbom|cbom17|cbom-xml|sarif|openvex)", f.format))
 	}
 	tlpVal, err := parseTLP(f.tlp)
 	if err != nil {
@@ -273,49 +287,38 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 	}
 
 	var targets []model.Target
-	var loadedProfile contracts.EntityProfile
-	if f.entityProfile != "" {
-		prof, epTargets, err := engine.LoadEntityProfile(f.entityProfile)
+	if f.discover {
+		discDialer, derr := transport.NewUltraFastDialer(transport.DialOptions{
+			Timeout:  f.discoverTimeout,
+			Gentle:   f.gentle,
+			ProxyURL: f.proxyURL,
+		})
+		if derr != nil {
+			return newCLIError(exitConfigError, derr)
+		}
+		for _, host := range rawTargets {
+			discovered, derr := engine.DiscoverServices(ctx, discDialer, host, engine.DiscoverOptions{
+				Timeout: f.discoverTimeout,
+				Gentle:  f.gentle,
+			})
+			if derr != nil {
+				return newCLIError(exitRuntimeError, fmt.Errorf("discover %s: %w", host, derr))
+			}
+			if len(discovered) == 0 {
+				fmt.Fprintf(streams.err, "warning: no services discovered on %s\n", host)
+				continue
+			}
+			targets = append(targets, discovered...)
+		}
+	} else {
+		expanded, err := engine.ExpandTargets(ctx, rawTargets, ports, nil)
 		if err != nil {
 			return newCLIError(exitConfigError, err)
 		}
-		loadedProfile = prof
-		targets = append(targets, epTargets...)
-	}
-	if len(args) > 0 {
-		if f.discover {
-			discDialer, derr := transport.NewUltraFastDialer(transport.DialOptions{
-				Timeout:  f.discoverTimeout,
-				Gentle:   f.gentle,
-				ProxyURL: f.proxyURL,
-			})
-			if derr != nil {
-				return newCLIError(exitConfigError, derr)
-			}
-			for _, host := range args {
-				discovered, derr := engine.DiscoverServices(ctx, discDialer, host, engine.DiscoverOptions{
-					Timeout: f.discoverTimeout,
-					Gentle:  f.gentle,
-				})
-				if derr != nil {
-					return newCLIError(exitRuntimeError, fmt.Errorf("discover %s: %w", host, derr))
-				}
-				if len(discovered) == 0 {
-					fmt.Fprintf(streams.err, "warning: no services discovered on %s\n", host)
-					continue
-				}
-				targets = append(targets, discovered...)
-			}
-		} else {
-			expanded, err := engine.ExpandTargets(ctx, args, ports, nil)
-			if err != nil {
-				return newCLIError(exitConfigError, err)
-			}
-			targets = append(targets, expanded...)
-		}
+		targets = append(targets, expanded...)
 	}
 	if len(targets) == 0 {
-		return newCLIError(exitConfigError, errors.New("no targets resolved from entity profile or input"))
+		return newCLIError(exitConfigError, errors.New("no targets resolved from input"))
 	}
 	for i := range targets {
 		if f.sendProxyV2Local {
@@ -419,25 +422,19 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 		return newCLIError(exitRuntimeError, err)
 	}
 
-	if f.emitCryptoFacts != "" || f.emitFactBundle != "" {
-		if err := emitScanBridgeArtifacts(f, tlpVal, loadedProfile, results); err != nil {
-			return newCLIError(exitRuntimeError, err)
-		}
-	}
-
 	hasKEV, maxSevRank := evaluateExitThresholds(results)
 	if f.failOnKEV && hasKEV {
 		return newCLIError(exitRuntimeError, errors.New("active CISA KEV vulnerability detected (--fail-on-kev)"))
 	}
 	if failSevRank >= 0 && maxSevRank >= failSevRank {
-		return newCLIError(exitPolicyFailure, fmt.Errorf("policy findings met or exceeded severity threshold %s", f.failOnSeverity))
+		return newCLIError(exitThresholdFailure, fmt.Errorf("findings met or exceeded severity threshold %s", f.failOnSeverity))
 	}
 	return nil
 }
 
 func isValidScanFormat(format string) bool {
 	switch strings.ToLower(strings.TrimSpace(format)) {
-	case "table", "json", "ndjson", "cbom", "cbom17", "sarif", "openvex":
+	case "table", "json", "ndjson", "cbom", "cbom17", "cbom-xml", "cbom17-xml", "sarif", "openvex":
 		return true
 	default:
 		return false
@@ -520,6 +517,14 @@ func writeScanResults(format string, tlp cdx.TLPClassification, results []model.
 		}, results...); err != nil {
 			return err
 		}
+	case "cbom-xml", "cbom17-xml":
+		if err := governance.WriteCycloneDX17XML(outW, governance.CBOMOptions{
+			SpecVersion: "1.7",
+			ToolVersion: Version,
+			TLP:         tlp,
+		}, results...); err != nil {
+			return err
+		}
 	case "sarif":
 		if err := model.WriteSARIF(outW, Version, results...); err != nil {
 			return err
@@ -553,7 +558,7 @@ func writeScanResults(format string, tlp cdx.TLPClassification, results []model.
 
 func writeScanTable(w io.Writer, results []model.ScanResult) error {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "TARGET\tPROTO\tSERVICE\tNEGOTIATED\tPOLICIES\tFINDINGS\tVULNS\tMAX_SEV")
+	fmt.Fprintln(tw, "TARGET\tPROTO\tSERVICE\tNEGOTIATED\tFINDINGS\tVULNS\tMAX_SEV")
 	for _, r := range results {
 		lbl := r.Target.FQDN
 		if lbl == "" {
@@ -578,12 +583,8 @@ func writeScanTable(w io.Writer, results []model.ScanResult) error {
 		if neg == "" {
 			neg = "-"
 		}
-		pols := "-"
-		if len(r.EvaluatedPolicies) > 0 {
-			pols = strings.Join(r.EvaluatedPolicies, ",")
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\n",
-			lbl, r.Target.Transport, svc, neg, pols, len(r.Findings), len(r.Vulnerabilities), r.Summary.MaxSeverity)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%d\t%s\n",
+			lbl, r.Target.Transport, svc, neg, len(r.Findings), len(r.Vulnerabilities), r.Summary.MaxSeverity)
 	}
 	return tw.Flush()
 }
@@ -679,7 +680,6 @@ func newMCPCmd(_ ioStreams) *cobra.Command {
 		stdio        bool
 		qdbPath      string
 		allowPrivate bool
-		policies     []string
 	)
 	cmd := &cobra.Command{
 		Use:   "mcp",
@@ -697,10 +697,9 @@ func newMCPCmd(_ ioStreams) *cobra.Command {
 				matcher = m
 			}
 			srv := mcp.NewServer(mcp.Config{
-				Version:         Version,
-				Scope:           &mcp.ScopePolicy{AllowPrivate: allowPrivate},
-				VulnMatcher:     matcher,
-				DefaultPolicies: policies,
+				Version:     Version,
+				Scope:       &mcp.ScopePolicy{AllowPrivate: allowPrivate},
+				VulnMatcher: matcher,
 			})
 			if err := srv.ServeStdio(cmd.Context(), nil, nil, os.Stderr); err != nil {
 				return newCLIError(exitRuntimeError, err)
@@ -711,7 +710,6 @@ func newMCPCmd(_ ioStreams) *cobra.Command {
 	cmd.Flags().BoolVar(&stdio, "stdio", false, "Serve MCP JSON-RPC over stdin/stdout (logs strictly to stderr)")
 	cmd.Flags().StringVar(&qdbPath, "qdb", "", "Optional path to vulndb.qdb")
 	cmd.Flags().BoolVar(&allowPrivate, "allow-private", false, "Allow private/RFC1918 targets in MCP scope policy")
-	cmd.Flags().StringSliceVar(&policies, "policy", nil, "Default compliance policies")
 	return cmd
 }
 
@@ -1105,70 +1103,4 @@ func openBrowserURL(targetURL string) {
 		cmd = exec.Command("xdg-open", targetURL)
 	}
 	_ = cmd.Start()
-}
-
-func emitScanBridgeArtifacts(f scanFlags, tlp cdx.TLPClassification, profile contracts.EntityProfile, results []model.ScanResult) error {
-	bom := governance.BuildCycloneDX17(governance.CBOMOptions{
-		ToolVersion: Version,
-		TLP:         tlp,
-	}, results...)
-
-	if f.emitCryptoFacts != "" {
-		facts, err := cbombridge.DeriveCryptoPostureFacts(bom)
-		if err != nil {
-			return fmt.Errorf("derive crypto posture facts: %w", err)
-		}
-		raw, err := json.MarshalIndent(facts, "", "  ")
-		if err != nil {
-			return err
-		}
-		if err := atomicWriteFile(f.emitCryptoFacts, bytes.NewReader(append(raw, '\n')), nil); err != nil {
-			return err
-		}
-	}
-
-	if f.emitFactBundle != "" {
-		bundleID, err := newUUIDv7()
-		if err != nil {
-			return fmt.Errorf("generate bundle id: %w", err)
-		}
-		bundle, err := cbombridge.BuildFactBundle(profile, bom, bundleID)
-		if err != nil {
-			return fmt.Errorf("build fact bundle: %w", err)
-		}
-		raw, err := json.MarshalIndent(bundle, "", "  ")
-		if err != nil {
-			return err
-		}
-		v, err := validate.New()
-		if err != nil {
-			return fmt.Errorf("init secgraph validator: %w", err)
-		}
-		if _, err := v.ValidateFactBundle(raw); err != nil {
-			return fmt.Errorf("validate fact bundle: %w", err)
-		}
-		if err := atomicWriteFile(f.emitFactBundle, bytes.NewReader(append(raw, '\n')), nil); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func newUUIDv7() (string, error) {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
-	}
-	ms := uint64(time.Now().UTC().UnixMilli())
-	b[0] = byte(ms >> 40)
-	b[1] = byte(ms >> 32)
-	b[2] = byte(ms >> 24)
-	b[3] = byte(ms >> 16)
-	b[4] = byte(ms >> 8)
-	b[5] = byte(ms)
-	b[6] = (b[6] & 0x0f) | 0x70
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
-		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }

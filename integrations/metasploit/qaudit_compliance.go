@@ -1,5 +1,5 @@
 // qaudit_compliance.go is a standalone Metasploit External JSON-RPC 2.0 module.
-// It performs strictly non-exploitative cryptographic and Five Eyes PQC compliance
+// It performs strictly non-exploitative cryptographic and PQC posture scanning
 // checks using qaudit's pkg/engine and pkg/policy. It never attempts authentication
 // or exploitation.
 package main
@@ -221,7 +221,7 @@ func buildDescribeMetadata() moduleMetadata {
 			},
 			"policies": {
 				Type:        "string",
-				Description: "Deprecated compliance policies option (no-op; use gridmap assess)",
+				Description: "Deprecated no-op option kept for backwards compatibility",
 				Required:    false,
 				Default:     "",
 			},
@@ -246,7 +246,7 @@ func buildDescribeMetadata() moduleMetadata {
 			},
 			"offline": {
 				Type:        "bool",
-				Description: "Disable live DNS/GeoIP fallback enrichment",
+				Description: "Disable live DNS fallback enrichment",
 				Required:    false,
 				Default:     true,
 			},
@@ -421,7 +421,7 @@ func executeAudit(ctx context.Context, cfg runConfig, enc *json.Encoder) (map[st
 		"policy_breakdown": policyCounts,
 		"results":          results,
 		"message": fmt.Sprintf(
-			"qaudit compliance audit complete: targets=%d findings=%d max_severity=%s",
+			"qaudit cryptographic posture scan complete: targets=%d findings=%d max_severity=%s",
 			len(results), totalFindings, maxSev,
 		),
 	}, nil
@@ -487,7 +487,7 @@ func executeCheck(ctx context.Context, cfg runConfig) (map[string]any, error) {
 	}
 
 	code := "safe"
-	reason := "Endpoint satisfies evaluated PQC and cryptographic hygiene policies."
+	reason := "Endpoint satisfies evaluated PQC and cryptographic hygiene checks."
 	if successCount == 0 && (len(probeErrors) > 0 || len(results) == 0) {
 		code = "unknown"
 		reason = "Target did not complete cryptographic handshake probe."
@@ -500,7 +500,7 @@ func executeCheck(ctx context.Context, cfg runConfig) (map[string]any, error) {
 		} else {
 			code = "appears"
 		}
-		reason = fmt.Sprintf("Detected %d cryptographic/PQC compliance finding(s) (max severity: %s).", len(allFindings), maxSev)
+		reason = fmt.Sprintf("Detected %d cryptographic/PQC posture finding(s) (max severity: %s).", len(allFindings), maxSev)
 	}
 
 	return map[string]any{

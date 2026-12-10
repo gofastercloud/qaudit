@@ -191,7 +191,7 @@ func hasBuildTag(file *ast.File, tag string) bool {
 func TestNoDeletedSprawlPackageImports(t *testing.T) {
 	root := repoRoot(t)
 
-	deletedDirs := []string{"pkg/policy", "pkg/intel"}
+	deletedDirs := []string{"pkg/policy", "pkg/intel", "pkg/cbombridge"}
 	for _, relDir := range deletedDirs {
 		absDir := filepath.Join(root, relDir)
 		if _, err := os.Stat(absDir); !os.IsNotExist(err) {
@@ -202,6 +202,7 @@ func TestNoDeletedSprawlPackageImports(t *testing.T) {
 	deletedPkgs := []string{
 		modulePrefix + "pkg/policy",
 		modulePrefix + "pkg/intel",
+		modulePrefix + "pkg/cbombridge",
 	}
 
 	scanRoots := []string{"cmd", "internal", "pkg", "integrations", "test"}
@@ -250,5 +251,52 @@ func TestNoDeletedSprawlPackageImports(t *testing.T) {
 
 	if parsedFiles == 0 {
 		t.Fatalf("expected Go source files across %v, found 0", scanRoots)
+	}
+}
+
+func TestNoPrivateGoFasterCloudImports(t *testing.T) {
+	root := repoRoot(t)
+	fset := token.NewFileSet()
+	var parsedFiles int
+
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			name := d.Name()
+			if name == ".git" || name == "build" || name == "vendor" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		file, parseErr := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		if parseErr != nil {
+			t.Errorf("failed to parse %s: %v", rel, parseErr)
+			return nil
+		}
+		parsedFiles++
+		for _, imp := range file.Imports {
+			importPath := strings.Trim(imp.Path.Value, `"`)
+			if strings.HasPrefix(importPath, "github.com/gofastercloud/") &&
+				importPath != "github.com/gofastercloud/qaudit" &&
+				!strings.HasPrefix(importPath, modulePrefix) {
+				t.Errorf("%s imports private repository %q; qaudit must remain standalone OSS", rel, importPath)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walking %s: %v", root, err)
+	}
+	if parsedFiles == 0 {
+		t.Fatalf("expected Go source files under %s, found 0", root)
 	}
 }

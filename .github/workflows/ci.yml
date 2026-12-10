@@ -6,9 +6,6 @@ on:
   pull_request:
     branches: [main]
 
-env:
-  GOPRIVATE: github.com/gofastercloud/*
-
 jobs:
   ci:
     name: Go 1.27 Vet, Build, Race & FIPS 140-3 Gate
@@ -18,13 +15,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.5"
-      - name: Configure private Go module auth
-        env:
-          SECGRAPH_CONTRACTS_TOKEN: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN }}
-        run: |
-          if [ -n "$SECGRAPH_CONTRACTS_TOKEN" ]; then
-            git config --global url."https://x-access-token:${SECGRAPH_CONTRACTS_TOKEN}@github.com/gofastercloud/".insteadOf "https://github.com/gofastercloud/"
-          fi
       - name: Go vet
         run: go vet ./...
       - name: Build static CLI, daemon, and forge binaries

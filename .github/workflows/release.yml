@@ -9,9 +9,6 @@ on:
 permissions:
   contents: write
 
-env:
-  GOPRIVATE: github.com/gofastercloud/*
-
 jobs:
   release:
     name: GoReleaser Build & Publish
@@ -24,14 +21,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.5"
-
-      - name: Configure private Go module auth
-        env:
-          SECGRAPH_CONTRACTS_TOKEN: ${{ secrets.SECGRAPH_CONTRACTS_TOKEN }}
-        run: |
-          if [ -n "$SECGRAPH_CONTRACTS_TOKEN" ]; then
-            git config --global url."https://x-access-token:${SECGRAPH_CONTRACTS_TOKEN}@github.com/gofastercloud/".insteadOf "https://github.com/gofastercloud/"
-          fi
 
       - name: Verify suite under FIPS 140-3 before release
         env:

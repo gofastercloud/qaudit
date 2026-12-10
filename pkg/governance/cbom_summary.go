@@ -1,4 +1,4 @@
-package cbombridge
+package governance
 
 import (
 	"errors"
@@ -7,48 +7,58 @@ import (
 	"time"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
-	"github.com/gofastercloud/secgraph-contracts/pkg/contracts"
 )
 
 const indefiniteNotAfterRFC3339 = "9999-12-31T23:59:59Z"
 
-// DeriveCryptoPostureFacts derives deterministic CryptoPostureFacts from a
-// CycloneDX 1.7.2 CBOM using the current UTC time for certificate expiry checks.
-func DeriveCryptoPostureFacts(bom *cdx.BOM) (contracts.CryptoPostureFacts, error) {
-	return DeriveCryptoPostureFactsAt(bom, time.Now().UTC())
+// CBOMSummary holds deterministic cryptographic posture metrics derived from
+// a CycloneDX 1.7 CBOM.
+type CBOMSummary struct {
+	CBOMSerialNumber          string `json:"cbom_serial_number"`
+	MinTLSVersion             string `json:"min_tls_version"`
+	PQCKeyExchangeHybrid      bool   `json:"pqc_key_exchange_hybrid"`
+	QuantumVulnerableKEXCount int    `json:"quantum_vulnerable_kex_count"`
+	QuantumVulnerableSigCount int    `json:"quantum_vulnerable_sig_count"`
+	ExpiringCerts30D          int    `json:"expiring_certs_30d"`
+	MLKEM1024Ready            bool   `json:"ml_kem_1024_ready"`
+	MLDSA87Ready              bool   `json:"ml_dsa_87_ready"`
+	LegacyProtocols           int    `json:"legacy_protocols"`
+	MTLSClientAuthEndpoints   int    `json:"mtls_client_auth_endpoints"`
 }
 
-// DeriveCryptoPostureFactsAt derives deterministic CryptoPostureFacts from a
-// CycloneDX 1.7.2 CBOM relative to the supplied reference timestamp.
-func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPostureFacts, error) {
+// SummarizeCBOM derives a deterministic CBOMSummary from a CycloneDX 1.7 CBOM
+// using the current UTC time for certificate expiry checks.
+func SummarizeCBOM(bom *cdx.BOM) (CBOMSummary, error) {
+	return SummarizeCBOMAt(bom, time.Now().UTC())
+}
+
+// SummarizeCBOMAt derives a deterministic CBOMSummary from a CycloneDX 1.7 CBOM
+// relative to the supplied reference timestamp.
+func SummarizeCBOMAt(bom *cdx.BOM, now time.Time) (CBOMSummary, error) {
 	if bom == nil {
-		return contracts.CryptoPostureFacts{}, errors.New("cbombridge: nil BOM")
+		return CBOMSummary{}, errors.New("governance: nil BOM")
 	}
 	if strings.TrimSpace(bom.SerialNumber) == "" {
-		return contracts.CryptoPostureFacts{}, errors.New("cbombridge: BOM missing serialNumber")
+		return CBOMSummary{}, errors.New("governance: BOM missing serialNumber")
 	}
 
-	facts := contracts.CryptoPostureFacts{
+	summary := CBOMSummary{
 		CBOMSerialNumber: bom.SerialNumber,
 		MinTLSVersion:    "unknown",
 	}
 
-	components := flattenComponents(bom.Components)
-	deps := buildDependencyMap(bom.Dependencies)
+	components := flattenBOMComponents(bom.Components)
+	deps := buildBOMDependencyMap(bom.Dependencies)
 
-	// Index algorithm components by BOMRef and identify safe combiners.
-	algByRef := make(map[string]cdx.Component)
+	// Index algorithm components by BOMRef and identify quantum-safe combiners.
 	safeCombiners := make([]string, 0)
 	for _, c := range components {
 		if c.CryptoProperties == nil || c.CryptoProperties.AssetType != cdx.CryptoAssetTypeAlgorithm {
 			continue
 		}
-		if c.BOMRef != "" {
-			algByRef[c.BOMRef] = c
-		}
 		ap := c.CryptoProperties.AlgorithmProperties
 		if ap != nil && ap.Primitive == cdx.CryptoPrimitiveCombiner && nistLevel(ap) > 0 {
-			facts.PQCKeyExchangeHybrid = true
+			summary.PQCKeyExchangeHybrid = true
 			if c.BOMRef != "" {
 				safeCombiners = append(safeCombiners, c.BOMRef)
 			}
@@ -65,26 +75,13 @@ func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPo
 
 	directlyNegotiated := make(map[string]bool)
 	minTLSRank := 0
-	csipMarker := false
-	csipCCM8Supported := false
-	mlkem1024Ready := false
-	mldsa87Ready := false
-	legacyProtocols := 0
-	mtlsEndpoints := 0
 
 	for _, c := range components {
-		if hasCSIPPropertyMarker(c.Properties) {
-			csipMarker = true
-		}
-		if isCSIPCCM8PropertyTrue(c.Properties) {
-			csipMarker = true
-			csipCCM8Supported = true
-		}
 		if hasMLKEM1024InProperties(c.Properties) {
-			mlkem1024Ready = true
+			summary.MLKEM1024Ready = true
 		}
 		if hasMLDSA87InProperties(c.Properties) {
-			mldsa87Ready = true
+			summary.MLDSA87Ready = true
 		}
 
 		if c.CryptoProperties == nil {
@@ -96,25 +93,24 @@ func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPo
 			ap := c.CryptoProperties.AlgorithmProperties
 			if ap != nil && (ap.Primitive == cdx.CryptoPrimitiveKEM || ap.Primitive == cdx.CryptoPrimitiveCombiner) {
 				if isMLKEM1024Token(c.Name) || isMLKEM1024Token(c.BOMRef) || isMLKEM1024Token(ap.ParameterSetIdentifier) {
-					mlkem1024Ready = true
+					summary.MLKEM1024Ready = true
 				}
 			}
 			if containsMLDSA87(c.Name) || containsMLDSA87(c.BOMRef) || (ap != nil && containsMLDSA87(ap.ParameterSetIdentifier)) {
-				mldsa87Ready = true
+				summary.MLDSA87Ready = true
 			}
 
 		case cdx.CryptoAssetTypeProtocol:
 			if isLegacyUnrestrictedProtocol(c) {
-				legacyProtocols++
+				summary.LegacyProtocols++
 			}
 			if isMTLSClientAuthProtocol(c) {
-				mtlsEndpoints++
+				summary.MTLSClientAuthEndpoints++
 			}
 			pp := c.CryptoProperties.ProtocolProperties
 			if pp == nil {
 				continue
 			}
-			// Collect directly negotiated refs from protocol.
 			if c.BOMRef != "" {
 				for _, ref := range deps[c.BOMRef] {
 					directlyNegotiated[ref] = true
@@ -139,12 +135,6 @@ func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPo
 							directlyNegotiated[string(algRef)] = true
 						}
 					}
-					if isCipherSuiteCCM8(cs) {
-						csipMarker = true
-						if isTLS12Protocol(pp, c.Properties) {
-							csipCCM8Supported = true
-						}
-					}
 				}
 			}
 
@@ -152,14 +142,14 @@ func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPo
 				if norm, rank := normalizeTLSVersion(pp.Version); rank > 0 {
 					if minTLSRank == 0 || rank < minTLSRank {
 						minTLSRank = rank
-						facts.MinTLSVersion = norm
+						summary.MinTLSVersion = norm
 					}
 				}
 				for _, v := range supportedVersionsFromProps(c.Properties) {
 					if norm, rank := normalizeTLSVersion(v); rank > 0 {
 						if minTLSRank == 0 || rank < minTLSRank {
 							minTLSRank = rank
-							facts.MinTLSVersion = norm
+							summary.MinTLSVersion = norm
 						}
 					}
 				}
@@ -170,24 +160,14 @@ func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPo
 			if cp == nil {
 				continue
 			}
-			if hasCSIPCertExtension(cp, c.Properties) {
-				csipMarker = true
-			}
 			if containsMLDSA87(c.Name) || containsMLDSA87(c.BOMRef) ||
 				hasMLDSA87InRelatedAssets(cp.RelatedCryptographicAssets) ||
 				hasMLDSA87InAnyProperty(c.Properties) {
-				mldsa87Ready = true
+				summary.MLDSA87Ready = true
 			}
 			if isCertExpiringWithin30D(cp, c.Properties, now) {
-				facts.ExpiringCerts30D++
+				summary.ExpiringCerts30D++
 			}
-		}
-	}
-
-	// Also check top-level BOM properties if any.
-	if bom.Metadata != nil && bom.Metadata.Properties != nil {
-		if hasCSIPPropertyMarker(bom.Metadata.Properties) {
-			csipMarker = true
 		}
 	}
 
@@ -197,10 +177,7 @@ func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPo
 			continue
 		}
 		ap := c.CryptoProperties.AlgorithmProperties
-		if ap == nil {
-			continue
-		}
-		if nistLevel(ap) > 0 {
+		if ap == nil || nistLevel(ap) > 0 {
 			continue
 		}
 
@@ -209,76 +186,18 @@ func DeriveCryptoPostureFactsAt(bom *cdx.BOM, now time.Time) (contracts.CryptoPo
 			if c.BOMRef != "" && childOfSafeCombiner[c.BOMRef] && !directlyNegotiated[c.BOMRef] {
 				continue
 			}
-			facts.QuantumVulnerableKEXCount++
+			summary.QuantumVulnerableKEXCount++
 		case cdx.CryptoPrimitiveKEM, cdx.CryptoPrimitiveCombiner:
-			facts.QuantumVulnerableKEXCount++
+			summary.QuantumVulnerableKEXCount++
 		case cdx.CryptoPrimitiveSignature:
-			facts.QuantumVulnerableSigCount++
+			summary.QuantumVulnerableSigCount++
 		}
 	}
 
-	if csipMarker {
-		v := csipCCM8Supported
-		facts.CSIPAUSTLSCCM8Compliant = &v
-	}
-
-	facts.FIPSPQCKEMMLKEM1024Ready = &mlkem1024Ready
-	facts.FIPSPQCSigMLDSA87Ready = &mldsa87Ready
-	facts.LegacyOutboundUnrestrictedProtocols = &legacyProtocols
-	facts.MTLSClientAuthEndpoints = &mtlsEndpoints
-
-	return facts, nil
+	return summary, nil
 }
 
-// BuildFactBundle constructs a schema-valid contracts.FactBundle from an EntityProfile
-// and a CycloneDX 1.7.2 CBOM using the current UTC time.
-func BuildFactBundle(profile contracts.EntityProfile, bom *cdx.BOM, bundleID string) (contracts.FactBundle, error) {
-	return BuildFactBundleAt(profile, bom, bundleID, time.Now().UTC())
-}
-
-// BuildFactBundleAt constructs a schema-valid contracts.FactBundle from an EntityProfile
-// and a CycloneDX 1.7.2 CBOM using the supplied reference timestamp.
-func BuildFactBundleAt(profile contracts.EntityProfile, bom *cdx.BOM, bundleID string, now time.Time) (contracts.FactBundle, error) {
-	if strings.TrimSpace(profile.EntityID) == "" {
-		return contracts.FactBundle{}, errors.New("cbombridge: EntityProfile missing entity_id")
-	}
-	if strings.TrimSpace(bundleID) == "" {
-		return contracts.FactBundle{}, errors.New("cbombridge: bundleID is required")
-	}
-
-	posture, err := DeriveCryptoPostureFactsAt(bom, now)
-	if err != nil {
-		return contracts.FactBundle{}, err
-	}
-
-	fociTier := strings.TrimSpace(profile.SanctionsAndFOCI.FOCIRiskTier)
-	if fociTier == "" {
-		fociTier = "NONE"
-	}
-
-	return contracts.FactBundle{
-		SchemaVersion: contracts.SchemaVersion,
-		BundleID:      bundleID,
-		EntityID:      profile.EntityID,
-		SubjectContext: contracts.SubjectContext{
-			JurisdictionPrimary: "AU",
-			StateLicences:       []string{},
-			SOCIAssetClass:      "NONE",
-			AESCSFTargetProfile: "NONE",
-		},
-		SupplierFacts: contracts.SupplierFacts{
-			SupplierRole:             "MINOR_SUPPLIER",
-			OffshoreAccessCountries:  []string{},
-			OffshoreStorageCountries: []string{},
-			FOCIRiskTier:             fociTier,
-		},
-		CryptoPostureFacts: posture,
-		PolicyAndSLAClaims: []contracts.PolicyAndSLAClaim{},
-		CollectedAt:        now.UTC().Format(time.RFC3339),
-	}, nil
-}
-
-func flattenComponents(comps *[]cdx.Component) []cdx.Component {
+func flattenBOMComponents(comps *[]cdx.Component) []cdx.Component {
 	if comps == nil {
 		return nil
 	}
@@ -286,13 +205,13 @@ func flattenComponents(comps *[]cdx.Component) []cdx.Component {
 	for _, c := range *comps {
 		out = append(out, c)
 		if c.Components != nil {
-			out = append(out, flattenComponents(c.Components)...)
+			out = append(out, flattenBOMComponents(c.Components)...)
 		}
 	}
 	return out
 }
 
-func buildDependencyMap(deps *[]cdx.Dependency) map[string][]string {
+func buildBOMDependencyMap(deps *[]cdx.Dependency) map[string][]string {
 	out := make(map[string][]string)
 	if deps == nil {
 		return out
@@ -351,87 +270,6 @@ func supportedVersionsFromProps(props *[]cdx.Property) []string {
 		}
 	}
 	return out
-}
-
-func isTLS12Protocol(pp *cdx.CryptoProtocolProperties, props *[]cdx.Property) bool {
-	if pp != nil {
-		if norm, _ := normalizeTLSVersion(pp.Version); norm == "1.2" {
-			return true
-		}
-	}
-	for _, v := range supportedVersionsFromProps(props) {
-		if norm, _ := normalizeTLSVersion(v); norm == "1.2" {
-			return true
-		}
-	}
-	return false
-}
-
-func isCipherSuiteCCM8(cs cdx.CipherSuite) bool {
-	if strings.EqualFold(strings.TrimSpace(cs.Name), "TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8") {
-		return true
-	}
-	if cs.Identifiers != nil {
-		for _, id := range *cs.Identifiers {
-			norm := strings.ToUpper(strings.TrimSpace(id))
-			if norm == "0XC0AE" || norm == "0XC0,0XAE" || norm == "C0AE" {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func hasCSIPPropertyMarker(props *[]cdx.Property) bool {
-	if props == nil {
-		return false
-	}
-	for _, p := range *props {
-		if p.Name == "qaudit:csip_aus" ||
-			strings.HasPrefix(p.Name, "qaudit:csip_aus:") ||
-			strings.HasPrefix(p.Name, "qaudit:ieee2030_5:") {
-			return true
-		}
-	}
-	return false
-}
-
-func isCSIPCCM8PropertyTrue(props *[]cdx.Property) bool {
-	if props == nil {
-		return false
-	}
-	for _, p := range *props {
-		if p.Name == "qaudit:csip_aus:tls_ccm8_supported" && strings.EqualFold(strings.TrimSpace(p.Value), "true") {
-			return true
-		}
-	}
-	return false
-}
-
-func hasCSIPCertExtension(cp *cdx.CertificateProperties, props *[]cdx.Property) bool {
-	if cp != nil && cp.CertificateExtensions != nil {
-		for _, ext := range *cp.CertificateExtensions {
-			if ext.Custom != nil {
-				if strings.Contains(ext.Custom.Name, "1.3.6.1.5.5.7.8.4") ||
-					strings.Contains(ext.Custom.Value, "1.3.6.1.5.5.7.8.4") {
-					return true
-				}
-			}
-			if ext.Common != nil {
-				if strings.Contains(ext.Common.Value, "1.3.6.1.5.5.7.8.4") {
-					return true
-				}
-			}
-		}
-	}
-	if props != nil {
-		for _, p := range *props {
-			if strings.Contains(p.Name, "1.3.6.1.5.5.7.8.4") || strings.Contains(p.Value, "1.3.6.1.5.5.7.8.4") {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func isCertExpiringWithin30D(cp *cdx.CertificateProperties, props *[]cdx.Property, now time.Time) bool {
