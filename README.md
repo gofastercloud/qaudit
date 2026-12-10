@@ -12,10 +12,10 @@ Software Bills of Materials (SBOMs) and configuration spreadsheets show which cr
 
 ## What qaudit does
 
-- **Post-quantum readiness auditing:** Detects hybrid and pure post-quantum key agreement across TLS, QUIC, DTLS, SSH, and IKEv2, alongside classical fallback behaviour and middlebox downgrade or drop issues.
-- **Cryptographic weakness and certificate hygiene:** Flags deprecated protocol versions, weak or non-AEAD ciphers, certificate expiry, broken chains, and cross-endpoint key reuse across network services including DNS cryptographic records and STARTTLS framing.
-- **Standardised outputs:** Generates OWASP CycloneDX CBOM in JSON and XML, SARIF, OpenVEX, NDJSON, and terminal tables, plus CBOM diffing to catch cryptographic drift between snapshots.
-- **Flexible deployment:** Runs as a single CLI binary, an embeddable Go library, a local self-hosted web interface, a daemon API, or an MCP server for AI assistants.
+- Detects hybrid and pure post-quantum key agreement across TLS, QUIC, DTLS, SSH, and IKEv2, alongside classical fallback behaviour and middlebox downgrade or drop issues.
+- Flags deprecated protocol versions, weak or non-AEAD ciphers, certificate expiry, broken chains, and cross-endpoint key reuse across network services including DNS cryptographic records and STARTTLS framing.
+- Generates OWASP CycloneDX CBOM in JSON and XML, SARIF, OpenVEX, NDJSON, and terminal tables, plus CBOM diffing to catch cryptographic drift between snapshots.
+- Runs as a single CLI binary, an embeddable Go library, a local self-hosted web interface, a daemon API, or an MCP server for AI assistants.
 
 `qaudit` is continuously verified against an automated suite of real-world server configurations.
 
@@ -54,9 +54,8 @@ qaudit scan example.com
 Sample output:
 
 ```text
-TARGET              PROTO   SERVICE  NEGOTIATED                  FINDINGS  VULNS  MAX_SEV
-example.com:443     TLS1.3  https    X25519MLKEM768 / AES_256_GCM 0         0      INFO
-legacy.example.com  TLS1.2  https    ECDHE_RSA / AES_128_CBC     2         1      HIGH
+TARGET           PROTO  SERVICE  NEGOTIATED               FINDINGS  VULNS  MAX_SEV
+example.com:443  tls    https    TLS 1.3 X25519MLKEM768   0         0      INFO
 ```
 
 ### 2. Batch target list
@@ -135,18 +134,20 @@ import (
 
 	"github.com/gofastercloud/qaudit/pkg/engine"
 	"github.com/gofastercloud/qaudit/pkg/governance"
-	"github.com/gofastercloud/qaudit/pkg/model"
 )
 
 func main() {
+	ctx := context.Background()
 	scanner, err := engine.NewScanner(engine.Config{Timeout: 3 * time.Second})
 	if err != nil {
 		panic(err)
 	}
 	defer scanner.Close()
 
-	res := scanner.ScanTarget(context.Background(), model.Target{Host: "example.com", Port: 443})
-	_ = governance.WriteCycloneDX17(os.Stdout, governance.CBOMOptions{ToolVersion: "1.0.0"}, res)
+	targets, _ := engine.ExpandTargets(ctx, []string{"example.com"}, []uint16{443}, nil)
+	for res := range scanner.ScanAll(ctx, targets) {
+		_ = governance.WriteCycloneDX17(os.Stdout, governance.CBOMOptions{ToolVersion: "1.0.0"}, res)
+	}
 }
 ```
 

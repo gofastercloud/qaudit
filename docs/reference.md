@@ -104,8 +104,6 @@ Prints the `qaudit` version, Go runtime version, OS/architecture, and FIPS 140-3
 | --- | --- | --- |
 | `--json` | `false` | Output version metadata as JSON |
 
----
-
 ## 2. Daemon flags (`qauditd`)
 
 `qauditd` runs the persistent scan API, optional MCP Streamable HTTP endpoint, gRPC/JSON-RPC interfaces, scheduled daily vulnerability database sync (13:45 UTC), and embedded web UI.
@@ -129,8 +127,6 @@ Prints the `qaudit` version, Go runtime version, OS/architecture, and FIPS 140-3
 | `--epss-url` | FIRST EPSS feed | EPSS CSV.gz URL for daily 13:45 UTC sync |
 | `--no-ui` | `false` | Disable the embedded self-hosted web interface on `--listen` |
 
----
-
 ## 3. Target specification formats
 
 `qaudit scan` accepts targets as positional arguments or via `-f` / `--targets-file`:
@@ -145,8 +141,6 @@ Prints the `qaudit` version, Go runtime version, OS/architecture, and FIPS 140-3
 | URI scheme | `ssh://bastion.example.com:22`, `quic://edge.example.com:443`, `dtls://vpn.example.com:443`, `ikev2://gw.example.com:500` | Selects the protocol prober and default scheme port (`tls://`, `https://`, `quic://`, `dtls://`, `ssh://`, `ikev2://`, `smtp://`, `postgres://`, `mysql://`) |
 | Target file | `--targets-file targets.txt` | Newline-delimited entries in any of the formats above; blank lines and `#` comments are ignored |
 
----
-
 ## 4. Output formats and CycloneDX CBOM schema mappings
 
 ### Supported output formats (`--format`)
@@ -157,8 +151,8 @@ Prints the `qaudit` version, Go runtime version, OS/architecture, and FIPS 140-3
 | `json` | Full structured scan result array |
 | `ndjson` | Newline-delimited JSON stream, one result per line |
 | `cbom` | CycloneDX 1.6 JSON CBOM |
-| `cbom17` | Strict ECMA-424 2nd Edition / CycloneDX 1.7.2 JSON CBOM |
-| `cbom-xml` | Strict ECMA-424 2nd Edition / CycloneDX 1.7.2 XML CBOM |
+| `cbom17` | Strict ECMA-424 2nd Edition / CycloneDX 1.7 JSON CBOM |
+| `cbom-xml` | Strict ECMA-424 2nd Edition / CycloneDX 1.7 XML CBOM |
 | `sarif` | SARIF 2.1.0 static/scan findings report for code-scanning integrations |
 | `openvex` | OpenVEX JSON vulnerability exploitability document |
 
@@ -179,8 +173,6 @@ When emitting `cbom17` or `cbom-xml`, `qaudit` maps live wire observations to st
 | SSH properties | `properties[]`: `qaudit:ssh:terrapin`, `qaudit:ssh:strict_kex`, `qaudit:ssh:ssh1_supported` | Records Terrapin (CVE-2023-48795) exposure and strict-KEX support |
 | Vulnerability enrichment | `vulnerabilities[].properties[]`: `qaudit:kev:dateAdded`, `qaudit:kev:dueDate`, `qaudit:kev:ransomware`, `qaudit:epss:score`, `qaudit:epss:percentile`, `qaudit:ssvc:vector` | Populated when `--qdb` is provided |
 
----
-
 ## 5. Exit codes
 
 | Code | Meaning |
@@ -189,8 +181,6 @@ When emitting `cbom17` or `cbom-xml`, `qaudit` maps live wire observations to st
 | `1` | Maximum finding severity met or exceeded `--fail-on-severity` |
 | `2` | Invalid CLI flags, missing required arguments, or invalid target specification |
 | `3` | Runtime error (network/file/database failure) or `--fail-on-kev` matched an active CISA KEV vulnerability |
-
----
 
 ## 6. MCP tools and resources reference
 
@@ -211,12 +201,10 @@ When launched via `qaudit mcp --stdio` or `qauditd --mcp-http <addr>`, the MCP s
 | `qaudit://scans/{scan_id}/sarif` | `application/sarif+json` | SARIF 2.1.0 findings report for the scan |
 | `qaudit://scans/{scan_id}/findings` | `application/json` | Raw JSON findings and protocol observations |
 
----
-
 ## 7. Go library API overview
 
 The public Go API is split across three packages:
 
 - `github.com/gofastercloud/qaudit/pkg/engine`: Exposes `NewScanner(cfg Config) (*Scanner, error)` and `(*Scanner).ScanTarget(ctx, target)` / `(*Scanner).ScanAll(ctx, targets)` for concurrent non-authenticating endpoint probing. Always call `defer scanner.Close()` to release worker pools and buffers.
-- `github.com/gofastercloud/qaudit/pkg/governance`: Exposes `BuildCycloneDX17(opts CBOMOptions, results...)`, `WriteCycloneDX17(w, opts, results...)`, `WriteCycloneDX17XML(w, opts, results...)`, and `DiffCBOMs(baselineJSON, currentJSON, shelfLifeYears)` for strict CycloneDX 1.7.2 generation and drift scoring.
+- `github.com/gofastercloud/qaudit/pkg/governance`: Exposes `BuildCycloneDX17(opts CBOMOptions, results...)`, `WriteCycloneDX17(w, opts, results...)`, `WriteCycloneDX17XML(w, opts, results...)`, `SummarizeCBOM(cbomJSON)`, and `DiffCBOMs(baselineJSON, currentJSON, shelfLifeYears)` for strict CycloneDX 1.7 generation, summarisation, and drift scoring.
 - `github.com/gofastercloud/qaudit/pkg/model`: Defines `Target`, `ScanResult`, `Finding`, `ProtocolTranscript`, and `BuildCycloneDX`.
