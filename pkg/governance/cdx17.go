@@ -13,7 +13,7 @@ import (
 
 // CBOMOptions controls strict CycloneDX 1.7.2 CBOM output generation.
 type CBOMOptions struct {
-	SpecVersion string                // ignored; always emits strict CycloneDX 1.7
+	SpecVersion string // ignored; always emits strict CycloneDX 1.7
 	ToolVersion string
 	TLP         cdx.TLPClassification // optional: CLEAR, GREEN, AMBER, RED
 }
@@ -28,9 +28,9 @@ func BuildCycloneDX17(opts CBOMOptions, results ...model.ScanResult) *cdx.BOM {
 	}
 	ts := time.Now().UTC().Format(time.RFC3339)
 	citations := []cdx.Citation{
-		{BOMRef: "cite:wire-prober", Timestamp: ts, Process: "qaudit-wire-prober", Note: "Non-authenticating handshake observation"},
-		{BOMRef: "cite:vulndb", Timestamp: ts, Process: "qaudit-vulndb-qdb", Note: "Offline CISA KEV / EPSS / cvelistV5 / OSV correlation"},
-		{BOMRef: "cite:truststore", Timestamp: ts, Process: "qaudit-trustdb", Note: "CCADB v5 / Mozilla OneCRL / Chrome CRLSet simulation"},
+		{BOMRef: "cite:wire-prober", Pointers: &[]string{"/components"}, Timestamp: ts, Process: "qaudit-wire-prober", Note: "Non-authenticating handshake observation"},
+		{BOMRef: "cite:vulndb", Pointers: &[]string{"/vulnerabilities"}, Timestamp: ts, Process: "qaudit-vulndb-qdb", Note: "Offline CISA KEV / EPSS / cvelistV5 / OSV correlation"},
+		{BOMRef: "cite:truststore", Pointers: &[]string{"/components"}, Timestamp: ts, Process: "qaudit-trustdb", Note: "CCADB v5 / Mozilla OneCRL / Chrome CRLSet simulation"},
 	}
 	bom.Citations = &citations
 	return bom
