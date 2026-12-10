@@ -1,8 +1,8 @@
-# Linux Host Tuning & Preflight Guide
+# Linux host tuning and preflight guide
 
-`qaudit` is engineered for high-concurrency cryptographic scanning on Linux. Use `qaudit preflight` to inspect host readiness against the thresholds in [`internal/preflight`](../internal/preflight/preflight_linux.go).
+`qaudit` supports high-concurrency cryptographic scanning on Linux. Use `qaudit preflight` to inspect host readiness against the thresholds in [`internal/preflight`](../internal/preflight/preflight_linux.go).
 
-## Recommended Kernel & Resource Limits
+## Recommended kernel and resource limits
 
 1. **Open File Descriptors (`RLIMIT_NOFILE`)**:
    - Recommended minimum (`preflight.MinRecommendedNoFile`): `1048576`.
@@ -15,7 +15,7 @@
    - **Linux `>= 5.11`**: Enables batched L7 socket writes via `io_uring` (`gouring`). On older kernels or restricted container seccomp profiles (`ErrUnsupported` / `ErrOldKernel`), `qaudit` falls back transparently to standard `net.Conn.Write`.
    - **`CAP_NET_RAW`**: Required only for Tier-0 zero-copy `AF_XDP` stateless SYN discovery (`pkg/transport/afxdp`). Without `CAP_NET_RAW`, `qaudit` falls back automatically to unprivileged sockets.
 
-## Sysctl Tuning for High-Throughput Scanners
+## Sysctl tuning for high-throughput scanners
 
 ```ini
 # /etc/sysctl.d/99-qaudit.conf
@@ -50,7 +50,7 @@ table inet qaudit_raw {
 
 ## MPTCP Hardening (`CVE-2026-98432` / `CVE-2026-97524`)
 
-All `qaudit` dialers and `qauditd` listeners explicitly invoke `SetMultipathTCP(false)`. On dedicated scanner hosts, additionally:
+All `qaudit` dialers and `qauditd` listeners invoke `SetMultipathTCP(false)`. On dedicated scanner hosts, also:
 
 1. Run a patched Linux kernel (`>= 6.18.70` or `>= 6.19`).
 2. Disable MPTCP at the host sysctl level:

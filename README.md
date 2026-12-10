@@ -1,81 +1,169 @@
-<p><img src="docs/assets/qaudit-logo.svg" alt="QAudit — Cryptographic Assurance" width="260"></p>
+<p><img src="docs/assets/qaudit-logo.svg" alt="QAudit" width="240"></p>
 
 # qaudit
 
-**High-throughput, FIPS 140-3 compatible Post-Quantum Cryptography (PQC), WebPKI, and non-authenticating cryptographic vulnerability auditor written in Go 1.27.**
+`qaudit` is an open-source network scanner that tests live endpoints to see what cryptography they actually negotiate on the wire, including post-quantum key exchange. It produces terminal summaries and standardised OWASP CycloneDX Cryptography Bills of Materials (CBOM) from a single static binary, Go library, or MCP server.
 
-> New to `qaudit`? Follow the step-by-step **[Quickstart Guide](docs/QUICKSTART.md)** covering CLI autodetection, self-hosted Web UI, offline databases, local Ollama/LM Studio AI setup, and MCP.
+## The problem
 
-## Key Capabilities
+Attackers can record encrypted traffic today and decrypt it later once quantum computers mature, a threat known as Harvest Now, Decrypt Later (HNDL). Data with a multi-year confidentiality shelf life is exposed if the key exchange protecting it in transit relies only on classical algorithms.
 
-- **Multi-Protocol Wire Probing (`pkg/probers/*`)**:
-  - **TLS 1.0–1.3**: Template-patched ClientHellos, RFC 10024 `X25519MLKEM768` (`0x11EC`) & `SecP384r1MLKEM1024` (`0x11ED`), obsolete Draft Kyber (`0x6399`) fallback detection, HelloRetryRequest (`CVE-2026-2673`) downgrade checks, jumbo ClientHello middlebox drop probes, RFC 8879 cert compression, RFC 9345 delegated credentials, ECH/HPKE.
-  - **QUIC v1/v2 & DTLS**: Concurrent v1/v2 Initial probing and CRYPTO frame reassembly.
-  - **SSH, IKEv2, DNS & App Framing**: SSH KEX/host certs + Terrapin (`CVE-2023-48795`) detection, IKEv2 RFC 9370, DNSSEC/CAA/TLSA/HTTPS/SVCB, and MSSQL TDS 7/8, Oracle TCPS, MongoDB, OpenVPN, NTS-KE, RadSec, SNMP TLSTM.
-- **Lightweight Service Autodetection & `--policy auto` (`pkg/engine`, `pkg/policy`)**:
-  - Zero-extra-packet `ClassifyService` classifies endpoints (`web-public`, `vpn-ssl`, `vpn-ikev2`, `ssh`, `database`, `mail`, `internal-tls`, `unknown`) and scopes WebPKI browser packs via `--policy auto` (composable with jurisdictions such as `auto,asd-ism-2030` without ever guessing regulatory jurisdiction).
-  - Opt-in `--discover` (`--discover-timeout 750ms`) probes a curated TCP/UDP port list (deliberately excluding WireGuard UDP/51820 and full-range port scanning).
-- **Threat Intelligence, PQC Triage & Key Reuse (`pkg/intel`, `pkg/policy`, `internal/store`)**:
-  - Wave 0c IANA-bootstrapped RDAP `<30d` newly registered domain flagging (`DOMAIN_NEWLY_REGISTERED_30D`, skipped under `--offline`).
-  - Local primorial ROCA (`CVE-2017-15361`, `PKI_ROCA_WEAK_RSA_KEY`) and offline O(1) abuse.ch SSLBL SHA-1 matching (`INTEL_SSLBL_MALICIOUS_CERT` via `--sslbl`).
-  - PQC downgrade surface (`PQC_CLASSICAL_FALLBACK_SURFACE`), 47-day crypto-agility readiness (`CRYPTO_AGILITY_47D_NOT_READY`), and Mosca/HNDL triage (`hndl_priority`, `hndl_score`, `crypto_agility_tier`).
-  - Persistent `bbolt` `spki_index` cross-endpoint SPKI key reuse & blast-radius detection (`GET /api/v1/keys/reuse`).
-- **Compliance & Governance (`pkg/policy`, `pkg/governance`)**:
-  - Built-in policy packs: `cabf-2026` (SC-081v3 / SC-098v2 / ZLint v3), `chrome-164` (P-256 CA distrust), `nist-ir-8547`, `nsa-cnsa-2.0`, `asd-ism-2030`, `uk-ncsc-2035`, `canada-itsm-40-001`, `nzism-pqc`.
-  - ECMA-424 2nd Edition **CycloneDX v1.7** (and v1.6) CBOM, **OASIS SARIF v2.1.0**, **OpenVEX**, NDJSON, CBOM drift + Mosca HNDL scoring, and transparent SWG/SASE TLS proxy interception detection.
-  - **Big-4-Grade PDF Executive Audit Reports** (`qaudit ui` **Export report → PDF document**): White-paper editorial layout with QAudit branding, an executive **Key Facts** posture grid, print-paginated remediation tables, and clickable primary-source links to official compliance profiles (ASD ISM, NIST IR 8547, NSA CNSA 2.0, UK NCSC, CCCS, NZISM, CA/B Forum, Chrome Root Program, and CISA KEV).
-- **Vulnerability Correlation & Regulatory SLAs (`pkg/vuln`, `pkg/policy/sla`)**:
-  - Zero-network-IO `vulndb.qdb` correlation + wire-confirmed CVEs, CISA BOD 26-04 (72h + forensic hold), and Australia ASD ISM-2185/2186 clocks.
-- **Multiple Interfaces (`cmd/`, `internal/`, `integrations/`)**:
-  - CLI (`qaudit`), long-running daemon (`qauditd`), cyber-range verifier (`qaudit-forge`), C-ABI shared library (`libqaudit.so`), HTTP/2 REST+SSE, gRPC, JSON-RPC 2.0, MCP (`stdio` + Streamable HTTP with `qaudit_generate_policy` / `policy_generator` skill), Nmap NSE, Burp Suite Montoya, and Metasploit external module.
-- **Optional AI Assistant (`internal/ai`, `qaudit ui`)**:
-  - Scan-aware SSE chat drawer supporting cloud providers (Anthropic, OpenAI, Google Gemini, AWS Bedrock), local CLI/ACP (Antigravity, Claude Code, Codex), and locally-hosted OpenAI-compatible LLM servers (**Ollama** `http://127.0.0.1:11434` and **LM Studio** `http://127.0.0.1:1234`) with zero cloud telemetry and redacted credential views.
+Software Bills of Materials (SBOMs) and configuration spreadsheets show which cryptographic libraries are installed on a host, never what a load balancer, reverse proxy, or TLS terminator actually negotiates with clients. Middleboxes can strip post-quantum key shares, legacy fallback listeners can stay open, and certificates can share keys across endpoints without appearing in static inventories. `qaudit` measures live endpoints directly so security teams work from observed wire behaviour.
 
-## Quick Start
+## What qaudit does
 
-Requires **Go 1.27.5+**.
+- Detects hybrid and pure post-quantum key agreement across TLS, QUIC, DTLS, SSH, and IKEv2, alongside classical fallback behaviour and middlebox downgrade or drop issues.
+- Flags deprecated protocol versions, weak or non-AEAD ciphers, certificate expiry, broken chains, and cross-endpoint key reuse across network services including DNS cryptographic records and STARTTLS framing.
+- Generates OWASP CycloneDX CBOM in JSON and XML, SARIF, OpenVEX, NDJSON, and terminal tables, plus CBOM diffing to catch cryptographic drift between snapshots.
+- Runs as a single CLI binary, an embeddable Go library, a local self-hosted web interface, a daemon API, or an MCP server for AI assistants.
 
-```bash
-# Build static CLI and daemon binaries
+`qaudit` is continuously verified against an automated suite of real-world server configurations.
+
+## Why it is fast
+
+`qaudit` sends minimal, purpose-built protocol handshakes instead of spinning up full client stacks or browser engines. High Go concurrency keeps memory usage low across large target lists, and every probe is non-authenticating and non-intrusive so scans remain safe against production infrastructure without credentials or exploitation.
+
+## Install
+
+Install the latest CLI with Go:
+
+```sh
+go install github.com/gofastercloud/qaudit/cmd/qaudit@latest
+```
+
+Prebuilt binaries for Linux and macOS are available on the [GitHub Releases](https://github.com/gofastercloud/qaudit/releases) page.
+
+To build from source:
+
+```sh
+git clone https://github.com/gofastercloud/qaudit.git
+cd qaudit
 make build
+```
 
-# Run full test suite (vet + unit + ja4plus_noncommercial tag check)
-make test
+## Usage
 
-# Run under strict FIPS 140-3 enforcement
-make test-fips
+### 1. Single endpoint
 
-# Run the full verification suite (test + test-fips)
-make verify
+Scan a single HTTPS endpoint on port 443 and print a terminal summary:
 
-# Inspect local Linux host readiness
-./build/qaudit preflight
+```sh
+qaudit scan example.com
+```
 
-# Scan an endpoint with Five Eyes PQC + WebPKI policies and emit CycloneDX 1.7 CBOM
-./build/qaudit scan example.com --policy cabf-2026,chrome-164,nist-ir-8547 --format cbom17
+Sample output:
 
-# Opt-in service autodetection + automatic technical policy scoping (composable with jurisdiction)
-./build/qaudit scan vpn.example.com --discover --policy auto,asd-ism-2030
+```text
+TARGET           PROTO  SERVICE  NEGOTIATED               FINDINGS  VULNS  MAX_SEV
+example.com:443  tls    https    TLS 1.3 X25519MLKEM768   0         0      INFO
+```
 
-# Update offline vulnerability, trust, VRP, and abuse.ch SSLBL datasets
-./build/qaudit db update --vulns --trust --vrp --sslbl
+### 2. Batch target list
 
-# Launch the self-hosted web interface and local API (or use `qaudit --ui`)
-./build/qaudit ui
+Scan a newline-delimited file of hostnames, IPs, CIDRs, or URIs with higher concurrency:
+
+```sh
+qaudit scan --targets-file targets.txt --concurrency 64
+```
+
+You can also pass multiple targets or CIDR ranges directly as positional arguments:
+
+```sh
+qaudit scan 192.0.2.0/28 ssh://bastion.example.com:22 quic://edge.example.com:443
+```
+
+### 3. CycloneDX CBOM export
+
+Generate an OWASP CycloneDX 1.7 CBOM in JSON or XML:
+
+```sh
+qaudit scan example.com --format cbom17 -o cbom.json
+qaudit scan example.com --format cbom-xml -o cbom.xml
+```
+
+Sample JSON CBOM excerpt:
+
+```json
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "components": [
+    {
+      "bom-ref": "protocol:tls:example.com:443",
+      "type": "cryptographic-asset",
+      "name": "TLS 1.3",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "properties": [
+        { "name": "qaudit:pqc:negotiated_group", "value": "X25519MLKEM768" }
+      ]
+    }
+  ]
+}
+```
+
+### 4. MCP server and Go library
+
+Run `qaudit` as a local MCP server over stdio for AI coding assistants:
+
+```json
+{
+  "mcpServers": {
+    "qaudit": {
+      "command": "qaudit",
+      "args": ["mcp", "--stdio"]
+    }
+  }
+}
+```
+
+Embed the scanner and CycloneDX CBOM exporter directly in Go:
+
+```go
+package main
+
+import (
+	"context"
+	"os"
+	"time"
+
+	"github.com/gofastercloud/qaudit/pkg/engine"
+	"github.com/gofastercloud/qaudit/pkg/governance"
+)
+
+func main() {
+	ctx := context.Background()
+	scanner, err := engine.NewScanner(engine.Config{Timeout: 3 * time.Second})
+	if err != nil {
+		panic(err)
+	}
+	defer scanner.Close()
+
+	targets, _ := engine.ExpandTargets(ctx, []string{"example.com"}, []uint16{443}, nil)
+	for res := range scanner.ScanAll(ctx, targets) {
+		_ = governance.WriteCycloneDX17(os.Stdout, governance.CBOMOptions{ToolVersion: "1.0.0"}, res)
+	}
+}
 ```
 
 ## Documentation
 
-- [Quickstart Guide](docs/QUICKSTART.md)
-- [Architecture & Package DAG](docs/ARCHITECTURE.md)
-- [Compliance Policy & SLA Matrix](docs/POLICY_MATRIX.md)
-- [FR/NFR Testing Scorecard & Verification Summary](docs/TESTING_SCORECARD.md)
-- [Linux Tuning & Kernel Preflight](docs/LINUX_TUNING.md)
-- [macOS Development & Runtime Quirks](docs/MACOS_DEV.md)
-- [Daemon, MCP, RPC, FFI & External Integrations](docs/INTEGRATIONS.md)
-- [Security Policy & Guardrails](SECURITY.md)
-- [Third-Party Notices & Attributions](THIRD_PARTY_NOTICES.md)
+- [CLI, daemon, CBOM schema, and API reference](docs/reference.md)
+- [Architecture overview](docs/ARCHITECTURE.md)
+- [Integrations and MCP setup](docs/INTEGRATIONS.md)
+- [Linux host tuning](docs/LINUX_TUNING.md)
+- [macOS development setup](docs/MACOS_DEV.md)
+- [Security policy](SECURITY.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md)
+- [Project website](https://gofastercloud.github.io/qaudit/)
 
-## Licensing
+## Licence
 
-Apache License, Version 2.0 ([`LICENSE`](LICENSE)). Optional non-commercial FoxIO JA4+ support is compile-time gated behind `-tags ja4plus_noncommercial` and excluded from default builds; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+`qaudit` is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for details.
+
+Optional FoxIO JA4+ fingerprinting is disabled in default builds to preserve Apache 2.0 compliance and can be enabled for non-commercial evaluation with the `ja4plus_noncommercial` build tag; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
