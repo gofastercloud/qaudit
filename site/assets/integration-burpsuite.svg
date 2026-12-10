@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" width="640" height="380" role="img" aria-labelledby="burp-svg-title">
-  <title id="burp-svg-title">Burp Suite Montoya extension PQC and TLS findings panel</title>
+  <title id="burp-svg-title">Burp Suite extension PQC and TLS findings panel</title>
   <rect width="640" height="380" rx="12" fill="#0b1120" stroke="#2c3e5a" stroke-width="1.5" />
   <rect x="1" y="1" width="638" height="40" rx="11" fill="#101829" />
   <line x1="1" y1="41" x2="639" y2="41" stroke="#2c3e5a" stroke-width="1" />
@@ -32,5 +32,5 @@
   <rect x="16" y="276" width="608" height="86" rx="8" fill="#070b14" stroke="#1e2d45" stroke-width="1" />
   <text x="30" y="299" fill="#38bdf8" font-family="Inter, ui-sans-serif, sans-serif" font-size="12" font-weight="600">Issue Detail: Passive Host Audit</text>
   <text x="30" y="321" fill="#cbd5e1" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11">Non-intrusive passive host audit via /api/v1/scans</text>
-  <text x="30" y="343" fill="#94a3b8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11">Montoya Extension -&gt; qauditd -&gt; CycloneDX 1.7 CBOM + Findings</text>
+  <text x="30" y="343" fill="#94a3b8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11">Burp Suite Extension -&gt; qauditd -&gt; CycloneDX 1.7 CBOM + Findings</text>
 </svg>
