@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 380" width="640" height="380" role="img" aria-labelledby="burp-svg-title">
+  <title id="burp-svg-title">Burp Suite Montoya extension PQC and TLS findings panel</title>
+  <rect width="640" height="380" rx="12" fill="#0b1120" stroke="#2c3e5a" stroke-width="1.5" />
+  <rect x="1" y="1" width="638" height="40" rx="11" fill="#101829" />
+  <line x1="1" y1="41" x2="639" y2="41" stroke="#2c3e5a" stroke-width="1" />
+
+  <text x="20" y="25" fill="#f1f5f9" font-family="Inter, ui-sans-serif, sans-serif" font-size="13" font-weight="600">Target &gt; Issues | qaudit PQC &amp; TLS Findings</text>
+  <text x="620" y="25" text-anchor="end" fill="#2dd4bf" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11">qauditd connected</text>
+
+  <!-- Issue 1: HIGH -->
+  <rect x="16" y="56" width="608" height="62" rx="8" fill="#101829" stroke="#2c3e5a" stroke-width="1" />
+  <rect x="28" y="68" width="50" height="20" rx="4" fill="#f87171" fill-opacity="0.16" stroke="#f87171" stroke-width="1" />
+  <text x="53" y="82" text-anchor="middle" fill="#f87171" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10.5" font-weight="600">HIGH</text>
+  <text x="90" y="82" fill="#f1f5f9" font-family="Inter, ui-sans-serif, sans-serif" font-size="13" font-weight="600">Deprecated TLS 1.0 &amp; Weak CBC Cipher</text>
+  <text x="90" y="104" fill="#94a3b8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11">172.28.0.4:443  |  TLS_RSA_WITH_AES_128_CBC_SHA  |  cert expiring in 5d</text>
+
+  <!-- Issue 2: LOW -->
+  <rect x="16" y="128" width="608" height="62" rx="8" fill="#101829" stroke="#2c3e5a" stroke-width="1" />
+  <rect x="28" y="140" width="50" height="20" rx="4" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" stroke-width="1" />
+  <text x="53" y="154" text-anchor="middle" fill="#f59e0b" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10.5" font-weight="600">LOW</text>
+  <text x="90" y="154" fill="#f1f5f9" font-family="Inter, ui-sans-serif, sans-serif" font-size="13" font-weight="600">Classical-Only Key Exchange (No PQC Hybrid)</text>
+  <text x="90" y="176" fill="#94a3b8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11">172.28.0.3:443  |  TLS 1.3 secp256r1 [mTLS]</text>
+
+  <!-- Issue 3: INFO -->
+  <rect x="16" y="200" width="608" height="62" rx="8" fill="#101829" stroke="#2c3e5a" stroke-width="1" />
+  <rect x="28" y="212" width="50" height="20" rx="4" fill="#2dd4bf" fill-opacity="0.16" stroke="#2dd4bf" stroke-width="1" />
+  <text x="53" y="226" text-anchor="middle" fill="#2dd4bf" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10.5" font-weight="600">INFO</text>
+  <text x="90" y="226" fill="#f1f5f9" font-family="Inter, ui-sans-serif, sans-serif" font-size="13" font-weight="600">Hybrid PQC Negotiated (X25519MLKEM768)</text>
+  <text x="90" y="248" fill="#94a3b8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11">172.28.0.2:443  |  TLS 1.3  |  0 findings</text>
+
+  <!-- Detail Pane -->
+  <rect x="16" y="276" width="608" height="86" rx="8" fill="#070b14" stroke="#1e2d45" stroke-width="1" />
+  <text x="30" y="299" fill="#38bdf8" font-family="Inter, ui-sans-serif, sans-serif" font-size="12" font-weight="600">Issue Detail: Passive Host Audit</text>
+  <text x="30" y="321" fill="#cbd5e1" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11">Non-intrusive passive host audit via /api/v1/scans</text>
+  <text x="30" y="343" fill="#94a3b8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="11">Montoya Extension -&gt; qauditd -&gt; CycloneDX 1.7 CBOM + Findings</text>
+</svg>

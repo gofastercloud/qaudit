@@ -55,6 +55,7 @@
             <li><a href="#capabilities">Capabilities</a></li>
             <li><a href="#quickstart">Quickstart</a></li>
             <li><a href="#local-lab">Test Lab</a></li>
+            <li><a href="#integrations">Integrations</a></li>
             <li><a href="#reference">Reference</a></li>
             <li>
               <a
@@ -463,7 +464,7 @@ for res := range scanner.ScanAll(ctx, targets) {
 
           <div class="cbom-sample">
             <div class="code-header">
-              <span class="code-label">Sample CycloneDX CBOM Output (JSON)</span>
+              <span class="code-label">CycloneDX 1.7 CBOM Output (captured from local test lab)</span>
               <span class="copy">
                 <button
                   type="button"
@@ -487,45 +488,74 @@ for res := range scanner.ScanAll(ctx, targets) {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
   "version": 1,
-  "metadata": {
-    "tools": {
-      "components": [
-        { "type": "application", "name": "qaudit" }
-      ]
-    }
-  },
   "components": [
     {
+      "bom-ref": "protocol:tls:127.0.0.1:18445",
       "type": "cryptographic-asset",
-      "bom-ref": "proto-tls-example.com-443",
-      "name": "TLS 1.3",
+      "name": "TLS endpoint 127.0.0.1:18445",
+      "properties": [
+        { "name": "qaudit:pqc:negotiated_group", "value": "X25519MLKEM768" },
+        { "name": "qaudit:pqc:supported_groups", "value": "X25519MLKEM768" }
+      ],
       "cryptoProperties": {
         "assetType": "protocol",
-        "protocolProperties": { "type": "tls", "version": "1.3" }
+        "protocolProperties": {
+          "type": "tls",
+          "version": "TLS 1.3",
+          "cipherSuites": [
+            {
+              "name": "TLS_AES_128_GCM_SHA256",
+              "algorithms": ["alg:AES-128-GCM"],
+              "identifiers": ["0x1301"]
+            }
+          ],
+          "relatedCryptographicAssets": [
+            { "type": "algorithm", "ref": "alg:X25519MLKEM768" },
+            { "type": "algorithm", "ref": "alg:AES-128-GCM" }
+          ]
+        }
       }
     },
     {
+      "bom-ref": "alg:X25519MLKEM768",
       "type": "cryptographic-asset",
-      "bom-ref": "alg-x25519mlkem768",
       "name": "X25519MLKEM768",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
-          "primitive": "kem",
-          "classicalSecurityLevel": 128,
+          "primitive": "combiner",
+          "parameterSetIdentifier": "X25519MLKEM768",
+          "algorithmFamily": "Hybrid-KEM",
           "nistQuantumSecurityLevel": 3
         }
       }
     },
     {
+      "bom-ref": "alg:ML-KEM-768",
       "type": "cryptographic-asset",
-      "bom-ref": "cert-example.com-443",
-      "name": "CN=example.com",
+      "name": "ML-KEM-768",
       "cryptoProperties": {
-        "assetType": "certificate",
-        "certificateProperties": {
-          "subjectName": "CN=example.com",
-          "notValidAfter": "2027-03-15T23:59:59Z"
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "parameterSetIdentifier": "ML-KEM-768",
+          "algorithmFamily": "ML-KEM",
+          "nistQuantumSecurityLevel": 3
+        }
+      }
+    },
+    {
+      "bom-ref": "alg:X25519",
+      "type": "cryptographic-asset",
+      "name": "X25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "parameterSetIdentifier": "X25519",
+          "algorithmFamily": "ECDH",
+          "ellipticCurve": "Curve25519",
+          "nistQuantumSecurityLevel": 0
         }
       }
     }
@@ -606,6 +636,167 @@ qaudit scan --offline -f /tmp/lab-targets.txt</code></pre>
               <p>
                 Provides guest-kernel isolation using Apple Virtualisation via Lima on macOS or Firecracker on Linux KVM.
               </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="integrations" class="section section-alt">
+        <div class="container">
+          <h2>Security Tooling Integrations</h2>
+          <p class="section-intro">
+            Embed non-intrusive PQC readiness and cryptographic posture checks directly inside your existing network and application assessment workflows.
+          </p>
+
+          <div class="integration-list">
+            <article class="integration-card">
+              <div class="integration-details">
+                <h3>Nmap NSE Script</h3>
+                <p>
+                  Run live post-quantum readiness and cryptographic weakness checks directly inside Nmap service scans. The NSE script queries a local qauditd UNIX socket or falls back to the qaudit CLI for TLS, SSH, QUIC, and IKEv2 endpoints.
+                </p>
+                <div class="integration-cmd">
+                  <div class="code-header">
+                    <span class="code-label">Quickstart</span>
+                    <span class="copy">
+                      <button
+                        type="button"
+                        class="copy-button"
+                        command="--copy"
+                        commandfor="integration-nmap-cmd"
+                        aria-label="Copy Nmap NSE quickstart command"
+                      >
+                        <svg class="icon icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
+                          <path d="M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                        </svg>
+                        <svg class="icon icon-check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path d="M3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      </button>
+                      <span class="tip" role="status"></span>
+                    </span>
+                  </div>
+                  <pre class="code-pre" tabindex="0"><code id="integration-nmap-cmd">nmap -sV -p 22,443,500 --script ./integrations/nmap/qaudit.nse 172.28.0.0/28</code></pre>
+                </div>
+                <p class="integration-link">
+                  <a
+                    href="https://github.com/gofastercloud/qaudit/blob/main/integrations/nmap/qaudit.nse"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >integrations/nmap/qaudit.nse on GitHub</a>
+                </p>
+              </div>
+              <figure class="integration-figure">
+                <img
+                  src="assets/integration-nmap.svg"
+                  width="640"
+                  height="380"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Nmap NSE script output showing TLS 1.3 X25519MLKEM768 readiness on port 443 and SSH Terrapin CVE-2023-48795 findings on port 22."
+                />
+              </figure>
+            </article>
+
+            <article class="integration-card">
+              <div class="integration-details">
+                <h3>Metasploit Auxiliary Module</h3>
+                <p>
+                  Inspect cryptographic posture from msfconsole using a standalone external JSON-RPC 2.0 Go module. It performs strictly non-exploitative handshake probes and never attempts authentication or exploitation.
+                </p>
+                <div class="integration-cmd">
+                  <div class="code-header">
+                    <span class="code-label">Quickstart</span>
+                    <span class="copy">
+                      <button
+                        type="button"
+                        class="copy-button"
+                        command="--copy"
+                        commandfor="integration-msf-cmd"
+                        aria-label="Copy Metasploit module build command"
+                      >
+                        <svg class="icon icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
+                          <path d="M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                        </svg>
+                        <svg class="icon icon-check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path d="M3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      </button>
+                      <span class="tip" role="status"></span>
+                    </span>
+                  </div>
+                  <pre class="code-pre" tabindex="0"><code id="integration-msf-cmd">go build -o ~/.msf4/modules/auxiliary/scanner/crypto/qaudit_posture ./integrations/metasploit/qaudit_compliance.go</code></pre>
+                </div>
+                <p class="integration-link">
+                  <a
+                    href="https://github.com/gofastercloud/qaudit/blob/main/integrations/metasploit/qaudit_compliance.go"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >integrations/metasploit/qaudit_compliance.go on GitHub</a>
+                </p>
+              </div>
+              <figure class="integration-figure">
+                <img
+                  src="assets/integration-metasploit.svg"
+                  width="640"
+                  height="380"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Metasploit console running the non-exploitative qaudit_posture auxiliary module against lab targets, reporting SSH Terrapin CVE-2023-48795 and deprecated TLS 1.0 findings."
+                />
+              </figure>
+            </article>
+
+            <article class="integration-card">
+              <div class="integration-details">
+                <h3>Burp Suite Montoya Extension</h3>
+                <p>
+                  Surface passive TLS and post-quantum key exchange findings directly in Burp Suite Target Issues. The Montoya extension delegates non-intrusive host audits to qauditd over HTTP without sending active attack payloads.
+                </p>
+                <div class="integration-cmd">
+                  <div class="code-header">
+                    <span class="code-label">Quickstart</span>
+                    <span class="copy">
+                      <button
+                        type="button"
+                        class="copy-button"
+                        command="--copy"
+                        commandfor="integration-burp-cmd"
+                        aria-label="Copy Burp Suite extension build command"
+                      >
+                        <svg class="icon icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
+                          <path d="M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                        </svg>
+                        <svg class="icon icon-check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path d="M3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      </button>
+                      <span class="tip" role="status"></span>
+                    </span>
+                  </div>
+                  <pre class="code-pre" tabindex="0"><code id="integration-burp-cmd">gradle -p integrations/burpsuite jar</code></pre>
+                </div>
+                <p class="integration-link">
+                  <a
+                    href="https://github.com/gofastercloud/qaudit/tree/main/integrations/burpsuite"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >integrations/burpsuite/ on GitHub</a>
+                </p>
+              </div>
+              <figure class="integration-figure">
+                <img
+                  src="assets/integration-burpsuite.svg"
+                  width="640"
+                  height="380"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Burp Suite Montoya extension Target Issues panel showing PQC and TLS findings backed by qauditd, including deprecated TLS 1.0, classical-only mTLS, and hybrid X25519MLKEM768 endpoints."
+                />
+              </figure>
             </article>
           </div>
         </div>
