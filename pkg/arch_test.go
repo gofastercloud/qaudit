@@ -300,3 +300,80 @@ func TestNoPrivateGoFasterCloudImports(t *testing.T) {
 		t.Fatalf("expected Go source files under %s, found 0", root)
 	}
 }
+
+func TestGoModZeroPrivateDeps(t *testing.T) {
+	root := repoRoot(t)
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		t.Fatalf("read go.mod: %v", err)
+	}
+	sc := bufio.NewScanner(strings.NewReader(string(data)))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "//") || strings.HasPrefix(line, "module ") {
+			continue
+		}
+		if strings.Contains(line, "github.com/gofastercloud/") && !strings.Contains(line, "github.com/gofastercloud/qaudit") {
+			t.Errorf("go.mod contains private dependency %q; qaudit must have zero private module deps", line)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatalf("scan go.mod: %v", err)
+	}
+}
+
+func TestNoNormativeComplianceOrOSINTScrapers(t *testing.T) {
+	root := repoRoot(t)
+	forbiddenDirs := []string{
+		"pkg/compliance",
+		"pkg/grader",
+		"pkg/ct",
+		"pkg/osint",
+		"pkg/whois",
+		"pkg/rdap",
+	}
+	for _, relDir := range forbiddenDirs {
+		if _, err := os.Stat(filepath.Join(root, relDir)); !os.IsNotExist(err) {
+			t.Errorf("forbidden normative/OSINT directory %s exists on disk", relDir)
+		}
+	}
+
+	forbiddenImportTokens := []string{
+		"crt.sh",
+		"whois",
+		"rdap",
+		modulePrefix + "pkg/compliance",
+		modulePrefix + "pkg/grader",
+	}
+	fset := token.NewFileSet()
+	for _, dir := range []string{"cmd", "internal", "pkg", "integrations"} {
+		absRoot := filepath.Join(root, dir)
+		if _, err := os.Stat(absRoot); os.IsNotExist(err) {
+			continue
+		}
+		err := filepath.WalkDir(absRoot, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".go") {
+				return walkErr
+			}
+			rel, _ := filepath.Rel(root, path)
+			file, parseErr := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+			if parseErr != nil {
+				t.Errorf("failed to parse %s: %v", rel, parseErr)
+				return nil
+			}
+			for _, imp := range file.Imports {
+				importPath := strings.Trim(imp.Path.Value, `"`)
+				lower := strings.ToLower(importPath)
+				for _, tok := range forbiddenImportTokens {
+					if strings.Contains(lower, tok) {
+						t.Errorf("%s imports forbidden normative/OSINT package %q", rel, importPath)
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walking %s: %v", absRoot, err)
+		}
+	}
+}

@@ -99,15 +99,25 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 	}
 
 	ipInfoSeen := false
+	var batchTelemetry *ScanTelemetry
 	for _, r := range results {
 		targetLabel := formatTargetLabel(r.Target)
 		if r.Network.IPInfoLoaded {
 			ipInfoSeen = true
 		}
+		if batchTelemetry == nil && r.Summary.Telemetry != nil {
+			batchTelemetry = r.Summary.Telemetry
+		}
 
 		netProps := netIntelProperties(r.Network)
 		endpointProps := endpointProperties(r.Target)
 		baseProps := append(append([]cdx.Property{}, netProps...), endpointProps...)
+		if r.CoalescedFrom != "" {
+			baseProps = append(baseProps, cdx.Property{
+				Name:  "qaudit:scan:coalesced_from",
+				Value: r.CoalescedFrom,
+			})
+		}
 
 		if t := r.Transcript.TLS; t != nil {
 			protoRef := fmt.Sprintf("protocol:tls:%s", targetLabel)
@@ -222,7 +232,16 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				cdx.Property{Name: "qaudit:pqc:negotiated_group", Value: t.NegotiatedGroup},
 				cdx.Property{Name: "qaudit:pqc:obsolete_draft_kyber_only", Value: fmt.Sprintf("%t", t.ObsoleteDraftKyberOnly)},
 				cdx.Property{Name: "qaudit:pqc:middlebox_clienthello_drop", Value: fmt.Sprintf("%t", t.MiddleboxPQCClientDrop)},
+				cdx.Property{Name: "qaudit:pqc:mlkem1024_ready", Value: fmt.Sprintf("%t", isMLKEM1024Ready(t))},
+				cdx.Property{Name: "qaudit:pqc:mldsa87_ready", Value: fmt.Sprintf("%t", isMLDSA87Ready(t))},
+				cdx.Property{Name: "qaudit:pqc:hybrid_kex_negotiated", Value: fmt.Sprintf("%t", isHybridKEMName(strings.ToUpper(strings.TrimSpace(t.NegotiatedGroup))))},
 			)
+			if isTLSLegacyOrCleartext(t) {
+				tlsProps = append(tlsProps, cdx.Property{
+					Name:  "qaudit:transport:legacy_or_cleartext",
+					Value: "true",
+				})
+			}
 			if len(t.SupportedVersions) > 0 {
 				tlsProps = append(tlsProps, cdx.Property{
 					Name:  "qaudit:tls:supported_versions",
@@ -244,8 +263,8 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 			if t.MTLSClientCertRequested || t.MTLSClientCertRequired || t.MTLSPostHandshakeAuth ||
 				len(t.MTLSAcceptableCADNs) > 0 || len(t.MTLSClientSigAlgs) > 0 || t.MTLSInternalCADisclosed {
 				tlsProps = append(tlsProps,
-					cdx.Property{Name: "qaudit:tls:mtls_client_cert_requested", Value: fmt.Sprintf("%t", t.MTLSClientCertRequested)},
-					cdx.Property{Name: "qaudit:tls:mtls_client_cert_required", Value: fmt.Sprintf("%t", t.MTLSClientCertRequired)},
+					cdx.Property{Name: "qaudit:mtls:client_cert_requested", Value: fmt.Sprintf("%t", t.MTLSClientCertRequested)},
+					cdx.Property{Name: "qaudit:mtls:client_cert_required", Value: fmt.Sprintf("%t", t.MTLSClientCertRequired)},
 				)
 				if t.MTLSPostHandshakeAuth {
 					tlsProps = append(tlsProps, cdx.Property{
@@ -255,13 +274,13 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				}
 				if len(t.MTLSAcceptableCADNs) > 0 {
 					tlsProps = append(tlsProps, cdx.Property{
-						Name:  "qaudit:tls:mtls_acceptable_ca_dns",
+						Name:  "qaudit:mtls:acceptable_ca_dns",
 						Value: strings.Join(t.MTLSAcceptableCADNs, " | "),
 					})
 				}
 				if len(t.MTLSClientSigAlgs) > 0 {
 					tlsProps = append(tlsProps, cdx.Property{
-						Name:  "qaudit:tls:mtls_client_sig_algs",
+						Name:  "qaudit:mtls:client_sig_algs",
 						Value: strings.Join(t.MTLSClientSigAlgs, ","),
 					})
 				}
@@ -405,10 +424,17 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				protoProps.RelatedCryptographicAssets = &activeRefs
 			}
 
-			var dtlsProps *[]cdx.Property
-			if len(baseProps) > 0 {
-				cp := append([]cdx.Property(nil), baseProps...)
-				dtlsProps = &cp
+			var dtlsProps []cdx.Property
+			dtlsProps = append(dtlsProps, baseProps...)
+			if isLegacyVersion(d.NegotiatedVersion) {
+				dtlsProps = append(dtlsProps, cdx.Property{
+					Name:  "qaudit:transport:legacy_or_cleartext",
+					Value: "true",
+				})
+			}
+			var dtlsPropsPtr *[]cdx.Property
+			if len(dtlsProps) > 0 {
+				dtlsPropsPtr = &dtlsProps
 			}
 			addComponent(cdx.Component{
 				Type:   cdx.ComponentTypeCryptographicAsset,
@@ -418,7 +444,7 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 					AssetType:          cdx.CryptoAssetTypeProtocol,
 					ProtocolProperties: protoProps,
 				},
-				Properties: dtlsProps,
+				Properties: dtlsPropsPtr,
 			})
 			addDep(protoRef, dependsOn, nil)
 		}
@@ -440,10 +466,16 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				cdx.Property{Name: "qaudit:ssh:strict_kex", Value: fmt.Sprintf("%t", s.StrictKexSupported)},
 			)
 			if s.SSH1Supported {
-				sshProps = append(sshProps, cdx.Property{
-					Name:  "qaudit:ssh:ssh1_supported",
-					Value: "true",
-				})
+				sshProps = append(sshProps,
+					cdx.Property{
+						Name:  "qaudit:ssh:ssh1_supported",
+						Value: "true",
+					},
+					cdx.Property{
+						Name:  "qaudit:transport:legacy_or_cleartext",
+						Value: "true",
+					},
+				)
 			}
 			if len(s.PQCKex) > 0 {
 				sshProps = append(sshProps, cdx.Property{
@@ -611,6 +643,9 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 	}
 	if len(metaProps) > 0 {
 		bom.Metadata.Properties = &metaProps
+	}
+	if batchTelemetry != nil {
+		ApplyCBOMTelemetry(bom, batchTelemetry)
 	}
 	if comps == nil {
 		comps = []cdx.Component{}
@@ -1077,4 +1112,109 @@ func newUUIDv4() string {
 	b[8] = (b[8] & 0x3f) | 0x80
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
 		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// ApplyCBOMTelemetry attaches qaudit:telemetry:* properties to bom.Metadata.Properties.
+func ApplyCBOMTelemetry(bom *cdx.BOM, t *ScanTelemetry) {
+	if bom == nil || t == nil {
+		return
+	}
+	if bom.Metadata == nil {
+		bom.Metadata = &cdx.Metadata{}
+	}
+	var props []cdx.Property
+	if bom.Metadata.Properties != nil {
+		for _, p := range *bom.Metadata.Properties {
+			if !strings.HasPrefix(p.Name, "qaudit:telemetry:") {
+				props = append(props, p)
+			}
+		}
+	}
+	props = append(props,
+		cdx.Property{Name: "qaudit:telemetry:resolve_ms", Value: fmt.Sprintf("%d", t.ResolveDurationMs)},
+		cdx.Property{Name: "qaudit:telemetry:coalesce_ms", Value: fmt.Sprintf("%d", t.CoalesceDurationMs)},
+		cdx.Property{Name: "qaudit:telemetry:probe_ms", Value: fmt.Sprintf("%d", t.ProbeDurationMs)},
+		cdx.Property{Name: "qaudit:telemetry:cbom_emit_ms", Value: fmt.Sprintf("%d", t.CBOMEmitDurationMs)},
+		cdx.Property{Name: "qaudit:telemetry:total_ms", Value: fmt.Sprintf("%d", t.TotalDurationMs)},
+		cdx.Property{Name: "qaudit:telemetry:p50_handshake_ms", Value: fmt.Sprintf("%d", t.P50HandshakeMs)},
+		cdx.Property{Name: "qaudit:telemetry:p95_handshake_ms", Value: fmt.Sprintf("%d", t.P95HandshakeMs)},
+		cdx.Property{Name: "qaudit:telemetry:coalesced_hits", Value: fmt.Sprintf("%d", t.CoalescedHits)},
+	)
+	bom.Metadata.Properties = &props
+}
+
+func isMLKEM1024Ready(t *TLSTranscript) bool {
+	if t == nil {
+		return false
+	}
+	check := func(s string) bool {
+		u := strings.ToUpper(s)
+		return strings.Contains(u, "MLKEM1024") || strings.Contains(u, "ML-KEM-1024")
+	}
+	if check(t.NegotiatedGroup) {
+		return true
+	}
+	for _, g := range t.PQCSupportedGroups {
+		if check(g) {
+			return true
+		}
+	}
+	for _, g := range t.PureMLKEMGroups {
+		if check(g) {
+			return true
+		}
+	}
+	return false
+}
+
+func isMLDSA87Ready(t *TLSTranscript) bool {
+	if t == nil {
+		return false
+	}
+	check := func(s string) bool {
+		u := strings.ToUpper(s)
+		return strings.Contains(u, "MLDSA87") || strings.Contains(u, "ML-DSA-87")
+	}
+	for _, sig := range t.MLDSASignatureSchemes {
+		if check(sig) {
+			return true
+		}
+	}
+	for _, cert := range t.Certificates {
+		if check(cert.SignatureAlgorithm) || check(cert.KeyAlgorithm) {
+			return true
+		}
+	}
+	return false
+}
+
+func isTLSLegacyOrCleartext(t *TLSTranscript) bool {
+	if t == nil {
+		return false
+	}
+	if t.StartTLSProtocol != "" && !t.StartTLSSucceeded {
+		return true
+	}
+	if isLegacyVersion(t.NegotiatedVersion) {
+		return true
+	}
+	for _, v := range t.SupportedVersions {
+		if isLegacyVersion(v) {
+			return true
+		}
+	}
+	cu := strings.ToUpper(t.NegotiatedCipher)
+	return strings.Contains(cu, "NULL") || strings.Contains(cu, "CLEARTEXT")
+}
+
+func isLegacyVersion(ver string) bool {
+	u := strings.ToUpper(strings.TrimSpace(ver))
+	switch u {
+	case "SSLV2", "SSL 2.0", "SSLV3", "SSL 3.0",
+		"TLS 1.0", "TLSV1.0", "TLS 1.1", "TLSV1.1",
+		"DTLS 1.0", "DTLSV1.0", "CLEARTEXT":
+		return true
+	default:
+		return false
+	}
 }

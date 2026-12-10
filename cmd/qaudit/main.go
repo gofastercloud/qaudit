@@ -35,6 +35,7 @@ import (
 	"github.com/gofastercloud/qaudit/pkg/model"
 	"github.com/gofastercloud/qaudit/pkg/pki"
 	"github.com/gofastercloud/qaudit/pkg/pki/truststore"
+	"github.com/gofastercloud/qaudit/pkg/probers/dnscrypto"
 	"github.com/gofastercloud/qaudit/pkg/transport"
 	"github.com/gofastercloud/qaudit/pkg/vuln/compiler"
 	vulnengine "github.com/gofastercloud/qaudit/pkg/vuln/engine"
@@ -155,6 +156,13 @@ type scanFlags struct {
 	failOnKEV        bool
 	failOnSeverity   string
 	outputPath       string
+	coalesce         bool
+	noCoalesce       bool
+	skipVulns        bool
+	quiet            bool
+	pushCBOM         string
+	pushTokenEnv     string
+	pushHeaders      []string
 }
 
 func newScanCmd(streams ioStreams) *cobra.Command {
@@ -172,10 +180,11 @@ Targets File (-f / --targets-file):
 Service Discovery (--discover):
   Pass --discover to opt in to lightweight, non-authenticating service discovery
   across a curated port list:
-    - TCP: 443, 8443 (HTTPS / SSL-VPN), 22 (SSH), 5432 (PostgreSQL),
+    - TCP: 443, 8443, 9443, 4443 (HTTPS / SSL-VPN), 22 (SSH), 5432 (PostgreSQL),
            3306 (MySQL), 1433 (MSSQL), 1521, 2484 (Oracle), 27017 (MongoDB),
            25, 587 (SMTP), 389 (LDAP)
     - UDP: 443 (QUIC / DTLS), 500, 4500 (IKEv2)
+  When DNS is enabled, discovery also follows HTTPS/SVCB port= hints.
   For broad port scanning beyond this curated list, use integrations/nmap/qaudit.nse.
 
 Deliberate Exclusions:
@@ -216,6 +225,13 @@ Deliberate Exclusions:
 	cmd.Flags().BoolVar(&f.failOnKEV, "fail-on-kev", false, "Exit with code 3 if any active CISA KEV vulnerability is matched")
 	cmd.Flags().StringVar(&f.failOnSeverity, "fail-on-severity", "", "Exit with code 1 if max finding severity >= threshold (INFO|LOW|MEDIUM|HIGH|CRITICAL)")
 	cmd.Flags().StringVarP(&f.outputPath, "output", "o", "", "Write output to file instead of stdout")
+	cmd.Flags().BoolVar(&f.coalesce, "coalesce", false, "Enable two-stage equivalence-class coalescing (default ON for >=10 targets)")
+	cmd.Flags().BoolVar(&f.noCoalesce, "no-coalesce", false, "Force disable two-stage equivalence-class coalescing")
+	cmd.Flags().BoolVar(&f.skipVulns, "skip-vulns", false, "Skip CVE/KEV vulnerability correlation")
+	cmd.Flags().BoolVarP(&f.quiet, "quiet", "q", false, "Suppress interactive progress bar")
+	cmd.Flags().StringVar(&f.pushCBOM, "push-cbom", "", "Statelessly POST the CycloneDX 1.7 CBOM to an https:// endpoint")
+	cmd.Flags().StringVar(&f.pushTokenEnv, "push-token-env", defaultPushTokenEnv, "Environment variable containing Bearer token for --push-cbom")
+	cmd.Flags().StringArrayVar(&f.pushHeaders, "push-header", nil, "Additional HTTP header for --push-cbom (Key: Value, repeatable)")
 	return cmd
 }
 
@@ -260,6 +276,13 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 	}
 	if f.sendProxyV2 && f.sendProxyV2Local {
 		return newCLIError(exitConfigError, errors.New("--send-proxy-v2 and --send-proxy-v2-local are mutually exclusive"))
+	}
+	if f.coalesce && f.noCoalesce {
+		return newCLIError(exitConfigError, errors.New("--coalesce and --no-coalesce are mutually exclusive"))
+	}
+	pushHeaders, err := validatePushConfig(f.pushCBOM, f.pushHeaders)
+	if err != nil {
+		return newCLIError(exitConfigError, err)
 	}
 	if !isValidScanFormat(f.format) {
 		return newCLIError(exitConfigError, fmt.Errorf("invalid --format %q (expected table|json|ndjson|cbom|cbom17|cbom-xml|sarif|openvex)", f.format))
@@ -307,6 +330,10 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 		resCh := make([]hostDiscRes, len(discoverHosts))
 		sem := make(chan struct{}, 16)
 		var wg sync.WaitGroup
+		var discResolver *dnscrypto.Resolver
+		if !f.offline {
+			discResolver = dnscrypto.NewResolver(nil, f.discoverTimeout)
+		}
 		for i, host := range discoverHosts {
 			wg.Add(1)
 			go func(idx int, h string) {
@@ -314,8 +341,9 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 				sem <- struct{}{}
 				defer func() { <-sem }()
 				discovered, derr := engine.DiscoverServices(ctx, discDialer, h, engine.DiscoverOptions{
-					Timeout: f.discoverTimeout,
-					Gentle:  f.gentle,
+					Timeout:     f.discoverTimeout,
+					Gentle:      f.gentle,
+					DNSResolver: discResolver,
 				})
 				resCh[idx] = hostDiscRes{host: h, discovered: discovered, err: derr}
 			}(i, host)
@@ -414,12 +442,25 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 		})
 	}
 
+	var coalescePtr *bool
+	if f.noCoalesce {
+		v := false
+		coalescePtr = &v
+	} else if f.coalesce {
+		v := true
+		coalescePtr = &v
+	}
+
+	progress := newProgressReporter(streams.err, f.quiet)
 	scanner, err := engine.NewScanner(engine.Config{
 		Timeout:        f.timeout,
 		Gentle:         f.gentle,
 		Concurrency:    f.concurrency,
 		Offline:        f.offline,
 		ProxyURL:       f.proxyURL,
+		SkipVulns:      f.skipVulns,
+		Coalesce:       coalescePtr,
+		ProgressFunc:   progress.Handle,
 		VulnCorrelator: correlator,
 		PostHooks:      postHooks,
 	})
@@ -428,10 +469,8 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 	}
 	defer scanner.Close()
 
-	var results []model.ScanResult
-	for res := range scanner.ScanAll(ctx, targets) {
-		results = append(results, res)
-	}
+	summary, results := scanner.RunScan(ctx, targets)
+	progress.Finish()
 
 	outW, closeOut, err := openOutputWriter(f.outputPath, streams.out)
 	if err != nil {
@@ -439,8 +478,26 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 	}
 	defer closeOut()
 
+	emitStart := time.Now()
+	progress.Handle(model.ProgressEvent{
+		Phase:            model.PhaseCBOMEmit,
+		CompletedTargets: len(results),
+		TotalTargets:     len(targets),
+		Elapsed:          time.Duration(summary.DurationMs) * time.Millisecond,
+	})
 	if err := writeScanResults(f.format, tlpVal, results, outW, streams.err); err != nil {
+		progress.Finish()
 		return newCLIError(exitRuntimeError, err)
+	}
+	if summary.Telemetry != nil {
+		summary.Telemetry.CBOMEmitDurationMs = time.Since(emitStart).Milliseconds()
+	}
+	progress.Finish()
+
+	if f.pushCBOM != "" {
+		if err := pushCBOM(ctx, f.pushCBOM, f.pushTokenEnv, pushHeaders, tlpVal, results); err != nil {
+			return newCLIError(exitRuntimeError, err)
+		}
 	}
 
 	hasKEV, maxSevRank := evaluateExitThresholds(results)
