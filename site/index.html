@@ -91,7 +91,7 @@
 
           <div class="terminal-window" aria-label="Sample qaudit terminal session">
             <div class="terminal-bar">
-              <span class="terminal-title">qaudit scan example.com</span>
+              <span class="terminal-title">qaudit scan example.com legacy.example.com</span>
               <span class="copy">
                 <button
                   type="button"
@@ -111,7 +111,7 @@
                 <span class="tip" role="status"></span>
               </span>
             </div>
-            <pre class="terminal-pre" tabindex="0"><code id="hero-cmd">qaudit scan example.com</code></pre>
+            <pre class="terminal-pre" tabindex="0"><code id="hero-cmd">qaudit scan example.com legacy.example.com</code></pre>
             <div class="terminal-output" aria-label="Sample scan output">
               <pre class="terminal-pre" tabindex="0"><code>TARGET                  PROTO  SERVICE  NEGOTIATED                  FINDINGS  VULNS  MAX_SEV
 example.com:443         tls    https    TLS 1.3 / X25519MLKEM768    0         0      none
@@ -137,13 +137,13 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
               </p>
             </article>
             <article class="surface-card">
-              <h3>Installed Code Differs from Wire Behaviour</h3>
+              <h3>Installed Code != Negotiated Encryption</h3>
               <p>
                 SBOMs, configuration files, and spreadsheets show what cryptographic libraries sit on a host. Load balancers, reverse proxies, and servers often negotiate different protocols and algorithms on the wire.
               </p>
             </article>
             <article class="surface-card">
-              <h3>One Standard Inventory</h3>
+              <h3>One Standard Inventory (CBOM)</h3>
               <p>
                 Every scan emits a standard OWASP CycloneDX Cryptographic Bill of Materials in JSON or XML alongside readable terminal summaries, ready for engineering pipelines and security leadership.
               </p>
@@ -451,8 +451,10 @@ import (
 
 scanner, _ := engine.NewScanner(engine.Config{})
 defer scanner.Close()
-res := scanner.ScanTarget(ctx, target)
-_ = governance.WriteCycloneDX17(os.Stdout, governance.CBOMOptions{}, res)</code></pre>
+targets, _ := engine.ExpandTargets(ctx, []string{"example.com"}, []uint16{443}, nil)
+for res := range scanner.ScanAll(ctx, targets) {
+    _ = governance.WriteCycloneDX17(os.Stdout, governance.CBOMOptions{}, res)
+}</code></pre>
                 </div>
               </div>
             </div>
