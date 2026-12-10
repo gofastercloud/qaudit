@@ -629,6 +629,18 @@ a:hover {
     font-weight: 600;
     color: var(--text-muted);
   }
+
+  .benchmark-table .metric-value {
+    white-space: normal;
+  }
+}
+
+.scorecard-cards {
+  margin-block-end: 2rem;
+}
+
+.section .scorecard-demo {
+  margin-block-end: 0;
 }
 
 /* Quickstart & Tabs */
