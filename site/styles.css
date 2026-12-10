@@ -471,6 +471,16 @@ a:hover {
   gap: 1.25rem;
 }
 
+.card-grid-2 {
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 44rem) {
+  .card-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .card-grid-3 {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18.5rem), 1fr));
 }
@@ -494,6 +504,12 @@ a:hover {
   max-inline-size: 65ch;
   font-size: var(--text-body);
   color: var(--text-secondary);
+}
+
+.surface-card code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  color: var(--text-primary);
 }
 
 /* Architecture Diagram */
@@ -579,10 +595,16 @@ a:hover {
 
 .panels-grid {
   display: grid;
+  align-items: start;
 }
 
 .panels-grid > [role="tabpanel"] {
   grid-area: 1 / 1;
+  min-inline-size: 0;
+}
+
+.panels-grid > [role="tabpanel"][hidden] {
+  display: none;
 }
 
 .panel-body,

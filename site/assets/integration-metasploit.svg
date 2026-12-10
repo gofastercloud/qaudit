@@ -6,11 +6,11 @@
   <circle cx="22" cy="20" r="5" fill="#f87171" opacity="0.85" />
   <circle cx="40" cy="20" r="5" fill="#f59e0b" opacity="0.85" />
   <circle cx="58" cy="20" r="5" fill="#2dd4bf" opacity="0.85" />
-  <text x="320" y="24" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="12" font-weight="500">msfconsole (JSON-RPC 2.0 External Module)</text>
+  <text x="320" y="24" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, ui-monospace, monospace" font-size="12" font-weight="500">msfconsole (External Auxiliary Module)</text>
 
   <g font-family="JetBrains Mono, ui-monospace, monospace" font-size="11.5">
     <text x="20" y="66" fill="#38bdf8" font-weight="600">msf6 &gt; use auxiliary/scanner/crypto/qaudit_posture</text>
-    <text x="20" y="86" fill="#94a3b8">[*] External Go JSON-RPC 2.0 module loaded (non-exploitative)</text>
+    <text x="20" y="86" fill="#94a3b8">[*] External Go auxiliary module loaded (non-exploitative)</text>
 
     <text x="20" y="114" fill="#38bdf8">msf6 auxiliary(scanner/crypto/qaudit_posture) &gt; set RHOSTS 172.28.0.4 172.28.0.11</text>
     <text x="20" y="134" fill="#cbd5e1">RHOSTS =&gt; 172.28.0.4 172.28.0.11</text>

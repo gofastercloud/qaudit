@@ -17,6 +17,8 @@ jobs:
           go-version: "1.27.5"
       - name: Go vet
         run: go vet ./...
+      - name: Verify CycloneDX 1.7 CBOM schema & site editorial gates
+        run: go test -v -count=1 -run 'TestValidateCycloneDX17|TestSite' ./pkg/governance
       - name: Build static CLI, daemon, and forge binaries
         run: CGO_ENABLED=0 go build ./cmd/qaudit ./cmd/qauditd ./cmd/qaudit-forge
       - name: Run full test suite with -race

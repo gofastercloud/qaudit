@@ -93,7 +93,7 @@
 
           <div class="terminal-window" aria-label="Sample qaudit terminal session">
             <div class="terminal-bar">
-              <span class="terminal-title">qaudit scan example.com legacy.example.com</span>
+              <span class="terminal-title">Live PQC Scan</span>
               <span class="copy">
                 <button
                   type="button"
@@ -116,8 +116,8 @@
             <pre class="terminal-pre" tabindex="0"><code id="hero-cmd">qaudit scan example.com legacy.example.com</code></pre>
             <div class="terminal-output" aria-label="Sample scan output">
               <pre class="terminal-pre" tabindex="0"><code>TARGET                  PROTO  SERVICE  NEGOTIATED                  FINDINGS  VULNS  MAX_SEV
-example.com:443         tls    https    TLS 1.3 / X25519MLKEM768    0         0      none
-legacy.example.com:443  tls    https    TLS 1.2 / ECDHE-RSA-AES128  3         1      high
+example.com:443         tls    https    TLS 1.3 / X25519MLKEM768    0         0      INFO
+legacy.example.com:443  tls    https    TLS 1.2 / ECDHE-RSA-AES128  3         1      HIGH
 
 Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallback</code></pre>
             </div>
@@ -135,19 +135,19 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
             <article class="surface-card">
               <h3>Harvest Now, Decrypt Later</h3>
               <p>
-                Traffic captured today can be stored and decrypted once quantum computers mature. Organisations need to know which public and internal endpoints still rely on classical key exchange right now.
+                Traffic captured today can be stored and decrypted once quantum computers mature. Organisations need to identify which public and internal endpoints still rely on classical key exchange right now.
               </p>
             </article>
             <article class="surface-card">
-              <h3>Installed Code != Negotiated Encryption</h3>
+              <h3>Installed Software ≠ Live Encryption</h3>
               <p>
-                SBOMs, configuration files, and spreadsheets show what cryptographic libraries sit on a host. Load balancers, reverse proxies, and servers often negotiate different protocols and algorithms on the wire.
+                Software inventories, configuration files, and spreadsheets only record what cryptographic libraries sit on disk. Load balancers, reverse proxies, and servers often negotiate different protocols and algorithms on the wire.
               </p>
             </article>
             <article class="surface-card">
               <h3>One Standard Inventory (CBOM)</h3>
               <p>
-                Every scan emits a standard OWASP CycloneDX Cryptographic Bill of Materials in JSON or XML alongside readable terminal summaries, ready for engineering pipelines and security leadership.
+                Every scan emits a standard OWASP CycloneDX Cryptographic Bill of Materials in JSON or XML alongside clear terminal summaries, ready for engineering pipelines and security leadership.
               </p>
             </article>
           </div>
@@ -279,7 +279,7 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
             <article class="surface-card">
               <h3>Flexible Deployment Modes</h3>
               <p>
-                Runs as a single static CLI binary, an embeddable Go library, a local web UI, a daemon API, or an MCP server for AI assistants.
+                Runs as a single static CLI binary, an embeddable Go library, a self-hosted local web UI via <code>qaudit ui</code>, a <code>qauditd</code> daemon API, or an MCP server via <code>qaudit mcp --stdio</code>.
               </p>
             </article>
             <article class="surface-card">
@@ -387,7 +387,7 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
                       <span class="tip" role="status"></span>
                     </span>
                   </div>
-                  <pre class="code-pre" tabindex="0"><code id="code-batch">qaudit scan --targets-file targets.txt --concurrency 64</code></pre>
+                  <pre class="code-pre" tabindex="0"><code id="code-batch">qaudit scan -f targets.txt --concurrency 64</code></pre>
                 </div>
               </div>
 
@@ -447,6 +447,9 @@ qaudit mcp --stdio
 
 // Embed in Go
 import (
+    "context"
+    "os"
+
     "github.com/gofastercloud/qaudit/pkg/engine"
     "github.com/gofastercloud/qaudit/pkg/governance"
 )
@@ -464,7 +467,7 @@ for res := range scanner.ScanAll(ctx, targets) {
 
           <div class="cbom-sample">
             <div class="code-header">
-              <span class="code-label">CycloneDX 1.7 CBOM Output (captured from local test lab)</span>
+              <span class="code-label">Sample CycloneDX CBOM Output</span>
               <span class="copy">
                 <button
                   type="button"
@@ -485,37 +488,28 @@ for res := range scanner.ScanAll(ctx, targets) {
               </span>
             </div>
             <pre class="code-pre" tabindex="0"><code id="cbom-json">{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
+  "serialNumber": "urn:uuid:20ebc340-fd40-4387-b91c-b60a19cb5060",
   "version": 1,
-  "components": [
-    {
-      "bom-ref": "protocol:tls:127.0.0.1:18445",
-      "type": "cryptographic-asset",
-      "name": "TLS endpoint 127.0.0.1:18445",
-      "properties": [
-        { "name": "qaudit:pqc:negotiated_group", "value": "X25519MLKEM768" },
-        { "name": "qaudit:pqc:supported_groups", "value": "X25519MLKEM768" }
-      ],
-      "cryptoProperties": {
-        "assetType": "protocol",
-        "protocolProperties": {
-          "type": "tls",
-          "version": "TLS 1.3",
-          "cipherSuites": [
-            {
-              "name": "TLS_AES_128_GCM_SHA256",
-              "algorithms": ["alg:AES-128-GCM"],
-              "identifiers": ["0x1301"]
-            }
-          ],
-          "relatedCryptographicAssets": [
-            { "type": "algorithm", "ref": "alg:X25519MLKEM768" },
-            { "type": "algorithm", "ref": "alg:AES-128-GCM" }
-          ]
+  "metadata": {
+    "timestamp": "2026-12-10T05:59:44Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "author": "gofastercloud",
+          "name": "qaudit",
+          "version": "0.3.1"
         }
-      }
+      ]
     },
+    "distributionConstraints": {
+      "tlp": "CLEAR"
+    }
+  },
+  "components": [
     {
       "bom-ref": "alg:X25519MLKEM768",
       "type": "cryptographic-asset",
@@ -525,8 +519,22 @@ for res := range scanner.ScanAll(ctx, targets) {
         "algorithmProperties": {
           "primitive": "combiner",
           "parameterSetIdentifier": "X25519MLKEM768",
-          "algorithmFamily": "Hybrid-KEM",
           "nistQuantumSecurityLevel": 3
+        }
+      }
+    },
+    {
+      "bom-ref": "alg:X25519",
+      "type": "cryptographic-asset",
+      "name": "X25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "parameterSetIdentifier": "X25519",
+          "algorithmFamily": "ECDH",
+          "ellipticCurve": "other/Curve25519",
+          "nistQuantumSecurityLevel": 0
         }
       }
     },
@@ -545,19 +553,69 @@ for res := range scanner.ScanAll(ctx, targets) {
       }
     },
     {
-      "bom-ref": "alg:X25519",
+      "bom-ref": "alg:AES-128-GCM",
       "type": "cryptographic-asset",
-      "name": "X25519",
+      "name": "AES-128-GCM",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
-          "primitive": "key-agree",
-          "parameterSetIdentifier": "X25519",
-          "algorithmFamily": "ECDH",
-          "ellipticCurve": "Curve25519",
+          "primitive": "ae",
+          "parameterSetIdentifier": "AES-128-GCM",
+          "algorithmFamily": "AES",
+          "nistQuantumSecurityLevel": 1
+        }
+      }
+    },
+    {
+      "bom-ref": "alg:SHA-256",
+      "type": "cryptographic-asset",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "parameterSetIdentifier": "SHA-256",
+          "algorithmFamily": "SHA-2",
           "nistQuantumSecurityLevel": 0
         }
       }
+    },
+    {
+      "bom-ref": "protocol:tls:127.0.0.1:18445",
+      "type": "cryptographic-asset",
+      "name": "TLS endpoint 127.0.0.1:18445",
+      "properties": [
+        { "name": "qaudit:pqc:negotiated_group", "value": "X25519MLKEM768" },
+        { "name": "qaudit:pqc:supported_groups", "value": "X25519MLKEM768" }
+      ],
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3",
+          "cipherSuites": [
+            {
+              "name": "TLS_AES_128_GCM_SHA256",
+              "algorithms": ["alg:AES-128-GCM", "alg:SHA-256"],
+              "identifiers": ["0x13", "0x01"]
+            }
+          ],
+          "relatedCryptographicAssets": [
+            { "type": "algorithm", "ref": "alg:X25519MLKEM768" },
+            { "type": "algorithm", "ref": "alg:AES-128-GCM" }
+          ]
+        }
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "alg:X25519MLKEM768",
+      "dependsOn": ["alg:X25519", "alg:ML-KEM-768"]
+    },
+    {
+      "ref": "protocol:tls:127.0.0.1:18445",
+      "dependsOn": ["alg:X25519MLKEM768", "alg:AES-128-GCM"]
     }
   ]
 }</code></pre>
@@ -618,23 +676,17 @@ qaudit scan --offline -f /tmp/lab-targets.txt</code></pre>
             </div>
           </div>
 
-          <div class="card-grid card-grid-3">
+          <div class="card-grid card-grid-2">
             <article class="surface-card">
-              <h3>Native Go Harness</h3>
+              <h3>Instant Local Lab</h3>
               <p>
                 Starts all 12 endpoints in-process on 127.0.0.1 in milliseconds with no containers or virtual machines required.
               </p>
             </article>
             <article class="surface-card">
-              <h3>Docker Compose Subnet</h3>
+              <h3>Docker Subnet Lab</h3>
               <p>
-                Assigns each endpoint its own IP on 172.28.0.0/28 on canonical ports for CIDR discovery and network scans.
-              </p>
-            </article>
-            <article class="surface-card">
-              <h3>MicroVM Launchers</h3>
-              <p>
-                Provides guest-kernel isolation using Apple Virtualisation via Lima on macOS or Firecracker on Linux KVM.
+                Assigns each endpoint its own IP on 172.28.0.0/28 on standard ports for CIDR discovery and network scans.
               </p>
             </article>
           </div>
@@ -703,7 +755,7 @@ qaudit scan --offline -f /tmp/lab-targets.txt</code></pre>
               <div class="integration-details">
                 <h3>Metasploit Auxiliary Module</h3>
                 <p>
-                  Inspect cryptographic posture from msfconsole using a standalone external JSON-RPC 2.0 Go module. It performs strictly non-exploitative handshake probes and never attempts authentication or exploitation.
+                  Inspect cryptographic posture from msfconsole using a standalone external Go module. It performs strictly non-exploitative handshake probes and never attempts authentication or exploitation.
                 </p>
                 <div class="integration-cmd">
                   <div class="code-header">
@@ -727,14 +779,14 @@ qaudit scan --offline -f /tmp/lab-targets.txt</code></pre>
                       <span class="tip" role="status"></span>
                     </span>
                   </div>
-                  <pre class="code-pre" tabindex="0"><code id="integration-msf-cmd">go build -o ~/.msf4/modules/auxiliary/scanner/crypto/qaudit_posture ./integrations/metasploit/qaudit_compliance.go</code></pre>
+                  <pre class="code-pre" tabindex="0"><code id="integration-msf-cmd">go build -o ~/.msf4/modules/auxiliary/scanner/crypto/qaudit_posture ./integrations/metasploit/qaudit_posture.go</code></pre>
                 </div>
                 <p class="integration-link">
                   <a
-                    href="https://github.com/gofastercloud/qaudit/blob/main/integrations/metasploit/qaudit_compliance.go"
+                    href="https://github.com/gofastercloud/qaudit/blob/main/integrations/metasploit/qaudit_posture.go"
                     target="_blank"
                     rel="noopener noreferrer"
-                  >integrations/metasploit/qaudit_compliance.go on GitHub</a>
+                  >integrations/metasploit/qaudit_posture.go on GitHub</a>
                 </p>
               </div>
               <figure class="integration-figure">
@@ -751,9 +803,9 @@ qaudit scan --offline -f /tmp/lab-targets.txt</code></pre>
 
             <article class="integration-card">
               <div class="integration-details">
-                <h3>Burp Suite Montoya Extension</h3>
+                <h3>Burp Suite Extension</h3>
                 <p>
-                  Surface passive TLS and post-quantum key exchange findings directly in Burp Suite Target Issues. The Montoya extension delegates non-intrusive host audits to qauditd over HTTP without sending active attack payloads.
+                  Surface passive TLS and post-quantum key exchange findings directly in Burp Suite Target Issues. The extension delegates non-intrusive host audits to qauditd over HTTP without sending active attack payloads.
                 </p>
                 <div class="integration-cmd">
                   <div class="code-header">
@@ -794,7 +846,7 @@ qaudit scan --offline -f /tmp/lab-targets.txt</code></pre>
                   height="380"
                   loading="lazy"
                   decoding="async"
-                  alt="Burp Suite Montoya extension Target Issues panel showing PQC and TLS findings backed by qauditd, including deprecated TLS 1.0, classical-only mTLS, and hybrid X25519MLKEM768 endpoints."
+                  alt="Burp Suite extension Target Issues panel showing PQC and TLS findings backed by qauditd, including deprecated TLS 1.0, classical-only mTLS, and hybrid X25519MLKEM768 endpoints."
                 />
               </figure>
             </article>
