@@ -73,3 +73,20 @@ Build `build/libqaudit.so` via `make ffi`:
 - **Metasploit external module (`integrations/metasploit/qaudit_posture.go`):** Standalone JSON-RPC 2.0 auxiliary module built with `make msf`, exposing `describe`, `check`, and `run` capabilities for non-exploitative TLS, SSH, QUIC, and IKEv2 posture scans without authentication or exploitation.
 - **Burp Suite Extension (`integrations/burpsuite/`):** Isolated Java 21 Gradle project (`gradle -p integrations/burpsuite jar`, decoupled from core Go builds and releases) targeting `net.portswigger.burp.extensions:montoya-api:2025.8`, registering a passive scan check and context-menu action backed by `qauditd` REST (`/api/v1/scans`) or `/run/qaudit.sock`.
 - **Docker interop matrix (`test/interop/compose.yml`):** Multi-target container suite (OpenSSL 3.5+, BoringSSL PQC, OpenSSH 10+ `mlkem768x25519-sha256`, strongSwan IKEv2 RFC 9370) paired with a `qaudit` runner service.
+
+## 6. Stateless CBOM push (`--push-cbom`)
+
+For CI/CD pipelines and ephemeral runners that do not run a local `qauditd` daemon, `qaudit scan` can POST the generated CycloneDX 1.7.2 CBOM directly to any HTTPS ingestion endpoint:
+
+```bash
+export QAUDIT_PUSH_TOKEN="your-bearer-token"
+qaudit scan --targets-file targets.txt --format cbom17 --coalesce --skip-vulns \
+  --push-cbom https://ingest.example.com/v1/cbom \
+  --push-token-env QAUDIT_PUSH_TOKEN \
+  --push-header "X-Pipeline: release"
+```
+
+- `--push-cbom` requires an `https://` URL.
+- `--push-token-env` defaults to `QAUDIT_PUSH_TOKEN` and injects an `Authorization: Bearer <token>` header when the environment variable is non-empty.
+- `--push-header` is repeatable (`Key: Value`) for tenant, environment, or routing metadata.
+- Emitted CycloneDX 1.7.2 documents include `qaudit:telemetry:*` phase timings and `qaudit:scan:coalesced_from` provenance properties when coalescing is active.

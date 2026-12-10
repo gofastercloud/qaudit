@@ -26,8 +26,15 @@ Probes live endpoints across TLS, QUIC, DTLS, SSH, IKEv2, DNS, and STARTTLS appl
 | `--timeout` | | `3s` | Per-probe network timeout |
 | `--gentle` | | `false` | Throttle per-IP concurrency to 2 connections |
 | `--offline` | | `false` | Disable live DNS and fallback enrichment queries |
-| `--discover` | | `false` | Probe a curated port list for active services (TCP: 22, 25, 389, 443, 587, 1433, 1521, 2484, 27017, 3306, 5432, 8443; UDP: 443, 500, 4500) |
+| `--discover` | | `false` | Probe a curated port list for active services (TCP: 22, 25, 389, 443, 587, 1433, 1521, 2484, 4443, 8443, 9443, 27017, 3306, 5432; UDP: 443, 500, 4500) and DNS `HTTPS`/`SVCB` `port=` hints |
 | `--discover-timeout` | | `750ms` | Per-probe timeout when `--discover` is enabled |
+| `--coalesce` | | `false` | Enable two-stage equivalence-class coalescing (enabled automatically for 10 or more targets) |
+| `--no-coalesce` | | `false` | Force-disable two-stage equivalence-class coalescing |
+| `--skip-vulns` | | `false` | Skip CVE/KEV vulnerability correlation for fast cryptographic-only scans |
+| `--quiet` | `-q` | `false` | Suppress the interactive TTY progress bar (also respects `NO_COLOR`) |
+| `--push-cbom` | | `""` | Statelessly POST the CycloneDX 1.7.2 CBOM to an `https://` endpoint |
+| `--push-token-env` | | `QAUDIT_PUSH_TOKEN` | Environment variable containing the Bearer token for `--push-cbom` |
+| `--push-header` | | `nil` | Additional HTTP header for `--push-cbom` (`Key: Value`, repeatable) |
 | `--proxy` | | `""` | SOCKS5 or HTTP CONNECT proxy URL |
 | `--send-proxy-v2` | | `false` | Prepend HAProxy PROXY protocol v2 header |
 | `--send-proxy-v2-local` | | `false` | Prepend HAProxy PROXY protocol v2 LOCAL header (mutually exclusive with `--send-proxy-v2`) |
@@ -151,8 +158,8 @@ Prints the `qaudit` version, Go runtime version, OS/architecture, and FIPS 140-3
 | `json` | Full structured scan result array |
 | `ndjson` | Newline-delimited JSON stream, one result per line |
 | `cbom` | CycloneDX 1.6 JSON CBOM |
-| `cbom17` | Strict ECMA-424 2nd Edition / CycloneDX 1.7 JSON CBOM |
-| `cbom-xml` | Strict ECMA-424 2nd Edition / CycloneDX 1.7 XML CBOM |
+| `cbom17` | Strict ECMA-424 2nd Edition / CycloneDX 1.7.2 JSON CBOM |
+| `cbom-xml` | Strict ECMA-424 2nd Edition / CycloneDX 1.7.2 XML CBOM |
 | `sarif` | SARIF 2.1.0 static/scan findings report for code-scanning integrations |
 | `openvex` | OpenVEX JSON vulnerability exploitability document |
 
@@ -164,14 +171,29 @@ When emitting `cbom17` or `cbom-xml`, `qaudit` maps live wire observations to st
 | --- | --- | --- |
 | Negotiated protocol (TLS, QUIC, DTLS, SSH, IKEv2) | `cryptoProperties.assetType = "protocol"`, `protocolProperties.type`, `protocolProperties.version` | `bom-ref` formatted as `protocol:<proto>:<host>:<port>` |
 | Negotiated cipher suites | `protocolProperties.cipherSuites[]` + linked `algorithm` component | Extracts AEAD/stream algorithm primitive (`AES-256-GCM`, `AES-128-GCM`, `CHACHA20-POLY1305`) |
-| PQC and hybrid key exchange groups | `cryptoProperties.assetType = "algorithm"`, `algorithmProperties.primitive` (`combiner`, `key-agree`, `kem`), `algorithmFamily`, `ellipticCurve`, `nistQuantumSecurityLevel` | Hybrid combiners (such as `X25519MLKEM768`) link to classical and KEM child components via BOM `dependencies` |
-| X.509 leaf and chain certificates | `cryptoProperties.assetType = "certificate"`, `certificateProperties` (subject, issuer, validity, fingerprint) | Links to `related-crypto-material` for public keys and `algorithm` for key/signature algorithms |
+| PQC and hybrid key exchange groups | `cryptoProperties.assetType = "algorithm"`, `algorithmProperties.primitive` (`combiner`, `key-agree`, `kem`), `algorithmFamily`, `ellipticCurve`, `nistQuantumSecurityLevel` | Hybrid combiners (such as `X25519MLKEM768`) and RFC 10073 Composite ML-DSA link to classical and PQC child components via BOM `dependencies` (`dependsOn`) |
+| X.509 leaf and chain certificates | `cryptoProperties.assetType = "certificate"`, `certificateProperties` (subject, issuer, validity, fingerprint) | Links to `related-crypto-material` for public keys and `algorithm` for key/signature algorithms; includes `qaudit:ieee2030_5:hw_type`, `qaudit:ieee2030_5:hw_serial_num`, `qaudit:ieee2030_5:lfdi`, `qaudit:ieee2030_5:sfdi`, and `qaudit:cert:indefinite_validity` when present |
 | Public keys and session ticket keys | `cryptoProperties.assetType = "related-crypto-material"`, `relatedCryptoMaterialProperties` | Captures key size, state, and cross-endpoint key reuse references |
 | Probe provenance | Root `citations[]` (`cite:wire-prober`, `cite:vulndb`, `cite:truststore`) | Records observation timestamp and non-authenticating prober source |
-| PQC wire properties | `properties[]`: `qaudit:pqc:negotiated_group`, `qaudit:pqc:supported_groups`, `qaudit:pqc:obsolete_draft_kyber_only`, `qaudit:pqc:middlebox_clienthello_drop`, `qaudit:pqc:ssh_kex`, `qaudit:pqc:ikev2_addke` | Used by `qaudit diff` to detect PQC regressions |
-| TLS and mTLS properties | `properties[]`: `qaudit:tls:supported_versions`, `qaudit:tls:mtls_client_cert_requested`, `qaudit:tls:mtls_client_cert_required`, `qaudit:tls:mtls_acceptable_ca_dns`, `qaudit:tls:stek_key_name` | Records supported TLS versions, mTLS posture, and STEK rotation state |
-| SSH properties | `properties[]`: `qaudit:ssh:terrapin`, `qaudit:ssh:strict_kex`, `qaudit:ssh:ssh1_supported` | Records Terrapin (CVE-2023-48795) exposure and strict-KEX support |
-| Vulnerability enrichment | `vulnerabilities[].properties[]`: `qaudit:kev:dateAdded`, `qaudit:kev:dueDate`, `qaudit:kev:ransomware`, `qaudit:epss:score`, `qaudit:epss:percentile`, `qaudit:ssvc:vector` | Populated when `--qdb` is provided |
+| Scan telemetry and coalescing | `properties[]`: `qaudit:telemetry:resolve_ms`, `qaudit:telemetry:coalesce_ms`, `qaudit:telemetry:probe_ms`, `qaudit:telemetry:cbom_emit_ms`, `qaudit:telemetry:total_ms`, `qaudit:telemetry:p50_handshake_ms`, `qaudit:telemetry:p95_handshake_ms`, `qaudit:telemetry:coalesced_hits`, `qaudit:scan:coalesced_from` | Records phase durations, handshake latency percentiles, and equivalence-class coalescing provenance |
+| PQC wire properties | `properties[]`: `qaudit:pqc:negotiated_group`, `qaudit:pqc:supported_groups`, `qaudit:pqc:mlkem1024_ready`, `qaudit:pqc:mldsa87_ready`, `qaudit:pqc:hybrid_kex_negotiated`, `qaudit:pqc:obsolete_draft_kyber_only`, `qaudit:pqc:middlebox_clienthello_drop`, `qaudit:pqc:ssh_kex`, `qaudit:pqc:ssh_host_keys`, `qaudit:pqc:ikev2_addke` | Used by `qaudit diff` to detect PQC regressions and readiness milestones |
+| TLS, mTLS, and transport properties | `properties[]`: `qaudit:tls:supported_versions`, `qaudit:mtls:client_cert_requested`, `qaudit:mtls:client_cert_required`, `qaudit:mtls:acceptable_ca_dns`, `qaudit:mtls:client_sig_algs`, `qaudit:tls:mtls_post_handshake_auth`, `qaudit:tls:stek_key_name`, `qaudit:transport:legacy_or_cleartext`, `qaudit:http:quic_blackhole`, `qaudit:csip_aus:tls_ccm8_supported` | Records supported TLS versions, mTLS posture, STEK rotation state, cleartext listeners, QUIC blackholes, and CSIP-AUS CCM-8 support |
+| SSH and IKEv2 properties | `properties[]`: `qaudit:ssh:terrapin`, `qaudit:ssh:strict_kex`, `qaudit:ssh:kex_posture`, `qaudit:ssh:ssh1_supported`, `qaudit:ikev2:ppk_supported`, `qaudit:ikev2:tcp_4500`, `qaudit:ikev2:fragmentation` | Records Terrapin (`CVE-2023-48795`) exposure, strict-KEX / PQ-Strict posture, RFC 8784 PPK, and RFC 9329 TCP/4500 support |
+| Vulnerability enrichment | `vulnerabilities[].properties[]`: `qaudit:kev:dateAdded`, `qaudit:kev:dueDate`, `qaudit:kev:ransomware`, `qaudit:epss:score`, `qaudit:epss:percentile`, `qaudit:ssvc:vector` | Populated when `--qdb` is provided (omitted when `--skip-vulns` is set) |
+
+### Key finding rule IDs
+
+| Rule ID | Protocol / Domain | Meaning |
+| --- | --- | --- |
+| `QAUDIT-PQC-MTU-001` | TLS | Jumbo ClientHello with PQC key shares dropped or timed out by middlebox |
+| `DEPRECATED_DRAFT_PQC` | TLS | Server negotiates obsolete draft Kyber-only group instead of standard ML-KEM |
+| `QAUDIT-QUIC-BLACKHOLE-001` | QUIC / HTTP | `Alt-Svc: h3` advertised over TCP while UDP QUIC port silently blackholes Initial packets |
+| `CAB-SC081V3-LIFETIME-GT-200D` | X.509 / WebPKI | WebPKI leaf certificate validity exceeds 200 days (CA/B Forum SC-081v3 violation) |
+| `CAB-SC081V3-LIFETIME-GT-100D` | X.509 / WebPKI | WebPKI leaf certificate validity exceeds 100 days (SC-081v3 advisory) |
+| `CAB-SC081V3-LIFETIME-GT-47D` | X.509 / WebPKI | WebPKI leaf certificate validity exceeds 47 days (SC-081v3 horizon) |
+| `TLS-DEPRECATED-PROTOCOL`, `TLS-WEAK-CIPHER`, `TLS-HRR-PQC-DOWNGRADE` | TLS | Deprecated TLS/SSL versions, weak or non-AEAD ciphers, or HRR PQC downgrade |
+| `TERRAPIN-CVE-2023-48795`, `SSH-PQC-NON-INTERSECTION`, `SSH-OBSOLETE-OPENSSH-PQ` | SSH | Terrapin prefix truncation exposure, PQ-Strict non-intersection, or obsolete OpenSSH PQ KEX |
+| `IKE-AGGRESSIVE-MODE`, `IKEV2-WEAK-ALGORITHMS` | IKEv1 / IKEv2 | IKEv1 Aggressive Mode or weak classical DH/cipher negotiation |
 
 ## 5. Exit codes
 
