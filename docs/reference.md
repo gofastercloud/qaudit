@@ -244,7 +244,7 @@ PORT    STATE SERVICE
 |_  Summary: findings=0 max_severity=INFO kev=0
 ```
 
-### Metasploit External Module (`integrations/metasploit/qaudit_compliance.go`)
+### Metasploit External Module (`integrations/metasploit/qaudit_posture.go`)
 
 Standalone Metasploit External JSON-RPC 2.0 auxiliary module backed by `pkg/engine`. It performs strictly read-only cryptographic handshakes and never attempts authentication or exploitation.
 
@@ -271,7 +271,7 @@ Module options:
 | `GENTLE` | `false` | Throttle per-IP concurrency to 2 connections |
 | `OFFLINE` | `true` | Disable live DNS fallback enrichment |
 
-### Burp Suite Montoya Extension (`integrations/burpsuite/`)
+### Burp Suite Extension (`integrations/burpsuite/`)
 
 Isolated Java 21 Gradle project targeting `net.portswigger.burp.extensions:montoya-api:2025.8`. Its build is decoupled from the core Go build and release pipeline and lives entirely inside `integrations/burpsuite/`.
 

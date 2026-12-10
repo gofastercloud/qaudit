@@ -1,6 +1,6 @@
-// qaudit_compliance.go is a standalone Metasploit External JSON-RPC 2.0 module.
+// qaudit_posture.go is a standalone Metasploit External JSON-RPC 2.0 module.
 // It performs strictly non-exploitative cryptographic and PQC posture scanning
-// checks using qaudit's pkg/engine and pkg/policy. It never attempts authentication
+// checks using qaudit's pkg/engine. It never attempts authentication
 // or exploitation.
 package main
 
@@ -67,7 +67,6 @@ type moduleMetadata struct {
 type runConfig struct {
 	Targets   []string
 	Port      uint16
-	Policies  []string
 	Transport string
 	Timeout   time.Duration
 	Gentle    bool
@@ -77,7 +76,7 @@ type runConfig struct {
 
 func main() {
 	if err := serve(context.Background(), os.Stdin, os.Stdout); err != nil {
-		fmt.Fprintf(os.Stderr, "msf_qaudit_compliance: %v\n", err)
+		fmt.Fprintf(os.Stderr, "msf_qaudit_posture: %v\n", err)
 		os.Exit(1)
 	}
 }
@@ -185,7 +184,7 @@ func dispatch(ctx context.Context, req rpcRequest, enc *json.Encoder) rpcRespons
 
 func buildDescribeMetadata() moduleMetadata {
 	return moduleMetadata{
-		Name: "qaudit Post-Quantum Cryptography & Compliance Auditor",
+		Name: "qaudit Post-Quantum Cryptography Posture Auditor",
 		Description: "Strictly non-exploitative Five Eyes PQC (ML-KEM / ML-DSA / RFC 9370 ADDKE), " +
 			"CA/B Forum 2026, Chrome 164, and protocol hygiene probe module backed by qaudit pkg/engine. " +
 			"Performs read-only cryptographic handshakes and never attempts authentication or exploitation.",
@@ -218,12 +217,6 @@ func buildDescribeMetadata() moduleMetadata {
 				Description: "Target network port to probe",
 				Required:    true,
 				Default:     443,
-			},
-			"policies": {
-				Type:        "string",
-				Description: "Deprecated no-op option kept for backwards compatibility",
-				Required:    false,
-				Default:     "",
 			},
 			"transport": {
 				Type:        "enum",
@@ -299,18 +292,6 @@ func parseRunConfig(raw json.RawMessage) (runConfig, error) {
 			return cfg, fmt.Errorf("invalid rport value")
 		}
 		cfg.Port = uint16(pNum)
-	}
-
-	if polRaw := firstString(norm, "policies", "policy"); polRaw != "" {
-		var pols []string
-		for _, p := range strings.Split(polRaw, ",") {
-			if t := strings.TrimSpace(p); t != "" {
-				pols = append(pols, t)
-			}
-		}
-		if len(pols) > 0 {
-			cfg.Policies = pols
-		}
 	}
 
 	if tr := strings.ToLower(firstString(norm, "transport")); tr != "" {
@@ -404,7 +385,7 @@ func executeAudit(ctx context.Context, cfg runConfig, enc *json.Encoder) (map[st
 						"host":     res.Target.IP,
 						"port":     res.Target.Port,
 						"proto":    string(res.Target.Transport),
-						"type":     "qaudit.compliance",
+						"type":     "qaudit.posture",
 						"findings": res.Findings,
 					},
 				},
@@ -417,7 +398,7 @@ func executeAudit(ctx context.Context, cfg runConfig, enc *json.Encoder) (map[st
 		"targets_scanned":  len(results),
 		"total_findings":   totalFindings,
 		"max_severity":     string(maxSev),
-		"compliant":        totalFindings == 0,
+		"clean":            totalFindings == 0,
 		"policy_breakdown": policyCounts,
 		"results":          results,
 		"message": fmt.Sprintf(

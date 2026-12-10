@@ -485,14 +485,14 @@ func testBurpSuiteIntegration(t *testing.T, st *integrationStack) {
 
 func testMetasploitIntegration(t *testing.T, st *integrationStack) {
 	tmpDir := t.TempDir()
-	msfBin := filepath.Join(tmpDir, "msf_qaudit_compliance")
-	msfSrc := filepath.Join(st.repoRoot, "integrations", "metasploit", "qaudit_compliance.go")
+	msfBin := filepath.Join(tmpDir, "msf_qaudit_posture")
+	msfSrc := filepath.Join(st.repoRoot, "integrations", "metasploit", "qaudit_posture.go")
 
 	buildCmd := exec.Command(st.goBin, "build", "-o", msfBin, msfSrc)
 	buildCmd.Dir = st.repoRoot
 	buildCmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := buildCmd.CombinedOutput(); err != nil {
-		t.Fatalf("build msf_qaudit_compliance failed: %v\n%s", err, string(out))
+		t.Fatalf("build msf_qaudit_posture failed: %v\n%s", err, string(out))
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -577,8 +577,8 @@ func testMetasploitIntegration(t *testing.T, st *integrationStack) {
 		"transport": "tls",
 		"offline":   true,
 	})
-	if runTLS["non_exploitative"] != true || runTLS["compliant"] != false {
-		t.Fatalf("expected non_exploitative=true & compliant=false for webpki-2027-timebomb, got %+v", runTLS)
+	if runTLS["non_exploitative"] != true || runTLS["clean"] != false {
+		t.Fatalf("expected non_exploitative=true & clean=false for webpki-2027-timebomb, got %+v", runTLS)
 	}
 	rawRun, _ := json.Marshal(runTLS)
 	if !strings.Contains(string(rawRun), `"results"`) {

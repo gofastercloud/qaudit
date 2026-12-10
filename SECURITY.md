@@ -7,12 +7,12 @@
 - **Zero authentication attempts**: Probers inspect TLS/QUIC/DTLS/IKEv2/SSH/DNS/application-framing handshakes and public metadata only. No credentials, tokens, or brute-force attempts are ever sent.
 - **Zero exploitation**: Vulnerability findings (`pkg/vuln/engine`) rely exclusively on non-destructive wire observations (e.g., Terrapin KEXINT absence, DROWN SSLv2 ServerHello, Logjam `<2048`-bit FFDHE, RFC 5746 renegotiation omission, OpenSSL `CVE-2026-2673` HRR group downgrade) and zero-network-IO version/banner correlation against `vulndb.qdb`.
 - **Zero-network-IO cryptographic checks**: Local primorial ROCA (`CVE-2017-15361`) and offline `vulndb.qdb` lookups execute with zero outbound network I/O during scanning.
-- **Metasploit module**: `integrations/metasploit/qaudit_compliance.go` enforces the same strictly non-exploitative boundary.
+- **Metasploit module**: `integrations/metasploit/qaudit_posture.go` enforces the same strictly non-exploitative boundary.
 
 ### Opt-In Service Autodetection (`--discover`) Guardrails
 
 - **Explicitly opt-in**: Without `--discover`, `qaudit scan` probes only port `443` so default scans remain quiet and deterministic.
-- **Curated port list (not a port scanner)**: `--discover` probes only TCP `443, 8443, 22, 5432, 3306, 1433, 1521, 2484, 27017, 25, 587` and UDP `443, 500, 4500`, bounded by `--discover-timeout` (default `750ms`), `IPLimiter` / `--gentle` concurrency caps, and `ScopePolicy.ResolveAndPin` when invoked via MCP or `qauditd`. Broad port discovery belongs in `integrations/nmap/qaudit.nse`.
+- **Curated port list (not a port scanner)**: `--discover` probes only TCP `443, 8443, 22, 5432, 3306, 1433, 1521, 2484, 27017, 25, 587, 389` and UDP `443, 500, 4500`, bounded by `--discover-timeout` (default `750ms`), `IPLimiter` / `--gentle` concurrency caps, and `ScopePolicy.ResolveAndPin` when invoked via MCP or `qauditd`. Broad port discovery belongs in `integrations/nmap/qaudit.nse`.
 - **No WireGuard detection**: UDP/51820 (`Noise_IKpsk2`) is cryptographically silent to unauthenticated packets and indistinguishable from a closed or firewalled UDP port; `qaudit` never probes UDP/51820.
 
 ## SSRF & MCP06 Guardrails

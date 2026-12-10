@@ -124,3 +124,11 @@ For VM-level kernel isolation, use the launcher for your host OS. Binary VM imag
   ./lab/microvm/launch-firecracker.sh status
   ./lab/microvm/launch-firecracker.sh stop
   ```
+
+### Automated runtime verification
+
+Run [`lab/verify.sh`](verify.sh) to verify all three lab runtimes in one command (in-process `qaudit-lab` harness, Docker Compose `172.28.0.0/28` subnet with CIDR `--discover` and explicit URIs, and Lima microVM start/probe/stop when `limactl` is installed or YAML and script syntax validation when absent):
+
+```sh
+./lab/verify.sh
+```
