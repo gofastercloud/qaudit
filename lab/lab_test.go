@@ -225,6 +225,68 @@ func TestLabEndToEndScanAndCBOM(t *testing.T) {
 		}
 	}
 
+	// E2E regression assertions for pure cryptographic findings & default wire-confirmed CVEs
+	assertHasRule := func(name string, res model.ScanResult, ruleID string) {
+		t.Helper()
+		for _, f := range res.Findings {
+			if f.RuleID == ruleID {
+				return
+			}
+		}
+		t.Fatalf("%s: expected finding %s, got %+v", name, ruleID, res.Findings)
+	}
+	assertHasCVE := func(name string, res model.ScanResult, cveID string) {
+		t.Helper()
+		for _, v := range res.Vulnerabilities {
+			if v.CVEID == cveID {
+				return
+			}
+		}
+		t.Fatalf("%s: expected CVE %s, got %+v", name, cveID, res.Vulnerabilities)
+	}
+
+	// Vulnerable / legacy endpoints
+	legTLS := mustResult("legacy-tls10-expiring")
+	if len(legTLS.Findings) < 3 || model.SeverityRank(legTLS.Summary.MaxSeverity) < model.SeverityRank(model.SeverityHigh) {
+		t.Fatalf("legacy-tls10-expiring: expected >= 3 findings and MaxSeverity >= HIGH, got %d (%s)", len(legTLS.Findings), legTLS.Summary.MaxSeverity)
+	}
+	assertHasRule("legacy-tls10-expiring", legTLS, "TLS-DEPRECATED-PROTOCOL")
+	assertHasRule("legacy-tls10-expiring", legTLS, "TLS-WEAK-CIPHER")
+	assertHasRule("legacy-tls10-expiring", legTLS, "CERT-EXPIRING-SOON")
+	assertHasCVE("legacy-tls10-expiring", legTLS, "CVE-2009-3555")
+
+	ikeClass := mustResult("ipsec-ikev2-classical")
+	if len(ikeClass.Findings) < 2 || model.SeverityRank(ikeClass.Summary.MaxSeverity) < model.SeverityRank(model.SeverityHigh) {
+		t.Fatalf("ipsec-ikev2-classical: expected >= 2 findings and MaxSeverity >= HIGH, got %d (%s)", len(ikeClass.Findings), ikeClass.Summary.MaxSeverity)
+	}
+	assertHasRule("ipsec-ikev2-classical", ikeClass, "IKE-AGGRESSIVE-MODE")
+	assertHasRule("ipsec-ikev2-classical", ikeClass, "IKEV2-WEAK-ALGORITHMS")
+
+	sshClass := mustResult("ssh-bastion-classical")
+	if len(sshClass.Findings) < 2 || model.SeverityRank(sshClass.Summary.MaxSeverity) < model.SeverityRank(model.SeverityHigh) {
+		t.Fatalf("ssh-bastion-classical: expected >= 2 findings and MaxSeverity >= HIGH, got %d (%s)", len(sshClass.Findings), sshClass.Summary.MaxSeverity)
+	}
+	assertHasRule("ssh-bastion-classical", sshClass, "SSH-DEPRECATED-ALGORITHMS")
+	assertHasRule("ssh-bastion-classical", sshClass, "TERRAPIN-CVE-2023-48795")
+	assertHasCVE("ssh-bastion-classical", sshClass, "CVE-2023-48795")
+
+	// Clean PQC endpoints (zero false positives)
+	for _, name := range []string{"gateway-pqc-tls13", "edge-quic-pqc", "ssh-bastion-pqc", "ipsec-ikev2-pqc", "mail-starttls-smtp"} {
+		res := mustResult(name)
+		if len(res.Findings) != 0 || len(res.Vulnerabilities) != 0 || res.Summary.MaxSeverity != model.SeverityInfo {
+			t.Fatalf("%s: expected 0 findings, 0 vulns, INFO; got findings=%+v vulns=%+v maxSev=%s", name, res.Findings, res.Vulnerabilities, res.Summary.MaxSeverity)
+		}
+	}
+
+	// Classical modern endpoints
+	for _, name := range []string{"ieee20305-der-mtls", "dir-starttls-ldap", "vpn-dtls"} {
+		res := mustResult(name)
+		assertHasRule(name, res, "PQC-CLASSICAL-KEY-EXCHANGE")
+		if len(res.Vulnerabilities) != 0 {
+			t.Fatalf("%s: expected 0 vulns, got %+v", name, res.Vulnerabilities)
+		}
+	}
+
 	// CycloneDX 1.7 CBOM verification
 	var cbomBuf bytes.Buffer
 	if err := governance.WriteCycloneDX17(&cbomBuf, governance.CBOMOptions{}, results...); err != nil {
