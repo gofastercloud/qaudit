@@ -174,7 +174,7 @@ Service Discovery (--discover):
   across a curated port list:
     - TCP: 443, 8443 (HTTPS / SSL-VPN), 22 (SSH), 5432 (PostgreSQL),
            3306 (MySQL), 1433 (MSSQL), 1521, 2484 (Oracle), 27017 (MongoDB),
-           25, 587 (SMTP)
+           25, 587 (SMTP), 389 (LDAP)
     - UDP: 443 (QUIC / DTLS), 500, 4500 (IKEv2)
   For broad port scanning beyond this curated list, use integrations/nmap/qaudit.nse.
 

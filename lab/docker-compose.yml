@@ -115,6 +115,7 @@ services:
   scanner:
     profiles: ["scanner"]
     image: qaudit-scanner:local
+    pull_policy: build
     build:
       context: ..
       dockerfile: lab/docker/Dockerfile

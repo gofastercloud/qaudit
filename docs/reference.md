@@ -26,7 +26,7 @@ Probes live endpoints across TLS, QUIC, DTLS, SSH, IKEv2, DNS, and STARTTLS appl
 | `--timeout` | | `3s` | Per-probe network timeout |
 | `--gentle` | | `false` | Throttle per-IP concurrency to 2 connections |
 | `--offline` | | `false` | Disable live DNS and fallback enrichment queries |
-| `--discover` | | `false` | Probe a curated port list for active services (TCP: 22, 25, 443, 587, 1433, 1521, 2484, 27017, 3306, 5432, 8443; UDP: 443, 500, 4500) |
+| `--discover` | | `false` | Probe a curated port list for active services (TCP: 22, 25, 389, 443, 587, 1433, 1521, 2484, 27017, 3306, 5432, 8443; UDP: 443, 500, 4500) |
 | `--discover-timeout` | | `750ms` | Per-probe timeout when `--discover` is enabled |
 | `--proxy` | | `""` | SOCKS5 or HTTP CONNECT proxy URL |
 | `--send-proxy-v2` | | `false` | Prepend HAProxy PROXY protocol v2 header |
