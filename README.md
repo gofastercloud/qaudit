@@ -151,8 +151,37 @@ func main() {
 }
 ```
 
+## Try the local test lab
+
+Spin up 12 live TLS, QUIC, DTLS, SSH, IKEv2, and STARTTLS endpoints on `127.0.0.1` and scan them in seconds:
+
+```sh
+go run ./lab/cmd/qaudit-lab --port-base 18440 --write-targets /tmp/lab-targets.txt
+qaudit scan --offline -f /tmp/lab-targets.txt
+```
+
+Captured output:
+
+```text
+TARGET           PROTO  SERVICE                  NEGOTIATED                                                       FINDINGS  VULNS  MAX_SEV
+127.0.0.1:18442  dtls   unknown                  DTLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 (cookie)          0         0      INFO
+127.0.0.1:18446  ssh    ssh (OpenSSH)            SSH-2.0-OpenSSH_9.9p1 (mlkem768x25519-sha256)                    0         0      INFO
+127.0.0.1:18447  ssh    ssh (OpenSSH)            SSH-2.0-OpenSSH_8.9p1 (diffie-hellman-group14-sha256)            0         0      INFO
+127.0.0.1:18448  quic   unknown                  QUICv1 X25519MLKEM768                                            0         0      INFO
+127.0.0.1:18441  ikev2  vpn-ikev2                IKEv2 ECP-256(DH19) [IKEv1-Aggr]                                 0         0      INFO
+127.0.0.1:18451  tls    internal-tls             TLS 1.0 TLS_RSA_WITH_AES_128_CBC_SHA                             0         0      INFO
+127.0.0.1:18445  tls    unknown (Go crypto/tls)  TLS 1.3 X25519MLKEM768                                           0         0      INFO
+127.0.0.1:18444  tls    unknown                  TLS 1.3 secp256r1 [mTLS]                                         0         0      INFO
+127.0.0.1:18449  tls    mail (Go crypto/tls)     TLS 1.3 X25519MLKEM768 (STARTTLS:smtp)                           0         0      INFO
+127.0.0.1:18450  tls    unknown                  TLS 1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 (STARTTLS:ldap)  0         0      INFO
+127.0.0.1:18440  ikev2  vpn-ikev2                IKEv2 ECP-384(DH20) + ADDKE-ML-KEM-1024                          0         0      INFO
+```
+
+Docker Compose (`172.28.0.0/28` subnet) and microVM launchers (Lima on macOS, Firecracker on Linux KVM) are also included. See [lab/README.md](lab/README.md) for the full topology, endpoint table, and CycloneDX 1.7 CBOM walk-through.
+
 ## Documentation
 
+- [Local multi-protocol test lab](lab/README.md)
 - [CLI, daemon, CBOM schema, and API reference](docs/reference.md)
 - [Architecture overview](docs/ARCHITECTURE.md)
 - [Integrations and MCP setup](docs/INTEGRATIONS.md)
