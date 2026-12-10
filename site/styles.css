@@ -593,6 +593,74 @@ a:hover {
   overflow: hidden;
 }
 
+/* Integrations Showcase */
+.integration-list {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.integration-card {
+  display: grid;
+  gap: 1.5rem;
+  align-items: center;
+  padding: 1.5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+}
+
+.integration-details {
+  display: grid;
+  gap: 0.9rem;
+  min-inline-size: 0;
+}
+
+.integration-details h3 {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.integration-details > p {
+  margin: 0;
+  max-inline-size: 65ch;
+  font-size: var(--text-body);
+  color: var(--text-secondary);
+}
+
+.integration-cmd {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-code);
+  overflow: hidden;
+  min-inline-size: 0;
+}
+
+.integration-link {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.integration-figure {
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.integration-figure img {
+  inline-size: 100%;
+  block-size: auto;
+  border-radius: var(--radius-sm);
+}
+
+@media (min-width: 58rem) {
+  .integration-card {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    gap: 2rem;
+    padding: 1.75rem;
+  }
+}
+
 /* Footer */
 .site-footer {
   padding-block: 3rem;
