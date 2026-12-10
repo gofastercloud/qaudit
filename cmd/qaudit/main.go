@@ -14,12 +14,14 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -296,19 +298,38 @@ func execScan(ctx context.Context, args []string, f scanFlags, streams ioStreams
 		if derr != nil {
 			return newCLIError(exitConfigError, derr)
 		}
-		for _, host := range rawTargets {
-			discovered, derr := engine.DiscoverServices(ctx, discDialer, host, engine.DiscoverOptions{
-				Timeout: f.discoverTimeout,
-				Gentle:  f.gentle,
-			})
-			if derr != nil {
-				return newCLIError(exitRuntimeError, fmt.Errorf("discover %s: %w", host, derr))
+		discoverHosts := expandDiscoverHosts(rawTargets)
+		type hostDiscRes struct {
+			host       string
+			discovered []model.Target
+			err        error
+		}
+		resCh := make([]hostDiscRes, len(discoverHosts))
+		sem := make(chan struct{}, 16)
+		var wg sync.WaitGroup
+		for i, host := range discoverHosts {
+			wg.Add(1)
+			go func(idx int, h string) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				discovered, derr := engine.DiscoverServices(ctx, discDialer, h, engine.DiscoverOptions{
+					Timeout: f.discoverTimeout,
+					Gentle:  f.gentle,
+				})
+				resCh[idx] = hostDiscRes{host: h, discovered: discovered, err: derr}
+			}(i, host)
+		}
+		wg.Wait()
+		for _, r := range resCh {
+			if r.err != nil {
+				return newCLIError(exitRuntimeError, fmt.Errorf("discover %s: %w", r.host, r.err))
 			}
-			if len(discovered) == 0 {
-				fmt.Fprintf(streams.err, "warning: no services discovered on %s\n", host)
+			if len(r.discovered) == 0 {
+				fmt.Fprintf(streams.err, "warning: no services discovered on %s\n", r.host)
 				continue
 			}
-			targets = append(targets, discovered...)
+			targets = append(targets, r.discovered...)
 		}
 	} else {
 		expanded, err := engine.ExpandTargets(ctx, rawTargets, ports, nil)
@@ -572,21 +593,118 @@ func writeScanTable(w io.Writer, results []model.ScanResult) error {
 				svc = fmt.Sprintf("%s (%s)", r.Service.Role, r.Service.Product)
 			}
 		}
-		neg := "-"
-		if t := r.Transcript.TLS; t != nil {
-			neg = strings.TrimSpace(t.NegotiatedVersion + " " + t.NegotiatedGroup)
-		} else if s := r.Transcript.SSH; s != nil {
-			neg = s.Banner
-		} else if q := r.Transcript.QUIC; q != nil {
-			neg = strings.TrimSpace(q.Version + " " + q.NegotiatedGroup)
-		}
-		if neg == "" {
-			neg = "-"
-		}
+		neg := formatNegotiatedSummary(r.Transcript)
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%d\t%s\n",
 			lbl, r.Target.Transport, svc, neg, len(r.Findings), len(r.Vulnerabilities), r.Summary.MaxSeverity)
 	}
 	return tw.Flush()
+}
+
+func formatNegotiatedSummary(tx model.ProtocolTranscript) string {
+	switch {
+	case tx.TLS != nil:
+		t := tx.TLS
+		detail := t.NegotiatedGroup
+		if detail == "" || detail == "0x0000" {
+			detail = t.NegotiatedCipher
+		}
+		neg := strings.TrimSpace(t.NegotiatedVersion + " " + detail)
+		if t.MTLSClientCertRequested {
+			neg = strings.TrimSpace(neg + " [mTLS]")
+		}
+		if t.StartTLSSucceeded && t.StartTLSProtocol != "" {
+			neg = strings.TrimSpace(neg + " (STARTTLS:" + t.StartTLSProtocol + ")")
+		}
+		if neg != "" {
+			return neg
+		}
+	case tx.QUIC != nil:
+		q := tx.QUIC
+		detail := q.NegotiatedGroup
+		if detail == "" || detail == "0x0000" {
+			detail = q.NegotiatedCipher
+		}
+		if neg := strings.TrimSpace(q.Version + " " + detail); neg != "" {
+			return neg
+		}
+	case tx.DTLS != nil:
+		d := tx.DTLS
+		neg := strings.TrimSpace(d.NegotiatedVersion + " " + d.NegotiatedCipher)
+		if d.CookieExchange {
+			neg = strings.TrimSpace(neg + " (cookie)")
+		}
+		if neg != "" {
+			return neg
+		}
+	case tx.SSH != nil:
+		s := tx.SSH
+		kex := ""
+		if len(s.PQCKex) > 0 {
+			kex = s.PQCKex[0]
+		} else if len(s.KexAlgorithms) > 0 {
+			kex = s.KexAlgorithms[0]
+		}
+		if kex != "" {
+			return strings.TrimSpace(s.Banner + " (" + kex + ")")
+		}
+		if s.Banner != "" {
+			return s.Banner
+		}
+	case tx.IKEv2 != nil:
+		iv := tx.IKEv2
+		var parts []string
+		if len(iv.ClassicalAcceptedGroups) > 0 {
+			parts = append(parts, iv.ClassicalAcceptedGroups[0])
+		}
+		if len(iv.ADDKEMLKEMSupported) > 0 {
+			parts = append(parts, iv.ADDKEMLKEMSupported[0])
+		}
+		neg := "IKEv2"
+		if len(parts) > 0 {
+			neg += " " + strings.Join(parts, " + ")
+		} else if iv.SelectedProposal != "" {
+			neg += " " + iv.SelectedProposal
+		}
+		if iv.IKEv1AggressiveMode {
+			neg += " [IKEv1-Aggr]"
+		}
+		return neg
+	}
+	return "-"
+}
+
+const maxDiscoverCIDRHosts = 1024
+
+func expandDiscoverHosts(rawTargets []string) []string {
+	var out []string
+	for _, raw := range rawTargets {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if strings.Contains(raw, "/") && !strings.Contains(raw, "://") {
+			if pfx, err := netip.ParsePrefix(raw); err == nil {
+				pfx = pfx.Masked()
+				var addrs []string
+				for a := pfx.Addr(); pfx.Contains(a); a = a.Next() {
+					addrs = append(addrs, a.String())
+					if len(addrs) >= maxDiscoverCIDRHosts+2 {
+						break
+					}
+				}
+				if pfx.Addr().Is4() && pfx.Bits() < 31 && len(addrs) > 2 {
+					addrs = addrs[1 : len(addrs)-1]
+				}
+				if len(addrs) > maxDiscoverCIDRHosts {
+					addrs = addrs[:maxDiscoverCIDRHosts]
+				}
+				out = append(out, addrs...)
+				continue
+			}
+		}
+		out = append(out, raw)
+	}
+	return out
 }
 
 func detectAttributions(results []model.ScanResult) (hasIPInfo bool, hasEPSS bool) {

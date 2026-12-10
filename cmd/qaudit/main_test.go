@@ -561,3 +561,87 @@ func TestReadTargetsFileStdin(t *testing.T) {
 		t.Fatalf("readTargetsFile(-) = %v, want [example.com 192.0.2.10:8443]", got)
 	}
 }
+
+func TestExpandDiscoverHostsCIDR(t *testing.T) {
+	hosts := expandDiscoverHosts([]string{"172.28.0.0/28", "example.com"})
+	// /28 has 16 addresses; skipping network (.0) and broadcast (.15) leaves 14 host IPs + example.com.
+	if len(hosts) != 15 {
+		t.Fatalf("expected 15 expanded hosts, got %d: %v", len(hosts), hosts)
+	}
+	if hosts[0] != "172.28.0.1" || hosts[13] != "172.28.0.14" || hosts[14] != "example.com" {
+		t.Fatalf("unexpected expanded hosts: %v", hosts)
+	}
+
+	single := expandDiscoverHosts([]string{"192.0.2.10/32"})
+	if len(single) != 1 || single[0] != "192.0.2.10" {
+		t.Fatalf("expected [192.0.2.10], got %v", single)
+	}
+}
+
+func TestWriteScanTableMultiProtocolNegotiated(t *testing.T) {
+	var tbl bytes.Buffer
+	err := writeScanTable(&tbl, []model.ScanResult{
+		{
+			Target: model.Target{IP: "127.0.0.1", Port: 443, Transport: model.TransportTLS},
+			Transcript: model.ProtocolTranscript{TLS: &model.TLSTranscript{
+				NegotiatedVersion:       "TLS 1.2",
+				NegotiatedCipher:        "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+				MTLSClientCertRequested: true,
+			}},
+		},
+		{
+			Target: model.Target{IP: "127.0.0.1", Port: 587, Transport: model.TransportTLS},
+			Transcript: model.ProtocolTranscript{TLS: &model.TLSTranscript{
+				NegotiatedVersion: "TLS 1.3",
+				NegotiatedGroup:   "X25519MLKEM768",
+				StartTLSProtocol:  "smtp",
+				StartTLSSucceeded: true,
+			}},
+		},
+		{
+			Target: model.Target{IP: "127.0.0.1", Port: 443, Transport: model.TransportQUIC},
+			Transcript: model.ProtocolTranscript{QUIC: &model.QUICTranscript{
+				Version:         "QUICv1",
+				NegotiatedGroup: "X25519MLKEM768",
+			}},
+		},
+		{
+			Target: model.Target{IP: "127.0.0.1", Port: 443, Transport: model.TransportDTLS},
+			Transcript: model.ProtocolTranscript{DTLS: &model.DTLSTranscript{
+				NegotiatedVersion: "DTLS 1.2",
+				NegotiatedCipher:  "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+				CookieExchange:    true,
+			}},
+		},
+		{
+			Target: model.Target{IP: "127.0.0.1", Port: 22, Transport: model.TransportSSH},
+			Transcript: model.ProtocolTranscript{SSH: &model.SSHTranscript{
+				Banner: "SSH-2.0-OpenSSH_9.9p1",
+				PQCKex: []string{"mlkem768x25519-sha256"},
+			}},
+		},
+		{
+			Target: model.Target{IP: "127.0.0.1", Port: 500, Transport: model.TransportIKEv2},
+			Transcript: model.ProtocolTranscript{IKEv2: &model.IKEv2Transcript{
+				ClassicalAcceptedGroups: []string{"ECP-384"},
+				ADDKEMLKEMSupported:     []string{"ML-KEM-1024"},
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := tbl.String()
+	for _, want := range []string{
+		"TLS 1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 [mTLS]",
+		"TLS 1.3 X25519MLKEM768 (STARTTLS:smtp)",
+		"QUICv1 X25519MLKEM768",
+		"DTLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 (cookie)",
+		"SSH-2.0-OpenSSH_9.9p1 (mlkem768x25519-sha256)",
+		"IKEv2 ECP-384 + ML-KEM-1024",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected %q in table output, got:\n%s", want, out)
+		}
+	}
+}
