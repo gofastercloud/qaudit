@@ -647,12 +647,12 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 		tpl := BuildTemplate(TemplateConfig{
 			Name:             "fallback_scsv",
 			MaxVersion:       VersionTLS12,
-			CipherSuites:     append(append([]uint16(nil), defaultTLS13Ciphers...), TLSFallbackSCSV),
+			CipherSuites:     append(allClassicalAnd13Ciphers(), TLSFallbackSCSV),
 			SupportedGroups:  []uint16{GroupX25519, GroupSecp256r1},
 			SignatureSchemes: defaultSigSchemes,
 		})
 		r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tpl, nil)
-		if err == nil && r != nil && r.AlertReceived && r.AlertDesc == 86 {
+		if err == nil && r != nil && r.AlertReceived && (r.AlertDesc == 86 || r.AlertDesc == 70) {
 			mu.Lock()
 			tx.FallbackSCSVSupported = true
 			mu.Unlock()
@@ -957,4 +957,21 @@ func collectRuleIDs(ext *ExtendedResult) {
 	if tx.EarlyDataAccepted {
 		add(RuleEarlyData)
 	}
+	hasTLS13 := tx.NegotiatedVersion == "TLS 1.3" || appendUniqueContains(tx.SupportedVersions, "TLS 1.3")
+	hasLowerTLS := appendUniqueContains(tx.SupportedVersions, "TLS 1.2") ||
+		appendUniqueContains(tx.SupportedVersions, "TLS 1.1") ||
+		appendUniqueContains(tx.SupportedVersions, "TLS 1.0") ||
+		appendUniqueContains(tx.SupportedVersions, "SSL 3.0")
+	if !tx.FallbackSCSVSupported && hasTLS13 && hasLowerTLS {
+		add(RuleMissingFallbackSCSV)
+	}
+}
+
+func appendUniqueContains(items []string, target string) bool {
+	for _, it := range items {
+		if it == target {
+			return true
+		}
+	}
+	return false
 }

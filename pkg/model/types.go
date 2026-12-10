@@ -81,33 +81,47 @@ type NetworkContext struct {
 	DomainNewlyReg     bool       `json:"domain_newly_registered,omitempty"`
 }
 
+// CompositeAlgorithmInfo captures RFC 10073 Composite ML-DSA decomposition
+// metadata for CycloneDX 1.7.2 CBOM combiner + dependsOn emission.
+type CompositeAlgorithmInfo struct {
+	CombinerName       string `json:"combiner_name"`
+	CombinerOID        string `json:"combiner_oid,omitempty"`
+	PQCAlgorithm       string `json:"pqc_algorithm"`
+	PQCParameterSet    string `json:"pqc_parameter_set"`
+	ClassicalAlgorithm string `json:"classical_algorithm"`
+}
+
 // CertInfo captures parsed metadata for a single X.509 certificate in a chain.
 type CertInfo struct {
-	Index                int       `json:"index"`
-	SHA256               string    `json:"sha256"`
-	SPKISHA256           string    `json:"spki_sha256"`
-	Subject              string    `json:"subject"`
-	Issuer               string    `json:"issuer"`
-	SerialNumber         string    `json:"serial_number"`
-	NotBefore            time.Time `json:"not_before"`
-	NotAfter             time.Time `json:"not_after"`
-	ValidityDays         float64   `json:"validity_days"`
-	KeyAlgorithm         string    `json:"key_algorithm"`
-	KeyBits              int       `json:"key_bits,omitempty"`
-	Curve                string    `json:"curve,omitempty"`
-	SignatureAlgorithm   string    `json:"signature_algorithm"`
-	IsCA                 bool      `json:"is_ca"`
-	IsSelfSigned         bool      `json:"is_self_signed"`
-	SANs                 []string  `json:"sans,omitempty"`
-	SCTCount             int       `json:"sct_count,omitempty"`
-	SCTLogIDs            []string  `json:"sct_log_ids,omitempty"`
-	PKIScope             string    `json:"pki_scope,omitempty"`
-	HardwareModuleType   string    `json:"hardware_module_type,omitempty"`
-	HardwareModuleSerial string    `json:"hardware_module_serial,omitempty"`
-	IndefiniteValidity   bool      `json:"indefinite_validity,omitempty"`
-	LFDI                 string    `json:"lfdi,omitempty"`
-	SFDI                 string    `json:"sfdi,omitempty"`
-	RawDER               []byte    `json:"-"`
+	Index                int                     `json:"index"`
+	SHA256               string                  `json:"sha256"`
+	SPKISHA256           string                  `json:"spki_sha256"`
+	Subject              string                  `json:"subject"`
+	Issuer               string                  `json:"issuer"`
+	SerialNumber         string                  `json:"serial_number"`
+	NotBefore            time.Time               `json:"not_before"`
+	NotAfter             time.Time               `json:"not_after"`
+	ValidityDays         float64                 `json:"validity_days"`
+	KeyAlgorithm         string                  `json:"key_algorithm"`
+	KeyBits              int                     `json:"key_bits,omitempty"`
+	Curve                string                  `json:"curve,omitempty"`
+	SignatureAlgorithm   string                  `json:"signature_algorithm"`
+	IsCA                 bool                    `json:"is_ca"`
+	IsSelfSigned         bool                    `json:"is_self_signed"`
+	SANs                 []string                `json:"sans,omitempty"`
+	SCTCount             int                     `json:"sct_count,omitempty"`
+	SCTLogIDs            []string                `json:"sct_log_ids,omitempty"`
+	MustStaple           bool                    `json:"must_staple,omitempty"`
+	AIAOCSP              []string                `json:"aia_ocsp,omitempty"`
+	AIACA                []string                `json:"aia_ca,omitempty"`
+	PKIScope             string                  `json:"pki_scope,omitempty"`
+	HardwareModuleType   string                  `json:"hardware_module_type,omitempty"`
+	HardwareModuleSerial string                  `json:"hardware_module_serial,omitempty"`
+	IndefiniteValidity   bool                    `json:"indefinite_validity,omitempty"`
+	LFDI                 string                  `json:"lfdi,omitempty"`
+	SFDI                 string                  `json:"sfdi,omitempty"`
+	Composite            *CompositeAlgorithmInfo `json:"composite,omitempty"`
+	RawDER               []byte                  `json:"-"`
 }
 
 // TLSTranscript holds non-authenticating handshake and capability observations for TLS.
@@ -162,6 +176,8 @@ type TLSTranscript struct {
 	EdgeHeaders                []string   `json:"edge_headers,omitempty"`
 	StartTLSProtocol           string     `json:"starttls_protocol,omitempty"`
 	StartTLSSucceeded          bool       `json:"starttls_succeeded,omitempty"`
+	QUICBlackholeDetected      bool       `json:"quic_blackhole_detected,omitempty"`
+	AltSvcH3Port               uint16     `json:"alt_svc_h3_port,omitempty"`
 	Errors                     []string   `json:"errors,omitempty"`
 }
 
@@ -203,27 +219,30 @@ const (
 
 // SSHTranscript holds SSH banner and SSH_MSG_KEXINIT observations.
 type SSHTranscript struct {
-	Banner                string         `json:"banner,omitempty"`
-	SSH1Supported         bool           `json:"ssh1_supported,omitempty"`
-	KexAlgorithms         []string       `json:"kex_algorithms,omitempty"`
-	HostKeyAlgorithms     []string       `json:"host_key_algorithms,omitempty"`
-	EncryptionC2S         []string       `json:"encryption_c2s,omitempty"`
-	EncryptionS2C         []string       `json:"encryption_s2c,omitempty"`
-	MACC2S                []string       `json:"mac_c2s,omitempty"`
-	MACS2C                []string       `json:"mac_s2c,omitempty"`
-	CompressionC2S        []string       `json:"compression_c2s,omitempty"`
-	CompressionS2C        []string       `json:"compression_s2c,omitempty"`
-	PQCKex                []string       `json:"pqc_kex,omitempty"`
-	PQCHostKeys           []string       `json:"pqc_host_keys,omitempty"`
-	DeprecatedAlgorithms  []string       `json:"deprecated_algorithms,omitempty"`
-	StrictKexSupported    bool           `json:"strict_kex_supported,omitempty"`
-	Terrapin              TerrapinStatus `json:"terrapin,omitempty"`
-	VendorNonIntersection bool           `json:"vendor_non_intersection,omitempty"`
-	NonIntersectionDetail string         `json:"non_intersection_detail,omitempty"`
-	ExtInfoServerSigAlgs  []string       `json:"ext_info_server_sig_algs,omitempty"`
-	ExtInfoWeakUserAuth   []string       `json:"ext_info_weak_user_auth,omitempty"`
-	ExtInfoPQCUserAuth    []string       `json:"ext_info_pqc_user_auth,omitempty"`
-	Errors                []string       `json:"errors,omitempty"`
+	Banner                    string         `json:"banner,omitempty"`
+	SSH1Supported             bool           `json:"ssh1_supported,omitempty"`
+	KexAlgorithms             []string       `json:"kex_algorithms,omitempty"`
+	HostKeyAlgorithms         []string       `json:"host_key_algorithms,omitempty"`
+	EncryptionC2S             []string       `json:"encryption_c2s,omitempty"`
+	EncryptionS2C             []string       `json:"encryption_s2c,omitempty"`
+	MACC2S                    []string       `json:"mac_c2s,omitempty"`
+	MACS2C                    []string       `json:"mac_s2c,omitempty"`
+	CompressionC2S            []string       `json:"compression_c2s,omitempty"`
+	CompressionS2C            []string       `json:"compression_s2c,omitempty"`
+	PQCKex                    []string       `json:"pqc_kex,omitempty"`
+	PQCHostKeys               []string       `json:"pqc_host_keys,omitempty"`
+	DeprecatedAlgorithms      []string       `json:"deprecated_algorithms,omitempty"`
+	StrictKexSupported        bool           `json:"strict_kex_supported,omitempty"`
+	Terrapin                  TerrapinStatus `json:"terrapin,omitempty"`
+	VendorNonIntersection     bool           `json:"vendor_non_intersection,omitempty"`
+	NonIntersectionDetail     string         `json:"non_intersection_detail,omitempty"`
+	ExtInfoServerSigAlgs      []string       `json:"ext_info_server_sig_algs,omitempty"`
+	ExtInfoWeakUserAuth       []string       `json:"ext_info_weak_user_auth,omitempty"`
+	ExtInfoPQCUserAuth        []string       `json:"ext_info_pqc_user_auth,omitempty"`
+	KEXPosture                string         `json:"kex_posture,omitempty"`
+	CompositePQCHostKeys      []string       `json:"composite_pqc_host_keys,omitempty"`
+	ObsoleteOpenSSHAlgorithms []string       `json:"obsolete_openssh_algorithms,omitempty"`
+	Errors                    []string       `json:"errors,omitempty"`
 }
 
 // IKEv2Transcript holds IKEv1/IKEv2 IKE_SA_INIT and RFC 9370 ADDKE observations.
@@ -238,6 +257,8 @@ type IKEv2Transcript struct {
 	ADDKEMLKEMSupported     []string `json:"addke_mlkem_supported,omitempty"`
 	SelectedProposal        string   `json:"selected_proposal,omitempty"`
 	VendorIDs               []string `json:"vendor_ids,omitempty"`
+	PPKSupported            bool     `json:"ppk_supported,omitempty"`
+	TCP4500Used             bool     `json:"tcp_4500_used,omitempty"`
 	Errors                  []string `json:"errors,omitempty"`
 }
 

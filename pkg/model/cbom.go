@@ -209,7 +209,7 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 						})
 					}
 				}
-				certRef := addCertComponents(addComponent, targetLabel, cert, leafExts...)
+				certRef := addCertComponents(addComponent, addDep, targetLabel, cert, leafExts...)
 				if i == 0 || cert.Index == 0 {
 					activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "certificate", Ref: certRef})
 					dependsOn = appendUnique(dependsOn, certRef)
@@ -257,6 +257,12 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 			if t.CSIPAUSTLSCCM8Supported {
 				tlsProps = append(tlsProps, cdx.Property{
 					Name:  "qaudit:csip_aus:tls_ccm8_supported",
+					Value: "true",
+				})
+			}
+			if t.QUICBlackholeDetected {
+				tlsProps = append(tlsProps, cdx.Property{
+					Name:  "qaudit:http:quic_blackhole",
 					Value: "true",
 				})
 			}
@@ -346,7 +352,7 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				}
 			}
 			for i, cert := range q.Certificates {
-				certRef := addCertComponents(addComponent, targetLabel, cert)
+				certRef := addCertComponents(addComponent, addDep, targetLabel, cert)
 				if i == 0 || cert.Index == 0 {
 					activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "certificate", Ref: certRef})
 					dependsOn = appendUnique(dependsOn, certRef)
@@ -406,7 +412,7 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				cipherSuites = append(cipherSuites, suite)
 			}
 			for i, cert := range d.Certificates {
-				certRef := addCertComponents(addComponent, targetLabel, cert)
+				certRef := addCertComponents(addComponent, addDep, targetLabel, cert)
 				if i == 0 || cert.Index == 0 {
 					activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "certificate", Ref: certRef})
 					dependsOn = appendUnique(dependsOn, certRef)
@@ -460,11 +466,43 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				provides = appendUnique(provides, ref)
 			}
 
+			for _, hk := range s.CompositePQCHostKeys {
+				if hk == "" {
+					continue
+				}
+				ref := addAlgorithmComponent(addComponent, hk, cdx.CryptoPrimitiveSignature)
+				provides = appendUnique(provides, ref)
+			}
+			for _, hk := range s.PQCHostKeys {
+				if hk == "" {
+					continue
+				}
+				ref := addAlgorithmComponent(addComponent, hk, cdx.CryptoPrimitiveSignature)
+				provides = appendUnique(provides, ref)
+			}
+
 			sshProps := append([]cdx.Property{}, baseProps...)
 			sshProps = append(sshProps,
 				cdx.Property{Name: "qaudit:ssh:terrapin", Value: string(s.Terrapin)},
 				cdx.Property{Name: "qaudit:ssh:strict_kex", Value: fmt.Sprintf("%t", s.StrictKexSupported)},
 			)
+			if s.KEXPosture != "" {
+				sshProps = append(sshProps, cdx.Property{
+					Name:  "qaudit:ssh:kex_posture",
+					Value: s.KEXPosture,
+				})
+			}
+			if len(s.CompositePQCHostKeys) > 0 {
+				sshProps = append(sshProps, cdx.Property{
+					Name:  "qaudit:pqc:ssh_host_keys",
+					Value: strings.Join(s.CompositePQCHostKeys, ","),
+				})
+			} else if len(s.PQCHostKeys) > 0 {
+				sshProps = append(sshProps, cdx.Property{
+					Name:  "qaudit:pqc:ssh_host_keys",
+					Value: strings.Join(s.PQCHostKeys, ","),
+				})
+			}
 			if s.SSH1Supported {
 				sshProps = append(sshProps,
 					cdx.Property{
@@ -514,6 +552,24 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				ikeProps = append(ikeProps, cdx.Property{
 					Name:  "qaudit:pqc:ikev2_addke",
 					Value: strings.Join(ike.ADDKEMLKEMSupported, ","),
+				})
+			}
+			if ike.PPKSupported {
+				ikeProps = append(ikeProps, cdx.Property{
+					Name:  "qaudit:ikev2:ppk_supported",
+					Value: "true",
+				})
+			}
+			if ike.TCP4500Used {
+				ikeProps = append(ikeProps, cdx.Property{
+					Name:  "qaudit:ikev2:tcp_4500",
+					Value: "true",
+				})
+			}
+			if ike.FragmentationSupported {
+				ikeProps = append(ikeProps, cdx.Property{
+					Name:  "qaudit:ikev2:fragmentation",
+					Value: "true",
 				})
 			}
 			var ikePropsPtr *[]cdx.Property
@@ -722,10 +778,28 @@ func addAlgorithmComponent(add func(cdx.Component), name string, primitive cdx.C
 	return ref
 }
 
-func addCertComponents(add func(cdx.Component), targetLabel string, cert CertInfo, extraExts ...cdx.CertificateExtension) string {
+func addCertComponents(add func(cdx.Component), addDep func(ref string, dependsOn []string, provides []string), targetLabel string, cert CertInfo, extraExts ...cdx.CertificateExtension) string {
 	keyRef := fmt.Sprintf("key:%s:%s:%d", cert.KeyAlgorithm, cert.SPKISHA256, cert.KeyBits)
 	var keyAssets []cdx.RelatedCryptographicAsset
-	if cert.KeyAlgorithm != "" {
+	var combRef string
+	if cert.Composite != nil && cert.Composite.CombinerName != "" {
+		combRef = addAlgorithmComponent(add, cert.Composite.CombinerName, cdx.CryptoPrimitiveCombiner)
+		pqcName := cert.Composite.PQCParameterSet
+		if pqcName == "" {
+			pqcName = cert.Composite.PQCAlgorithm
+		}
+		var compDeps []string
+		if pqcName != "" {
+			compDeps = append(compDeps, addAlgorithmComponent(add, pqcName, cdx.CryptoPrimitiveSignature))
+		}
+		if cert.Composite.ClassicalAlgorithm != "" {
+			compDeps = append(compDeps, addAlgorithmComponent(add, cert.Composite.ClassicalAlgorithm, cdx.CryptoPrimitiveSignature))
+		}
+		if len(compDeps) > 0 && addDep != nil {
+			addDep(combRef, compDeps, nil)
+		}
+		keyAssets = append(keyAssets, cdx.RelatedCryptographicAsset{Type: "algorithm", Ref: combRef})
+	} else if cert.KeyAlgorithm != "" {
 		keyAlgRef := addAlgorithmComponent(add, cert.KeyAlgorithm, inferKeyPrimitive(cert.KeyAlgorithm))
 		keyAssets = append(keyAssets, cdx.RelatedCryptographicAsset{Type: "algorithm", Ref: keyAlgRef})
 	}
@@ -761,9 +835,12 @@ func addCertComponents(add func(cdx.Component), targetLabel string, cert CertInf
 	certAssets := []cdx.RelatedCryptographicAsset{
 		{Type: "public-key", Ref: keyRef},
 	}
-	if cert.SignatureAlgorithm != "" {
+	if cert.SignatureAlgorithm != "" && (cert.Composite == nil || cert.SignatureAlgorithm != cert.Composite.CombinerName) {
 		sigAlgRef := addAlgorithmComponent(add, cert.SignatureAlgorithm, cdx.CryptoPrimitiveSignature)
 		certAssets = append(certAssets, cdx.RelatedCryptographicAsset{Type: "algorithm", Ref: sigAlgRef})
+	}
+	if combRef != "" {
+		certAssets = append(certAssets, cdx.RelatedCryptographicAsset{Type: "algorithm", Ref: combRef})
 	}
 	var exts []cdx.CertificateExtension
 	if cert.IsCA {
@@ -1204,7 +1281,16 @@ func isTLSLegacyOrCleartext(t *TLSTranscript) bool {
 		}
 	}
 	cu := strings.ToUpper(t.NegotiatedCipher)
-	return strings.Contains(cu, "NULL") || strings.Contains(cu, "CLEARTEXT")
+	if strings.Contains(cu, "NULL") || strings.Contains(cu, "CLEARTEXT") {
+		return true
+	}
+	for _, ws := range t.WeakSuites {
+		wu := strings.ToUpper(ws)
+		if strings.Contains(wu, "NULL") || strings.Contains(wu, "CLEARTEXT") {
+			return true
+		}
+	}
+	return false
 }
 
 func isLegacyVersion(ver string) bool {

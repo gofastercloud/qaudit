@@ -66,6 +66,11 @@ func (l *Lab) startLDAPStartTLS(ctx context.Context, bindAddr string, certs *lab
 		MaxVersion:       tls.VersionTLS12,
 		Certificates:     []tls.Certificate{certs.p256StartTLS},
 		CurvePreferences: []tls.CurveID{tls.CurveP256},
+		CipherSuites: []uint16{
+			tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+			tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+			tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+		},
 	}
 
 	return l.serveTCP(ctx, bindAddr, func(c net.Conn) {
