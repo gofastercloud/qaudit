@@ -533,6 +533,104 @@ a:hover {
   color: var(--text-secondary);
 }
 
+/* Benchmark Table */
+.table-wrapper {
+  margin-block: 2rem 1.5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-code);
+  overflow-x: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+.benchmark-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  text-align: start;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.benchmark-table caption {
+  padding: 0.85rem 1.15rem;
+  text-align: start;
+  font-weight: 600;
+  color: var(--text-primary);
+  background-color: var(--bg-surface);
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.benchmark-table th,
+.benchmark-table td {
+  padding: 0.8rem 1.15rem;
+  border-block-end: 1px solid var(--border-subtle);
+  vertical-align: top;
+}
+
+.benchmark-table tbody tr:last-child th,
+.benchmark-table tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+.benchmark-table thead th {
+  font-weight: 600;
+  color: var(--text-muted);
+  background-color: rgba(16, 24, 41, 0.45);
+}
+
+.benchmark-table tbody th {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.benchmark-table tbody td {
+  color: var(--text-secondary);
+}
+
+.benchmark-table .metric-value {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--accent-teal);
+  white-space: nowrap;
+}
+
+@container (width < 560px) {
+  .benchmark-table,
+  .benchmark-table thead,
+  .benchmark-table tbody,
+  .benchmark-table tr,
+  .benchmark-table th,
+  .benchmark-table td {
+    display: block;
+  }
+
+  .benchmark-table thead {
+    display: none;
+  }
+
+  .benchmark-table tbody tr {
+    padding: 0.75rem 1rem;
+    border-block-end: 1px solid var(--border-subtle);
+  }
+
+  .benchmark-table tbody tr:last-child {
+    border-block-end: 0;
+  }
+
+  .benchmark-table th,
+  .benchmark-table td {
+    padding: 0.25rem 0;
+    border-block-end: 0;
+  }
+
+  .benchmark-table td[data-label]::before {
+    content: attr(data-label) ": ";
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+}
+
 /* Quickstart & Tabs */
 .install-box {
   margin-block-end: 2rem;
@@ -613,6 +711,24 @@ a:hover {
   border-radius: var(--radius-md);
   background-color: var(--bg-code);
   overflow: hidden;
+}
+
+.cbom-sample .code-pre {
+  max-block-size: 30rem;
+  overflow: auto;
+}
+
+.cbom-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  padding: 0.75rem 1rem;
+  border-block-start: 1px solid var(--border-subtle);
+  background-color: rgba(16, 24, 41, 0.38);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
 }
 
 /* Integrations Showcase */
