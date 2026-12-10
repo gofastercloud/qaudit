@@ -344,6 +344,32 @@ func extractCAAAccountURI(val string) string {
 	return ""
 }
 
+// LookupHTTPS queries DNS HTTPS and SVCB records for fqdn without running unrelated DNS lookups.
+func (r *Resolver) LookupHTTPS(ctx context.Context, fqdn string) []model.HTTPSRecord {
+	fqdn = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(fqdn)), ".")
+	if fqdn == "" {
+		return nil
+	}
+	var out []model.HTTPSRecord
+	for _, qtype := range []uint16{dns.TypeHTTPS, dns.TypeSVCB} {
+		msg, err := r.exchange(ctx, dns.Fqdn(fqdn), qtype)
+		if err != nil || msg == nil {
+			continue
+		}
+		for _, rr := range msg.Answer {
+			if h, ok := rr.(*dns.HTTPS); ok {
+				out = append(out, parseHTTPSRecord(h.SVCB))
+			} else if s, ok := rr.(*dns.SVCB); ok {
+				out = append(out, parseHTTPSRecord(*s))
+			}
+		}
+		if len(out) > 0 {
+			break
+		}
+	}
+	return out
+}
+
 func parseHTTPSRecord(s dns.SVCB) model.HTTPSRecord {
 	rec := model.HTTPSRecord{
 		Priority: s.Priority,
@@ -351,6 +377,8 @@ func parseHTTPSRecord(s dns.SVCB) model.HTTPSRecord {
 	}
 	for _, kv := range s.Value {
 		switch v := kv.(type) {
+		case *dns.SVCBPort:
+			rec.Port = v.Port
 		case *dns.SVCBAlpn:
 			rec.ALPN = append(rec.ALPN, v.Alpn...)
 		case *dns.SVCBIPv4Hint:

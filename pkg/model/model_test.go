@@ -232,17 +232,6 @@ func TestBuildCycloneDX_MTLSAndServiceRole(t *testing.T) {
 		t.Fatalf("expected non-nil BOM components")
 	}
 
-	propMap := func(props *[]cdx.Property) map[string]string {
-		m := make(map[string]string)
-		if props == nil {
-			return m
-		}
-		for _, p := range *props {
-			m[p.Name] = p.Value
-		}
-		return m
-	}
-
 	var foundTLSProto, foundSSHProto, foundDTLSProto, foundLeafCert bool
 	for _, c := range *bom.Components {
 		if c.CryptoProperties == nil {
@@ -260,11 +249,11 @@ func TestBuildCycloneDX_MTLSAndServiceRole(t *testing.T) {
 			pm := propMap(c.Properties)
 			wantProps := map[string]string{
 				"qaudit:endpoint:service_role":          "AEMO_MARKET_B2B_GATEWAY",
-				"qaudit:tls:mtls_client_cert_requested": "true",
-				"qaudit:tls:mtls_client_cert_required":  "true",
+				"qaudit:mtls:client_cert_requested":     "true",
+				"qaudit:mtls:client_cert_required":      "true",
 				"qaudit:tls:mtls_post_handshake_auth":   "true",
-				"qaudit:tls:mtls_acceptable_ca_dns":     "CN=AEMO B2B Root CA,O=AEMO,C=AU | CN=corp.local CA",
-				"qaudit:tls:mtls_client_sig_algs":       "ecdsa_secp256r1_sha256,rsa_pkcs1_sha1",
+				"qaudit:mtls:acceptable_ca_dns":         "CN=AEMO B2B Root CA,O=AEMO,C=AU | CN=corp.local CA",
+				"qaudit:mtls:client_sig_algs":           "ecdsa_secp256r1_sha256,rsa_pkcs1_sha1",
 				"qaudit:tls:mtls_internal_ca_disclosed": "true",
 			}
 			for k, want := range wantProps {
@@ -312,4 +301,103 @@ func TestBuildCycloneDX_MTLSAndServiceRole(t *testing.T) {
 	if !foundTLSProto || !foundSSHProto || !foundDTLSProto || !foundLeafCert {
 		t.Fatalf("missing expected components: tls=%v ssh=%v dtls=%v leafCert=%v", foundTLSProto, foundSSHProto, foundDTLSProto, foundLeafCert)
 	}
+}
+
+func TestBuildCycloneDX_2030ReadinessLegacyTelemetryAndCoalesce(t *testing.T) {
+	resPQC := ScanResult{
+		Target:        Target{IP: "192.0.2.10", FQDN: "pqc.example.com", Port: 443, Transport: TransportTLS},
+		CoalescedFrom: "anchor.example.com:443",
+		Transcript: ProtocolTranscript{
+			TLS: &TLSTranscript{
+				NegotiatedVersion:     "TLS 1.3",
+				NegotiatedCipher:      "TLS_AES_256_GCM_SHA384",
+				NegotiatedGroup:       "X25519MLKEM768",
+				PQCSupportedGroups:    []string{"X25519MLKEM768", "SecP384r1MLKEM1024"},
+				MLDSASignatureSchemes: []string{"ML-DSA-87"},
+			},
+		},
+		Summary: ScanSummary{
+			Telemetry: &ScanTelemetry{
+				ResolveDurationMs:  5,
+				CoalesceDurationMs: 12,
+				ProbeDurationMs:    40,
+				CBOMEmitDurationMs: 3,
+				TotalDurationMs:    60,
+				P50HandshakeMs:     8,
+				P95HandshakeMs:     15,
+				CoalescedHits:      2,
+			},
+		},
+	}
+	resLegacy := ScanResult{
+		Target: Target{IP: "192.0.2.11", FQDN: "smtp.example.com", Port: 25, Transport: TransportTLS, StartTLS: "smtp"},
+		Transcript: ProtocolTranscript{
+			TLS: &TLSTranscript{
+				NegotiatedVersion: "TLS 1.0",
+				StartTLSProtocol:  "smtp",
+				StartTLSSucceeded: false,
+			},
+		},
+	}
+
+	bom := BuildCycloneDX("0.4.0-test", resPQC, resLegacy)
+	metaMap := propMap(bom.Metadata.Properties)
+	if metaMap["qaudit:telemetry:coalesced_hits"] != "2" || metaMap["qaudit:telemetry:p95_handshake_ms"] != "15" {
+		t.Fatalf("unexpected telemetry metadata properties: %+v", metaMap)
+	}
+
+	var pqcProps, legacyProps map[string]string
+	for _, c := range *bom.Components {
+		switch c.BOMRef {
+		case "protocol:tls:pqc.example.com:443":
+			pqcProps = propMap(c.Properties)
+		case "protocol:tls:smtp.example.com:25":
+			legacyProps = propMap(c.Properties)
+		}
+	}
+	if pqcProps["qaudit:pqc:mlkem1024_ready"] != "true" ||
+		pqcProps["qaudit:pqc:mldsa87_ready"] != "true" ||
+		pqcProps["qaudit:pqc:hybrid_kex_negotiated"] != "true" ||
+		pqcProps["qaudit:scan:coalesced_from"] != "anchor.example.com:443" {
+		t.Fatalf("unexpected PQC/coalesce properties: %+v", pqcProps)
+	}
+	if legacyProps["qaudit:transport:legacy_or_cleartext"] != "true" {
+		t.Fatalf("expected legacy_or_cleartext=true, got %+v", legacyProps)
+	}
+
+	var foundDep bool
+	for _, d := range *bom.Dependencies {
+		if d.Ref == "protocol:tls:pqc.example.com:443" {
+			foundDep = true
+			if d.Dependencies == nil || !slicesContains(*d.Dependencies, "alg:X25519MLKEM768") {
+				t.Fatalf("expected negotiated hybrid in dependsOn, got %v", d.Dependencies)
+			}
+			if d.Provides == nil || !slicesContains(*d.Provides, "alg:SecP384r1MLKEM1024") || !slicesContains(*d.Provides, "alg:ML-DSA-87") {
+				t.Fatalf("expected Level-5 KEM and ML-DSA-87 in provides, got %v", d.Provides)
+			}
+		}
+	}
+	if !foundDep {
+		t.Fatalf("missing dependency entry for protocol:tls:pqc.example.com:443")
+	}
+}
+
+func slicesContains(s []string, v string) bool {
+	for _, item := range s {
+		if item == v {
+			return true
+		}
+	}
+	return false
+}
+
+func propMap(props *[]cdx.Property) map[string]string {
+	m := make(map[string]string)
+	if props == nil {
+		return m
+	}
+	for _, p := range *props {
+		m[p.Name] = p.Value
+	}
+	return m
 }

@@ -60,19 +60,19 @@ type Target struct {
 
 // NetworkContext holds cloud, CDN, WAF, GeoIP, ASN, and anycast edge metadata.
 type NetworkContext struct {
-	Vendor        string `json:"vendor,omitempty"`
-	Category      string `json:"category,omitempty"`
-	Service       string `json:"service,omitempty"`
-	Region        string `json:"region,omitempty"`
-	IsAnycast     bool   `json:"is_anycast,omitempty"`
-	EdgePoP       string `json:"edge_pop,omitempty"`
-	ASN           uint32 `json:"asn,omitempty"`
-	ASName        string `json:"as_name,omitempty"`
-	ASDomain      string `json:"as_domain,omitempty"`
-	CountryCode        string `json:"country_code,omitempty"`
-	ContinentCode      string `json:"continent_code,omitempty"`
-	Source             string `json:"source,omitempty"`
-	IPInfoLoaded       bool   `json:"ipinfo_loaded,omitempty"`
+	Vendor             string     `json:"vendor,omitempty"`
+	Category           string     `json:"category,omitempty"`
+	Service            string     `json:"service,omitempty"`
+	Region             string     `json:"region,omitempty"`
+	IsAnycast          bool       `json:"is_anycast,omitempty"`
+	EdgePoP            string     `json:"edge_pop,omitempty"`
+	ASN                uint32     `json:"asn,omitempty"`
+	ASName             string     `json:"as_name,omitempty"`
+	ASDomain           string     `json:"as_domain,omitempty"`
+	CountryCode        string     `json:"country_code,omitempty"`
+	ContinentCode      string     `json:"continent_code,omitempty"`
+	Source             string     `json:"source,omitempty"`
+	IPInfoLoaded       bool       `json:"ipinfo_loaded,omitempty"`
 	RPKIState          string     `json:"rpki_state,omitempty"` // Valid, Invalid, NotFound
 	RPKIMaxLengthLoose bool       `json:"rpki_max_length_loose,omitempty"`
 	RegistrableDomain  string     `json:"registrable_domain,omitempty"`
@@ -83,24 +83,24 @@ type NetworkContext struct {
 
 // CertInfo captures parsed metadata for a single X.509 certificate in a chain.
 type CertInfo struct {
-	Index              int       `json:"index"`
-	SHA256             string    `json:"sha256"`
-	SPKISHA256         string    `json:"spki_sha256"`
-	Subject            string    `json:"subject"`
-	Issuer             string    `json:"issuer"`
-	SerialNumber       string    `json:"serial_number"`
-	NotBefore          time.Time `json:"not_before"`
-	NotAfter           time.Time `json:"not_after"`
-	ValidityDays       float64   `json:"validity_days"`
-	KeyAlgorithm       string    `json:"key_algorithm"`
-	KeyBits            int       `json:"key_bits,omitempty"`
-	Curve              string    `json:"curve,omitempty"`
-	SignatureAlgorithm string    `json:"signature_algorithm"`
-	IsCA               bool      `json:"is_ca"`
-	IsSelfSigned       bool      `json:"is_self_signed"`
-	SANs               []string  `json:"sans,omitempty"`
-	SCTCount           int       `json:"sct_count,omitempty"`
-	SCTLogIDs          []string  `json:"sct_log_ids,omitempty"`
+	Index                int       `json:"index"`
+	SHA256               string    `json:"sha256"`
+	SPKISHA256           string    `json:"spki_sha256"`
+	Subject              string    `json:"subject"`
+	Issuer               string    `json:"issuer"`
+	SerialNumber         string    `json:"serial_number"`
+	NotBefore            time.Time `json:"not_before"`
+	NotAfter             time.Time `json:"not_after"`
+	ValidityDays         float64   `json:"validity_days"`
+	KeyAlgorithm         string    `json:"key_algorithm"`
+	KeyBits              int       `json:"key_bits,omitempty"`
+	Curve                string    `json:"curve,omitempty"`
+	SignatureAlgorithm   string    `json:"signature_algorithm"`
+	IsCA                 bool      `json:"is_ca"`
+	IsSelfSigned         bool      `json:"is_self_signed"`
+	SANs                 []string  `json:"sans,omitempty"`
+	SCTCount             int       `json:"sct_count,omitempty"`
+	SCTLogIDs            []string  `json:"sct_log_ids,omitempty"`
 	PKIScope             string    `json:"pki_scope,omitempty"`
 	HardwareModuleType   string    `json:"hardware_module_type,omitempty"`
 	HardwareModuleSerial string    `json:"hardware_module_serial,omitempty"`
@@ -203,27 +203,27 @@ const (
 
 // SSHTranscript holds SSH banner and SSH_MSG_KEXINIT observations.
 type SSHTranscript struct {
-	Banner                  string         `json:"banner,omitempty"`
-	SSH1Supported           bool           `json:"ssh1_supported,omitempty"`
-	KexAlgorithms           []string       `json:"kex_algorithms,omitempty"`
-	HostKeyAlgorithms       []string       `json:"host_key_algorithms,omitempty"`
-	EncryptionC2S           []string       `json:"encryption_c2s,omitempty"`
-	EncryptionS2C           []string       `json:"encryption_s2c,omitempty"`
-	MACC2S                  []string       `json:"mac_c2s,omitempty"`
-	MACS2C                  []string       `json:"mac_s2c,omitempty"`
-	CompressionC2S          []string       `json:"compression_c2s,omitempty"`
-	CompressionS2C          []string       `json:"compression_s2c,omitempty"`
-	PQCKex                  []string       `json:"pqc_kex,omitempty"`
-	PQCHostKeys             []string       `json:"pqc_host_keys,omitempty"`
-	DeprecatedAlgorithms    []string       `json:"deprecated_algorithms,omitempty"`
-	StrictKexSupported      bool           `json:"strict_kex_supported,omitempty"`
-	Terrapin                TerrapinStatus `json:"terrapin,omitempty"`
-	VendorNonIntersection   bool           `json:"vendor_non_intersection,omitempty"`
-	NonIntersectionDetail   string         `json:"non_intersection_detail,omitempty"`
-	ExtInfoServerSigAlgs    []string       `json:"ext_info_server_sig_algs,omitempty"`
-	ExtInfoWeakUserAuth     []string       `json:"ext_info_weak_user_auth,omitempty"`
-	ExtInfoPQCUserAuth      []string       `json:"ext_info_pqc_user_auth,omitempty"`
-	Errors                  []string       `json:"errors,omitempty"`
+	Banner                string         `json:"banner,omitempty"`
+	SSH1Supported         bool           `json:"ssh1_supported,omitempty"`
+	KexAlgorithms         []string       `json:"kex_algorithms,omitempty"`
+	HostKeyAlgorithms     []string       `json:"host_key_algorithms,omitempty"`
+	EncryptionC2S         []string       `json:"encryption_c2s,omitempty"`
+	EncryptionS2C         []string       `json:"encryption_s2c,omitempty"`
+	MACC2S                []string       `json:"mac_c2s,omitempty"`
+	MACS2C                []string       `json:"mac_s2c,omitempty"`
+	CompressionC2S        []string       `json:"compression_c2s,omitempty"`
+	CompressionS2C        []string       `json:"compression_s2c,omitempty"`
+	PQCKex                []string       `json:"pqc_kex,omitempty"`
+	PQCHostKeys           []string       `json:"pqc_host_keys,omitempty"`
+	DeprecatedAlgorithms  []string       `json:"deprecated_algorithms,omitempty"`
+	StrictKexSupported    bool           `json:"strict_kex_supported,omitempty"`
+	Terrapin              TerrapinStatus `json:"terrapin,omitempty"`
+	VendorNonIntersection bool           `json:"vendor_non_intersection,omitempty"`
+	NonIntersectionDetail string         `json:"non_intersection_detail,omitempty"`
+	ExtInfoServerSigAlgs  []string       `json:"ext_info_server_sig_algs,omitempty"`
+	ExtInfoWeakUserAuth   []string       `json:"ext_info_weak_user_auth,omitempty"`
+	ExtInfoPQCUserAuth    []string       `json:"ext_info_pqc_user_auth,omitempty"`
+	Errors                []string       `json:"errors,omitempty"`
 }
 
 // IKEv2Transcript holds IKEv1/IKEv2 IKE_SA_INIT and RFC 9370 ADDKE observations.
@@ -261,6 +261,7 @@ type TLSARecord struct {
 type HTTPSRecord struct {
 	Priority  uint16   `json:"priority"`
 	Target    string   `json:"target"`
+	Port      uint16   `json:"port,omitempty"`
 	ALPN      []string `json:"alpn,omitempty"`
 	IPv4Hints []string `json:"ipv4_hints,omitempty"`
 	IPv6Hints []string `json:"ipv6_hints,omitempty"`
@@ -270,14 +271,14 @@ type HTTPSRecord struct {
 
 // DNSCryptoResult holds cryptographic DNS records for a target FQDN.
 type DNSCryptoResult struct {
-	FQDN           string        `json:"fqdn"`
-	ARecords       []string      `json:"a_records,omitempty"`
-	AAAARecords    []string      `json:"aaaa_records,omitempty"`
-	CNAMEChain     []string      `json:"cname_chain,omitempty"`
-	CyclicCNAMELoop bool         `json:"cyclic_cname_loop,omitempty"`
-	CAA            []CAARecord   `json:"caa,omitempty"`
-	CAAHasAccountURI bool        `json:"caa_has_account_uri,omitempty"`
-	TLSA           []TLSARecord  `json:"tlsa,omitempty"`
+	FQDN                 string        `json:"fqdn"`
+	ARecords             []string      `json:"a_records,omitempty"`
+	AAAARecords          []string      `json:"aaaa_records,omitempty"`
+	CNAMEChain           []string      `json:"cname_chain,omitempty"`
+	CyclicCNAMELoop      bool          `json:"cyclic_cname_loop,omitempty"`
+	CAA                  []CAARecord   `json:"caa,omitempty"`
+	CAAHasAccountURI     bool          `json:"caa_has_account_uri,omitempty"`
+	TLSA                 []TLSARecord  `json:"tlsa,omitempty"`
 	MTASTS               string        `json:"mta_sts,omitempty"`
 	TLSRPT               string        `json:"tls_rpt,omitempty"`
 	DNSSECAlgorithms     []string      `json:"dnssec_algorithms,omitempty"`
@@ -362,6 +363,69 @@ type PQCReadinessSummary struct {
 	CryptoAgilityTier  string   `json:"crypto_agility_tier,omitempty"`
 }
 
+// ProgressPhase identifies the current execution phase of a scan.
+type ProgressPhase string
+
+const (
+	PhaseResolve  ProgressPhase = "RESOLVE"
+	PhaseCoalesce ProgressPhase = "COALESCE"
+	PhaseProbe    ProgressPhase = "PROBE"
+	PhaseCBOMEmit ProgressPhase = "CBOM_EMIT"
+)
+
+// ProgressEvent reports real-time scan progress to a ProgressFunc callback.
+type ProgressEvent struct {
+	Phase            ProgressPhase `json:"phase"`
+	CompletedTargets int           `json:"completed_targets"`
+	TotalTargets     int           `json:"total_targets"`
+	CoalescedHits    int           `json:"coalesced_hits"`
+	CurrentTarget    string        `json:"current_target,omitempty"`
+	Elapsed          time.Duration `json:"elapsed"`
+}
+
+// ProgressFunc receives live ProgressEvent updates during a scan.
+type ProgressFunc func(ProgressEvent)
+
+// ScanWarning is implemented by typed non-fatal warnings in ScanSummary.Warnings.
+type ScanWarning interface {
+	WarningCode() string
+	Error() string
+}
+
+// ZeroTargetsWarning is emitted when a scan receives or resolves zero active targets.
+type ZeroTargetsWarning struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// WarningCode returns the stable warning code for ZeroTargetsWarning.
+func (w ZeroTargetsWarning) WarningCode() string {
+	if w.Code != "" {
+		return w.Code
+	}
+	return "ZERO_TARGETS"
+}
+
+// Error implements error and ScanWarning.
+func (w ZeroTargetsWarning) Error() string {
+	if w.Message != "" {
+		return w.Message
+	}
+	return "zero active targets to scan"
+}
+
+// ScanTelemetry captures per-phase and handshake latency telemetry for a scan.
+type ScanTelemetry struct {
+	ResolveDurationMs  int64 `json:"resolve_duration_ms"`
+	CoalesceDurationMs int64 `json:"coalesce_duration_ms"`
+	ProbeDurationMs    int64 `json:"probe_duration_ms"`
+	CBOMEmitDurationMs int64 `json:"cbom_emit_duration_ms"`
+	TotalDurationMs    int64 `json:"total_duration_ms"`
+	P50HandshakeMs     int64 `json:"p50_handshake_ms"`
+	P95HandshakeMs     int64 `json:"p95_handshake_ms"`
+	CoalescedHits      int   `json:"coalesced_hits"`
+}
+
 // ScanSummary summarizes findings counts for fast reporting and exit-code decisions.
 type ScanSummary struct {
 	TotalFindings int                  `json:"total_findings"`
@@ -369,6 +433,8 @@ type ScanSummary struct {
 	MaxSeverity   Severity             `json:"max_severity"`
 	DurationMs    int64                `json:"duration_ms"`
 	PQCReadiness  *PQCReadinessSummary `json:"pqc_readiness,omitempty"`
+	Telemetry     *ScanTelemetry       `json:"telemetry,omitempty"`
+	Warnings      []ScanWarning        `json:"warnings,omitempty"`
 }
 
 // ServiceRole classifies the detected network service type of a target endpoint.
@@ -407,5 +473,6 @@ type ScanResult struct {
 	Findings          []Finding          `json:"findings,omitempty"`
 	Vulnerabilities   []VulnFinding      `json:"vulnerabilities,omitempty"`
 	VulnDBWarning     string             `json:"vuln_db_warning,omitempty"`
+	CoalescedFrom     string             `json:"coalesced_from,omitempty"`
 	Summary           ScanSummary        `json:"summary"`
 }

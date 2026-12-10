@@ -55,6 +55,7 @@ func TestDNSCryptoResolverRecordsAndLoopDetection(t *testing.T) {
 					Priority: 1,
 					Target:   ".",
 					Value: []dns.SVCBKeyValue{
+						&dns.SVCBPort{Port: 8443},
 						&dns.SVCBAlpn{Alpn: []string{"h2", "h3"}},
 						&dns.SVCBECHConfig{ECH: []byte("ech-test")},
 					},
@@ -94,6 +95,13 @@ func TestDNSCryptoResolverRecordsAndLoopDetection(t *testing.T) {
 	}
 	if len(out.HTTPS) != 1 || !out.HTTPS[0].HasECH || out.HTTPS[0].ECHConfig != base64.StdEncoding.EncodeToString([]byte("ech-test")) {
 		t.Fatalf("expected HTTPS ECH config, got %+v", out.HTTPS)
+	}
+	if out.HTTPS[0].Port != 8443 {
+		t.Fatalf("expected HTTPS port=8443, got %d", out.HTTPS[0].Port)
+	}
+	httpsOnly := res.LookupHTTPS(context.Background(), "api.example.com")
+	if len(httpsOnly) != 1 || httpsOnly[0].Port != 8443 {
+		t.Fatalf("expected LookupHTTPS port=8443, got %+v", httpsOnly)
 	}
 
 	loopOut := res.LookupAll(context.Background(), "loop1.example.com", 443)

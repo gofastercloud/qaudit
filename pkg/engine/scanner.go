@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,6 +29,14 @@ type VulnCorrelator interface {
 // PostProbeHook allows Phase 8 PKI, HTTP-downgrade, and MITM detectors to enrich ScanResults.
 type PostProbeHook func(ctx context.Context, res *model.ScanResult)
 
+// ProgressPhase, ProgressEvent, and ProgressFunc are re-exported from pkg/model for convenience.
+type (
+	ProgressPhase = model.ProgressPhase
+	ProgressEvent = model.ProgressEvent
+	ProgressFunc  = model.ProgressFunc
+	ScanConfig    = Config
+)
+
 // Config configures Scanner concurrency, timeouts, and probe options.
 type Config struct {
 	Timeout         time.Duration
@@ -38,6 +47,9 @@ type Config struct {
 	ProxyURL        string
 	SkipClassical   bool
 	SkipFingerprint bool
+	SkipVulns       bool
+	Coalesce        *bool
+	ProgressFunc    model.ProgressFunc
 	DNSResolver     *dnscrypto.Resolver
 	KeyRing         *iobuf.KeyRing
 	VulnCorrelator  VulnCorrelator
@@ -238,16 +250,18 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 	res.Service = ClassifyService(target, &res.Transcript, &res.Fingerprint)
 
 	// Phase 7 zero-I/O CVE/KEV correlation hook (if attached) or default wire-confirmed CVEs
-	if s.cfg.VulnCorrelator != nil {
-		vulns, warn, err := s.cfg.VulnCorrelator.CorrelateResult(addr, target.Port, target.FQDN, &res.Transcript, &res.Fingerprint)
-		if err == nil {
-			res.Vulnerabilities = vulns
+	if !s.cfg.SkipVulns {
+		if s.cfg.VulnCorrelator != nil {
+			vulns, warn, err := s.cfg.VulnCorrelator.CorrelateResult(addr, target.Port, target.FQDN, &res.Transcript, &res.Fingerprint)
+			if err == nil {
+				res.Vulnerabilities = vulns
+			}
+			if warn != "" {
+				res.VulnDBWarning = warn
+			}
+		} else {
+			res.Vulnerabilities = vulnengine.EvaluateWireConfirmedCVEs(&res.Transcript)
 		}
-		if warn != "" {
-			res.VulnDBWarning = warn
-		}
-	} else {
-		res.Vulnerabilities = vulnengine.EvaluateWireConfirmedCVEs(&res.Transcript)
 	}
 
 	// Pure cryptographic posture findings (protocol, cipher, cert, PQC-readiness)
@@ -265,6 +279,11 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 
 // ScanAll scans targets concurrently and streams ScanResult values as they finish.
 func (s *Scanner) ScanAll(ctx context.Context, targets []model.Target) <-chan model.ScanResult {
+	if len(targets) == 0 {
+		out := make(chan model.ScanResult)
+		close(out)
+		return out
+	}
 	out := make(chan model.ScanResult, min(len(targets)+1, 64))
 	sem := make(chan struct{}, s.cfg.Concurrency)
 	var wg sync.WaitGroup
@@ -335,4 +354,177 @@ func SummarizeFindings(findings []model.Finding, dur time.Duration) model.ScanSu
 		MaxSeverity:   maxSev,
 		DurationMs:    dur.Milliseconds(),
 	}
+}
+
+// RunScan executes a full batch scan with zero-target short-circuiting, optional two-stage
+// equivalence-class coalescing, live progress events, and phase/latency telemetry.
+func (s *Scanner) RunScan(ctx context.Context, targets []model.Target) (model.ScanSummary, []model.ScanResult) {
+	scanStart := time.Now()
+	if len(targets) == 0 {
+		elapsed := time.Since(scanStart)
+		summary := SummarizeFindings(nil, elapsed)
+		summary.Telemetry = &model.ScanTelemetry{
+			TotalDurationMs: elapsed.Milliseconds(),
+		}
+		summary.Warnings = []model.ScanWarning{
+			model.ZeroTargetsWarning{
+				Code:    "ZERO_TARGETS",
+				Message: "zero active targets to scan",
+			},
+		}
+		return summary, nil
+	}
+
+	emitProgress := func(phase model.ProgressPhase, completed, hits int, cur string) {
+		if s.cfg.ProgressFunc == nil {
+			return
+		}
+		s.cfg.ProgressFunc(model.ProgressEvent{
+			Phase:            phase,
+			CompletedTargets: completed,
+			TotalTargets:     len(targets),
+			CoalescedHits:    hits,
+			CurrentTarget:    cur,
+			Elapsed:          time.Since(scanStart),
+		})
+	}
+
+	resolveStart := time.Now()
+	emitProgress(model.PhaseResolve, 0, 0, "")
+	resolveDur := time.Since(resolveStart)
+
+	coalesceEnabled := len(targets) >= 10
+	if s.cfg.Coalesce != nil {
+		coalesceEnabled = *s.cfg.Coalesce
+	}
+
+	var plan coalescePlan
+	var coalesceDur time.Duration
+	if coalesceEnabled {
+		coalesceStart := time.Now()
+		emitProgress(model.PhaseCoalesce, 0, 0, "")
+		plan = s.buildCoalescePlan(ctx, targets)
+		coalesceDur = time.Since(coalesceStart)
+	} else {
+		plan = coalescePlan{
+			anchors:       targets,
+			anchorIdxByID: make([]int, len(targets)),
+			coalescedFrom: make([]int, len(targets)),
+		}
+		for i := range targets {
+			plan.anchorIdxByID[i] = i
+			plan.coalescedFrom[i] = -1
+		}
+	}
+
+	probeStart := time.Now()
+	anchorResults := make([]model.ScanResult, len(plan.anchors))
+	conc := s.cfg.Concurrency
+	if conc <= 0 {
+		conc = 32
+	}
+	if conc > len(plan.anchors) {
+		conc = len(plan.anchors)
+	}
+
+	sem := make(chan struct{}, conc)
+	var wg sync.WaitGroup
+	var completed atomic.Int64
+	coalescedHits := 0
+	for _, fromIdx := range plan.coalescedFrom {
+		if fromIdx >= 0 {
+			coalescedHits++
+		}
+	}
+
+	for i, anchor := range plan.anchors {
+		if ctx.Err() != nil {
+			break
+		}
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			break
+		}
+		if ctx.Err() != nil {
+			<-sem
+			break
+		}
+		wg.Add(1)
+		go func(idx int, t model.Target) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			r := s.ScanTarget(ctx, t)
+			anchorResults[idx] = r
+			doneCount := int(completed.Add(1))
+			lbl := t.FQDN
+			if lbl == "" {
+				lbl = t.IP
+			}
+			emitProgress(model.PhaseProbe, doneCount, coalescedHits, lbl)
+		}(i, anchor)
+	}
+	wg.Wait()
+	probeDur := time.Since(probeStart)
+
+	results := make([]model.ScanResult, 0, len(targets))
+	var allFindings []model.Finding
+	var handshakeDurs []int64
+
+	for i, tgt := range targets {
+		anchorPos := plan.anchorIdxByID[i]
+		anchorRes := anchorResults[anchorPos]
+		if anchorRes.ScanID == "" {
+			continue
+		}
+		var res model.ScanResult
+		if plan.coalescedFrom[i] >= 0 {
+			anchorTgt := targets[plan.coalescedFrom[i]]
+			anchorHost := anchorTgt.FQDN
+			if anchorHost == "" {
+				anchorHost = anchorTgt.IP
+			}
+			anchorLabel := fmt.Sprintf("%s:%d", anchorHost, anchorTgt.Port)
+			res = cloneCoalescedResult(anchorRes, tgt, anchorLabel, s.scanSeq.Add(1))
+		} else {
+			res = anchorRes
+			handshakeDurs = append(handshakeDurs, res.CompletedAt.Sub(res.StartedAt).Milliseconds())
+		}
+		results = append(results, res)
+		allFindings = append(allFindings, res.Findings...)
+	}
+
+	emitProgress(model.PhaseProbe, len(targets), coalescedHits, "")
+
+	totalDur := time.Since(scanStart)
+	summary := SummarizeFindings(allFindings, totalDur)
+	summary.Telemetry = &model.ScanTelemetry{
+		ResolveDurationMs:  resolveDur.Milliseconds(),
+		CoalesceDurationMs: coalesceDur.Milliseconds(),
+		ProbeDurationMs:    probeDur.Milliseconds(),
+		TotalDurationMs:    totalDur.Milliseconds(),
+		P50HandshakeMs:     percentileMs(handshakeDurs, 50),
+		P95HandshakeMs:     percentileMs(handshakeDurs, 95),
+		CoalescedHits:      coalescedHits,
+	}
+	for i := range results {
+		results[i].Summary.Telemetry = summary.Telemetry
+	}
+	return summary, results
+}
+
+func percentileMs(durs []int64, pct int) int64 {
+	if len(durs) == 0 {
+		return 0
+	}
+	cp := append([]int64(nil), durs...)
+	slices.Sort(cp)
+	idx := (pct*(len(cp)-1) + 50) / 100
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(cp) {
+		idx = len(cp) - 1
+	}
+	return cp[idx]
 }

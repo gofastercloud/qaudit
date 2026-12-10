@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gofastercloud/qaudit/pkg/model"
+	"github.com/gofastercloud/qaudit/pkg/probers/dnscrypto"
 	"github.com/gofastercloud/qaudit/pkg/probers/ikev2"
 	"github.com/gofastercloud/qaudit/pkg/probers/quicdtls"
 	"github.com/gofastercloud/qaudit/pkg/probers/tlsraw"
@@ -40,11 +41,12 @@ type DiscoverPort struct {
 
 // DiscoverOptions configures bounded parallel service discovery.
 type DiscoverOptions struct {
-	Timeout  time.Duration
-	Gentle   bool
-	Limiter  *transport.IPLimiter
-	PinnedIP string
-	Ports    []DiscoverPort
+	Timeout     time.Duration
+	Gentle      bool
+	Limiter     *transport.IPLimiter
+	PinnedIP    string
+	Ports       []DiscoverPort
+	DNSResolver *dnscrypto.Resolver
 }
 
 // DefaultDiscoverPorts is the curated, deterministic port list probed when --discover is enabled.
@@ -54,6 +56,8 @@ var DefaultDiscoverPorts = []DiscoverPort{
 	// TCP
 	{Port: 443, Transport: model.TransportTLS, Hint: "web-public"},
 	{Port: 8443, Transport: model.TransportTLS, Hint: "web-public"},
+	{Port: 9443, Transport: model.TransportTLS, Hint: "web-public"},
+	{Port: 4443, Transport: model.TransportTLS, Hint: "web-public"},
 	{Port: 22, Transport: model.TransportSSH, Hint: "ssh"},
 	{Port: 5432, Transport: model.TransportTLS, StartTLS: "postgres", Hint: "postgres"},
 	{Port: 3306, Transport: model.TransportTLS, StartTLS: "mysql", Hint: "mysql"},
@@ -101,7 +105,10 @@ func DiscoverServices(ctx context.Context, dialer transport.Dialer, host string,
 
 	ports := opts.Ports
 	if len(ports) == 0 {
-		ports = DefaultDiscoverPorts
+		ports = append([]DiscoverPort(nil), DefaultDiscoverPorts...)
+		if opts.DNSResolver != nil && fqdn != "" {
+			ports = appendSVCBPortHints(ctx, opts.DNSResolver, fqdn, ports)
+		}
 	}
 
 	maxWorkers := defaultDiscoverConcurrency
@@ -442,4 +449,47 @@ func probeDTLSPort(ctx context.Context, dialer transport.Dialer, addr string, ti
 	}
 	// DTLS Handshake record (22) with DTLS 1.0/1.2/1.3 major version 0xfe.
 	return buf[0] == 22 && buf[1] == 0xfe
+}
+
+func appendSVCBPortHints(ctx context.Context, resolver *dnscrypto.Resolver, fqdn string, base []DiscoverPort) []DiscoverPort {
+	recs := resolver.LookupHTTPS(ctx, fqdn)
+	if len(recs) == 0 {
+		return base
+	}
+	type portKey struct {
+		port      uint16
+		transport model.TransportKind
+	}
+	seen := make(map[portKey]bool, len(base))
+	for _, dp := range base {
+		seen[portKey{port: dp.Port, transport: dp.Transport}] = true
+	}
+	out := base
+	for _, rec := range recs {
+		if rec.Port == 0 {
+			continue
+		}
+		if !seen[portKey{port: rec.Port, transport: model.TransportTLS}] {
+			seen[portKey{port: rec.Port, transport: model.TransportTLS}] = true
+			out = append(out, DiscoverPort{
+				Port:      rec.Port,
+				Transport: model.TransportTLS,
+				Hint:      "dns-svcb",
+			})
+		}
+		for _, alpn := range rec.ALPN {
+			if strings.HasPrefix(strings.ToLower(alpn), "h3") {
+				if !seen[portKey{port: rec.Port, transport: model.TransportQUIC}] {
+					seen[portKey{port: rec.Port, transport: model.TransportQUIC}] = true
+					out = append(out, DiscoverPort{
+						Port:      rec.Port,
+						Transport: model.TransportQUIC,
+						Hint:      "dns-svcb",
+					})
+				}
+				break
+			}
+		}
+	}
+	return out
 }
