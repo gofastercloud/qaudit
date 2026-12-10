@@ -467,12 +467,19 @@ func testBurpSuiteIntegration(t *testing.T, st *integrationStack) {
 				}
 			}
 		})
-	} else if javacPath, err := exec.LookPath("javac"); err == nil {
-		t.Run("JavacVersionCheck", func(t *testing.T) {
-			if out, err := exec.Command(javacPath, "-version").CombinedOutput(); err != nil {
-				t.Fatalf("javac -version failed: %v (%s)", err, string(out))
-			}
-		})
+	} else {
+		javacPath, skippedReason, err := resolveJavac(runtime.GOOS)
+		if err != nil || skippedReason != "" || javacPath != "" {
+			t.Run("JavacVersionCheck", func(t *testing.T) {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if skippedReason != "" {
+					t.Skip(skippedReason)
+				}
+				t.Logf("resolved javac: %s", javacPath)
+			})
+		}
 	}
 }
 
@@ -877,4 +884,115 @@ func testExternalRangeAndDaemon(t *testing.T, repoRoot string) {
 			}
 		}
 	}
+}
+
+// resolveJavac locates a working javac binary on PATH, skipping Apple's
+// /usr/bin/javac stub when no Java Runtime is configured on macOS.
+func resolveJavac(goos string) (bin string, skippedReason string, err error) {
+	binName := "javac"
+	if goos == "windows" {
+		binName = "javac.exe"
+	}
+
+	var candidates []string
+	if pathEnv := os.Getenv("PATH"); pathEnv != "" {
+		seen := make(map[string]bool)
+		for _, dir := range filepath.SplitList(pathEnv) {
+			if dir == "" {
+				continue
+			}
+			candidate := filepath.Clean(filepath.Join(dir, binName))
+			if seen[candidate] {
+				continue
+			}
+			seen[candidate] = true
+			info, statErr := os.Stat(candidate)
+			if statErr != nil || info.IsDir() {
+				continue
+			}
+			if goos != "windows" && info.Mode()&0o111 == 0 {
+				continue
+			}
+			candidates = append(candidates, candidate)
+		}
+	} else if p, lookErr := exec.LookPath(binName); lookErr == nil {
+		candidates = append(candidates, p)
+	}
+
+	var sawDarwinStub bool
+	var firstErr error
+	for _, candidate := range candidates {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		out, runErr := exec.CommandContext(ctx, candidate, "-version").CombinedOutput()
+		cancel()
+		if runErr == nil {
+			return candidate, "", nil
+		}
+		if goos == "darwin" && strings.Contains(string(out), "Unable to locate a Java Runtime") {
+			sawDarwinStub = true
+			continue
+		}
+		if firstErr == nil {
+			firstErr = fmt.Errorf("javac -version (%s) failed: %w (%s)", candidate, runErr, strings.TrimSpace(string(out)))
+		}
+	}
+
+	if firstErr != nil {
+		return "", "", firstErr
+	}
+	if sawDarwinStub {
+		return "", "macOS /usr/bin/javac stub present without a configured Java Runtime", nil
+	}
+	return "", "", nil
+}
+
+func TestResolveJavac(t *testing.T) {
+	writeFakeJavac := func(t *testing.T, script string) string {
+		t.Helper()
+		dir := t.TempDir()
+		p := filepath.Join(dir, "javac")
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatalf("write fake javac: %v", err)
+		}
+		return dir
+	}
+
+	stubDir := writeFakeJavac(t, `echo "The operation couldn’t be completed. Unable to locate a Java Runtime." >&2; exit 1`)
+	realDir := writeFakeJavac(t, `echo "javac 21.0.1"; exit 0`)
+	brokenDir := writeFakeJavac(t, `echo "javac: internal error" >&2; exit 2`)
+
+	t.Run("RealJavacAfterDarwinStub", func(t *testing.T) {
+		t.Setenv("PATH", stubDir+string(os.PathListSeparator)+realDir)
+		bin, skipped, err := resolveJavac("darwin")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if skipped != "" {
+			t.Fatalf("unexpected skip: %q", skipped)
+		}
+		if want := filepath.Join(realDir, "javac"); bin != want {
+			t.Fatalf("got bin %q, want %q", bin, want)
+		}
+	})
+
+	t.Run("StubOnlyOnDarwin", func(t *testing.T) {
+		t.Setenv("PATH", stubDir)
+		bin, skipped, err := resolveJavac("darwin")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if bin != "" {
+			t.Fatalf("expected empty bin, got %q", bin)
+		}
+		if skipped == "" {
+			t.Fatal("expected non-empty skippedReason")
+		}
+	})
+
+	t.Run("BrokenJavacError", func(t *testing.T) {
+		t.Setenv("PATH", brokenDir)
+		if _, _, err := resolveJavac("darwin"); err == nil {
+			t.Fatal("expected error for broken javac, got nil")
+		}
+	})
 }
