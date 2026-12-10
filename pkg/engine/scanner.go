@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/gofastercloud/qaudit/pkg/iobuf"
 	"github.com/gofastercloud/qaudit/pkg/model"
 	"github.com/gofastercloud/qaudit/pkg/probers/dnscrypto"
+	"github.com/gofastercloud/qaudit/pkg/probers/httpdowngrade"
 	"github.com/gofastercloud/qaudit/pkg/probers/ikev2"
 	"github.com/gofastercloud/qaudit/pkg/probers/quicdtls"
 	"github.com/gofastercloud/qaudit/pkg/probers/sshraw"
@@ -137,6 +139,7 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 
 	var netMu sync.Mutex
 	var waveWG sync.WaitGroup
+	var tlsExt *tlsraw.ExtendedResult
 
 	addr, _ := netip.ParseAddr(target.IP)
 
@@ -170,20 +173,35 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 			if s.cfg.KeyRing != nil {
 				share = s.cfg.KeyRing.Next().X25519MLKEM768Share[:]
 			}
-			qtx, _ := quicdtls.ProbeQUIC(ctx, dialer, target, share, s.cfg.Timeout)
+			qRes, _ := quicdtls.ProbeQUICWithBudget(ctx, dialer, target, share, s.cfg.Timeout)
+			var qtx *model.QUICTranscript
+			if qRes != nil {
+				qtx = qRes.Transcript
+			}
 			netMu.Lock()
 			res.Transcript.QUIC = qtx
 			netMu.Unlock()
 
 		case model.TransportDTLS:
-			dtx, _ := quicdtls.ProbeDTLS(ctx, dialer, target, s.cfg.Timeout)
+			dRes, _ := quicdtls.ProbeDTLSWithMTU(ctx, dialer, target, 0, s.cfg.Timeout)
+			var dtx *model.DTLSTranscript
+			if dRes != nil {
+				dtx = dRes.Transcript
+			}
 			netMu.Lock()
 			res.Transcript.DTLS = dtx
 			netMu.Unlock()
 
 		case model.TransportSSH:
 			sp := sshraw.NewProber(dialer, s.cfg.Timeout, s.cfg.Gentle)
-			stx, _ := sp.Probe(ctx, target)
+			sRes, _ := sp.ProbeAudit(ctx, target)
+			var stx *model.SSHTranscript
+			if sRes != nil && sRes.Transcript != nil {
+				stx = sRes.Transcript
+				stx.KEXPosture = string(sRes.KEXPosture)
+				stx.CompositePQCHostKeys = sRes.CompositePQCHostKeys
+				stx.ObsoleteOpenSSHAlgorithms = sRes.ObsoleteOpenSSHAlgorithms
+			}
 			netMu.Lock()
 			res.Transcript.SSH = stx
 			if stx != nil {
@@ -193,7 +211,18 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 
 		case model.TransportIKEv2:
 			ip := ikev2.NewProber(dialer, s.cfg.Timeout)
-			itx, _ := ip.Probe(ctx, target)
+			var iRes *ikev2.AuditResult
+			if target.Tags["ike_tcp"] == "true" {
+				iRes, _ = ip.ProbeTCP(ctx, target)
+			} else {
+				iRes, _ = ip.ProbeAudit(ctx, target)
+			}
+			var itx *model.IKEv2Transcript
+			if iRes != nil && iRes.Transcript != nil {
+				itx = iRes.Transcript
+				itx.PPKSupported = iRes.PPKSupported
+				itx.TCP4500Used = iRes.TCP4500Used
+			}
 			netMu.Lock()
 			res.Transcript.IKEv2 = itx
 			netMu.Unlock()
@@ -203,6 +232,7 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 				Timeout:       s.cfg.Timeout,
 				Gentle:        s.cfg.Gentle,
 				SkipClassical: s.cfg.SkipClassical,
+				SkipVulns:     s.cfg.SkipVulns,
 				KeyRing:       s.cfg.KeyRing,
 			})
 			var fpWG sync.WaitGroup
@@ -225,10 +255,19 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 				}()
 			}
 
-			ttx, _ := tp.Probe(ctx, target)
+			ext, _ := tp.ProbeExtended(ctx, target)
 			fpWG.Wait()
 
+			var ttx *model.TLSTranscript
+			if ext != nil {
+				ttx = ext.Transcript
+			}
+			if ttx != nil && target.StartTLS == "" && !s.cfg.Offline {
+				checkAltSvcBlackhole(ctx, dialer, target, ttx, s.cfg.Timeout)
+			}
+
 			netMu.Lock()
+			tlsExt = ext
 			res.Transcript.TLS = ttx
 			res.Fingerprint.JARM = jarmStr
 			res.Fingerprint.PQJARM = pqjarmStr
@@ -261,11 +300,20 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 			}
 		} else {
 			res.Vulnerabilities = vulnengine.EvaluateWireConfirmedCVEs(&res.Transcript)
+			if tlsExt != nil {
+				res.Vulnerabilities = mergeVulnFindings(res.Vulnerabilities, evalTLSExtVulns(tlsExt))
+			}
 		}
 	}
 
+	// Wave 2B PKI enrichment (RFC 10073 composite decomposition, Must-Staple, SCTs, AIA, SC-081v3)
+	res.Findings = append(res.Findings, enrichAndEvaluatePKI(target, res.Transcript.TLS)...)
+
 	// Pure cryptographic posture findings (protocol, cipher, cert, PQC-readiness)
 	res.Findings = append(res.Findings, EvaluateCryptoFindings(target, &res.Transcript, time.Now().UTC())...)
+	if tlsExt != nil {
+		res.Findings = append(res.Findings, EvaluateTLSExtendedFindings(target, tlsExt, res.Findings)...)
+	}
 
 	// Phase 8 post-handshake hooks
 	for _, hook := range s.cfg.PostHooks {
@@ -501,6 +549,10 @@ probeLoop:
 
 	emitProgress(model.PhaseProbe, len(targets), coalescedHits, "")
 
+	if spkiAdded := applySPKIReuseFindings(results); len(spkiAdded) > 0 {
+		allFindings = append(allFindings, spkiAdded...)
+	}
+
 	totalDur := time.Since(scanStart)
 	summary := SummarizeFindings(allFindings, totalDur)
 	summary.Telemetry = &model.ScanTelemetry{
@@ -532,4 +584,82 @@ func percentileMs(durs []int64, pct int) int64 {
 		idx = len(cp) - 1
 	}
 	return cp[idx]
+}
+
+func checkAltSvcBlackhole(ctx context.Context, dialer transport.Dialer, target model.Target, ttx *model.TLSTranscript, timeout time.Duration) {
+	if ttx == nil || len(ttx.EdgeHeaders) == 0 {
+		return
+	}
+	var h3Ports []uint16
+	for _, hdr := range ttx.EdgeHeaders {
+		lower := strings.ToLower(hdr)
+		if !strings.HasPrefix(lower, "alt-svc:") {
+			continue
+		}
+		val := strings.TrimSpace(hdr[len("alt-svc:"):])
+		h3Ports = append(h3Ports, httpdowngrade.ParseAltSvcH3Ports(val)...)
+	}
+	if len(h3Ports) == 0 {
+		return
+	}
+	host := target.IP
+	if host == "" {
+		host = target.FQDN
+	}
+	auditRes := &httpdowngrade.AuditResult{
+		AltSvcHasH3:   true,
+		AltSvcH3Port:  h3Ports[0],
+		AltSvcH3Ports: h3Ports,
+	}
+	_ = httpdowngrade.CheckAltSvcQUICBlackhole(ctx, dialer, host, auditRes, timeout)
+	if auditRes.QUICBlackholeDetected {
+		ttx.QUICBlackholeDetected = true
+		ttx.AltSvcH3Port = auditRes.AltSvcH3Port
+	}
+}
+
+func evalTLSExtVulns(ext *tlsraw.ExtendedResult) []model.VulnFinding {
+	if ext == nil || ext.Transcript == nil {
+		return nil
+	}
+	tx := ext.Transcript
+	v := ext.Vulns
+	var rc4 bool
+	for _, ws := range tx.WeakSuites {
+		if strings.Contains(strings.ToUpper(ws), "RC4") {
+			rc4 = true
+			break
+		}
+	}
+	return vulnengine.EvaluateTLSVulnSignals(vulnengine.TLSVulnSignals{
+		HeartbleedVulnerable:   v.HeartbleedVulnerable,
+		CCSInjectionVulnerable: v.CCSInjectionVulnerable,
+		ROBOTVulnerable:        v.ROBOTVulnerable,
+		TicketbleedVulnerable:  v.TicketbleedVulnerable,
+		CRIMEVulnerable:        v.CRIMEVulnerable || tx.CompressionEnabled,
+		LUCKY13Vulnerable:      v.LUCKY13Vulnerable,
+		DHEatVulnerable:        v.DHEatVulnerable || v.FFDHEMaxBits >= 4096,
+		Sweet32Supported:       v.Sweet32Supported,
+		RC4Supported:           rc4,
+		POODLESupported:        v.POODLESupported,
+		DROWNSupported:         v.DROWNSupported,
+		LogjamBits:             tx.FFDHEMinBits,
+	})
+}
+
+func mergeVulnFindings(base, extra []model.VulnFinding) []model.VulnFinding {
+	if len(extra) == 0 {
+		return base
+	}
+	seen := make(map[string]bool, len(base))
+	for _, v := range base {
+		seen[v.CVEID] = true
+	}
+	for _, v := range extra {
+		if !seen[v.CVEID] {
+			seen[v.CVEID] = true
+			base = append(base, v)
+		}
+	}
+	return base
 }

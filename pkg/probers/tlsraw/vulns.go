@@ -210,7 +210,7 @@ func (p *Prober) ProbeROBOT(ctx context.Context, addr, startTLSProto, sni string
 	if staticRSASuite == 0 || !IsStaticRSASuite(staticRSASuite) {
 		return false, nil
 	}
-	if rsaModBytes <= 0 {
+	if rsaModBytes < 64 {
 		rsaModBytes = 256
 	}
 

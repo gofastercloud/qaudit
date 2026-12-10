@@ -116,7 +116,14 @@ func (s *Scanner) computeEquivKeyDetail(ctx context.Context, target model.Target
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = dialer.CloseConn(conn, s.cfg.Gentle) }()
+	closed := false
+	closeConn := func() {
+		if !closed {
+			closed = true
+			_ = dialer.CloseConn(conn, s.cfg.Gentle)
+		}
+	}
+	defer closeConn()
 
 	tpl := tlsraw.TemplateClassical350B
 	buf := make([]byte, 4096)
@@ -145,6 +152,8 @@ func (s *Scanner) computeEquivKeyDetail(ctx context.Context, target model.Target
 	}
 
 	resp, err := tlsraw.ReadServerHandshake(conn, deadline)
+	// Release the per-IP dialer slot before any fallback TLS dial.
+	closeConn()
 	var negotiatedVer, cipherSuite uint16
 	var leafSPKI, extFP string
 	if err == nil && resp != nil && resp.NegotiatedVersion != 0 {
