@@ -285,7 +285,7 @@ Configuration properties and environment variables:
 
 | System property | Environment variable | Default | Description |
 | --- | --- | --- | --- |
-| `qaudit.http.url` | `QAUDITD_URL` | `http://127.0.0.1:8443` | Base URL for the `qauditd` HTTP REST API (`/api/v1/scans`) |
+| `qaudit.http.url` | `QAUDITD_URL` | `http://127.0.0.1:8080` | Base URL for the `qauditd` HTTP REST API (`/api/v1/scans`) |
 | `qaudit.sock` | `QAUDIT_SOCK` | `/run/qaudit.sock` | Path to the `qauditd` JSON-RPC UNIX socket |
 
 Behaviour:
