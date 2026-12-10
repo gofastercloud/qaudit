@@ -120,6 +120,58 @@ type ComponentKeyInfo struct {
 	RawKey     []byte
 }
 
+// CompositeDecomposition provides structured component metadata for an RFC 10073
+// Composite ML-DSA algorithm, enabling CycloneDX 1.7.2 CBOM combiner emission
+// with dependsOn links to both the PQC and classical component algorithms.
+type CompositeDecomposition struct {
+	CombinerName        string   `json:"combiner_name"`
+	CombinerOID         string   `json:"combiner_oid"`
+	PQCAlgorithm        string   `json:"pqc_algorithm"`
+	PQCParameterSet     string   `json:"pqc_parameter_set"`
+	ClassicalAlgorithm  string   `json:"classical_algorithm"`
+	ClassicalMinBits    int      `json:"classical_min_bits,omitempty"`
+	PreHash             string   `json:"pre_hash,omitempty"`
+	DependsOnAlgorithms []string `json:"depends_on_algorithms"`
+}
+
+// LookupCompositeSpec returns the RFC 10073 CompositeSpec for an OID, if known.
+func LookupCompositeSpec(oid string) (CompositeSpec, bool) {
+	spec, ok := compositeOIDRegistry[oid]
+	return spec, ok
+}
+
+// DecomposeCompositeOID returns a structured CompositeDecomposition for an
+// RFC 10073 Composite ML-DSA OID.
+func DecomposeCompositeOID(oid string) (*CompositeDecomposition, bool) {
+	spec, ok := compositeOIDRegistry[oid]
+	if !ok {
+		return nil, false
+	}
+	return &CompositeDecomposition{
+		CombinerName:        spec.Name,
+		CombinerOID:         spec.OID,
+		PQCAlgorithm:        "ML-DSA",
+		PQCParameterSet:     spec.MLDSAVariant,
+		ClassicalAlgorithm:  spec.TradAlg,
+		ClassicalMinBits:    spec.TradMinBits,
+		PreHash:             spec.PreHash,
+		DependsOnAlgorithms: []string{spec.MLDSAVariant, spec.TradAlg},
+	}, true
+}
+
+// DecomposeCompositeDER inspects raw X.509 DER and returns the RFC 10073
+// CompositeDecomposition if the certificate uses a Composite ML-DSA SPKI OID.
+func DecomposeCompositeDER(certDER []byte) (*CompositeDecomposition, error) {
+	insp, err := InspectPQCCertificate(certDER)
+	if err != nil {
+		return nil, err
+	}
+	if insp.Decomposition == nil {
+		return nil, fmt.Errorf("rfc10073: certificate OID %s is not a known composite ML-DSA algorithm", insp.OID)
+	}
+	return insp.Decomposition, nil
+}
+
 // PQCCertInspection captures RFC 10073 / 9881 / 9909 / 9935 dissection results.
 type PQCCertInspection struct {
 	Standard        string // "RFC10073" | "RFC9881" | "RFC9909" | "RFC9935" | "Experimental-CompositeKEM"
@@ -129,6 +181,7 @@ type PQCCertInspection struct {
 	IsExperimental  bool
 	Violations      []string
 	Components      []ComponentKeyInfo
+	Decomposition   *CompositeDecomposition
 	SignatureValid  bool
 	VerificationErr string
 }
@@ -168,7 +221,7 @@ func InspectPQCCertificate(certDER []byte) (*PQCCertInspection, error) {
 
 	out := &PQCCertInspection{OID: spkiOID}
 
-	// 1. Forbidden HashML-DSA check (RFC 9881)
+	// 1. Forbidden HashML-DSA check (RFC 9881) & signature parameter absence
 	if name, bad := ForbiddenHashMLDSAOIDs[sigOID]; bad {
 		out.Standard = "RFC9881"
 		out.AlgorithmName = name
@@ -178,6 +231,9 @@ func InspectPQCCertificate(certDER []byte) (*PQCCertInspection, error) {
 		out.Standard = "RFC9881"
 		out.AlgorithmName = name
 		out.Violations = append(out.Violations, "RFC9881_FORBIDDEN_HASH_MLDSA_SPKI:"+name)
+	}
+	if _, ok := PureMLDSAOIDs[sigOID]; ok && len(parsed.SigAlg.Parameters.FullBytes) > 0 {
+		out.Violations = append(out.Violations, "RFC9881_SIG_PARAMETERS_MUST_BE_ABSENT")
 	}
 
 	// 2. Pure ML-DSA (RFC 9881)
@@ -200,6 +256,9 @@ func InspectPQCCertificate(certDER []byte) (*PQCCertInspection, error) {
 	if name, ok := SLHDSAOIDs[spkiOID]; ok {
 		out.Standard = "RFC9909"
 		out.AlgorithmName = name
+		if len(spki.Algorithm.Parameters.FullBytes) > 0 {
+			out.Violations = append(out.Violations, "RFC9909_PARAMETERS_MUST_BE_ABSENT")
+		}
 		h := sha256.Sum256(spki.PublicKey.Bytes)
 		out.Components = append(out.Components, ComponentKeyInfo{
 			Algorithm:  name,
@@ -242,6 +301,8 @@ func InspectPQCCertificate(certDER []byte) (*PQCCertInspection, error) {
 		out.Standard = "RFC10073"
 		out.AlgorithmName = spec.Name
 		out.IsComposite = true
+		decomp, _ := DecomposeCompositeOID(spkiOID)
+		out.Decomposition = decomp
 		comps, err := ParseCompositeKeyComponents(spec, spki.PublicKey.Bytes)
 		if err != nil {
 			out.Violations = append(out.Violations, "RFC10073_MALFORMED_COMPOSITE_SPKI:"+err.Error())
