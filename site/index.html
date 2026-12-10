@@ -52,6 +52,7 @@
           <ul id="site-menu" class="site-menu" popover="auto">
             <li><a href="#why-live-scanning">Why Live Scanning</a></li>
             <li><a href="#speed">Speed</a></li>
+            <li><a href="#scorecard">Scorecard</a></li>
             <li><a href="#capabilities">Capabilities</a></li>
             <li><a href="#quickstart">Quickstart</a></li>
             <li><a href="#local-lab">Test Lab</a></li>
@@ -80,12 +81,12 @@
             qaudit tests live network endpoints directly to report actual negotiated encryption, quantum readiness, and cryptographic weaknesses without guesswork or intrusive agents.
           </p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="#quickstart">Install v0.4.0</a>
+            <a class="btn btn-primary" href="#quickstart">Install v0.4.1</a>
           </div>
 
           <div class="terminal-window" aria-label="Sample qaudit terminal session">
             <div class="terminal-bar">
-              <span class="terminal-title">qaudit v0.4.0 live scan</span>
+              <span class="terminal-title">qaudit v0.4.1 live scan</span>
               <span class="copy">
                 <button
                   type="button"
@@ -150,7 +151,7 @@ Summary: 2 endpoints scanned in 29ms (p50=13ms) | 1 PQC hybrid ready | 1 classic
         <div class="container">
           <h2>Built for Speed at Scale</h2>
           <p class="section-intro">
-            qaudit v0.4.0 ships as a 12.57 MiB static binary (CGO_ENABLED=0, GOFIPS140=v1.0.0 compatible) that sends purpose-built minimal handshakes with two-stage equivalence-class coalescing and O(K) batch cipher enumeration.
+            qaudit v0.4.1 ships as a 12.57 MiB static binary (CGO_ENABLED=0, GOFIPS140=v1.0.0 compatible) that sends purpose-built minimal handshakes with two-stage equivalence-class coalescing and O(K) batch cipher enumeration.
           </p>
 
           <figure class="diagram-frame">
@@ -162,7 +163,7 @@ Summary: 2 endpoints scanned in 29ms (p50=13ms) | 1 PQC hybrid ready | 1 classic
               role="img"
               aria-labelledby="arch-title arch-desc"
             >
-              <title id="arch-title">qaudit v0.4.0 Scanning Architecture</title>
+              <title id="arch-title">qaudit v0.4.1 Scanning Architecture</title>
               <desc id="arch-desc">
                 Three-stage pipeline from Targets (URLs, CIDRs, DNS HTTPS/SVCB discovery, Two-Stage Coalescer) through Concurrent Minimal Handshake Probers (TLS, X.509, QUIC, DTLS, SSH, IKEv2, STARTTLS, DNS) to Outputs (Terminal Table, CycloneDX 1.7.2 CBOM JSON or XML, SARIF, Push CBOM, MCP and Go Library).
               </desc>
@@ -277,6 +278,126 @@ Summary: 2 endpoints scanned in 29ms (p50=13ms) | 1 PQC hybrid ready | 1 classic
         </div>
       </section>
 
+      <section id="scorecard" class="section">
+        <div class="container">
+          <h2>Challenge Suite &amp; Accuracy Scorecard</h2>
+          <p class="section-intro">
+            Verified locally on Go 1.26/1.27 (Darwin arm64) with ./lab/demo.sh against 200 concurrent loopback targets and 28 adversarial ground-truth personas.
+          </p>
+
+          <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="challenge-caption">
+            <table class="benchmark-table">
+              <caption id="challenge-caption">200-target high-concurrency speed &amp; coalescing challenge (150 siblings + 50 distinct &amp; adversarial listeners)</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Challenge metric</th>
+                  <th scope="col">With --coalesce</th>
+                  <th scope="col">Baseline (--no-coalesce)</th>
+                  <th scope="col">Verified detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Total wall time</th>
+                  <td class="metric-value" data-label="With --coalesce">1562 ms</td>
+                  <td data-label="Baseline (--no-coalesce)">2753 ms</td>
+                  <td data-label="Verified detail">1.76x wall-clock speedup across 200 loopback targets (tarpit, TCP RST, PQC MTU dropper)</td>
+                </tr>
+                <tr>
+                  <th scope="row">Coalesced siblings</th>
+                  <td class="metric-value" data-label="With --coalesce">149/150 siblings</td>
+                  <td data-label="Baseline (--no-coalesce)">0</td>
+                  <td data-label="Verified detail">Stage 1 equivalence key deduplication across 150 CDN/anycast siblings</td>
+                </tr>
+                <tr>
+                  <th scope="row">Per-target latency (p50 / p95)</th>
+                  <td class="metric-value" data-label="With --coalesce">29 ms / 403 ms</td>
+                  <td data-label="Baseline (--no-coalesce)">460 ms / 500 ms</td>
+                  <td data-label="Verified detail">Measured across all 200 concurrent targets</td>
+                </tr>
+                <tr>
+                  <th scope="row">O(K) batch cipher enumeration</th>
+                  <td class="metric-value" data-label="With --coalesce">7 handshakes</td>
+                  <td data-label="Baseline (--no-coalesce)">180 naive probes</td>
+                  <td data-label="Verified detail">Enumerates 6 cipher suites in 7 handshakes with 1-flight preference check</td>
+                </tr>
+                <tr>
+                  <th scope="row">Heap allocations</th>
+                  <td class="metric-value" data-label="With --coalesce">346,302 (47.9 MiB)</td>
+                  <td data-label="Baseline (--no-coalesce)">1,074,857 (127.3 MiB)</td>
+                  <td data-label="Verified detail">Measured heap allocations across the 200-target run</td>
+                </tr>
+                <tr>
+                  <th scope="row">Goroutine hygiene</th>
+                  <td class="metric-value" data-label="With --coalesce">0 leaked</td>
+                  <td data-label="Baseline (--no-coalesce)">0 leaked</td>
+                  <td data-label="Verified detail">baseline=56, after_tarpit=56, after_cancel=56 (runtime/pprof)</td>
+                </tr>
+                <tr>
+                  <th scope="row">Go benchmark (BenchmarkChallenge200Targets)</th>
+                  <td class="metric-value" data-label="With --coalesce">4.84s/op</td>
+                  <td data-label="Baseline (--no-coalesce)">4,842,231,500 ns/op</td>
+                  <td data-label="Verified detail">208.1 MB/op, 1,468,941 allocs/op</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="card-grid card-grid-3 scorecard-cards">
+            <article class="surface-card">
+              <h3>28-Persona Accuracy Matrix</h3>
+              <p>
+                <code>28/28</code> personas passed in CI with <code>TP=40</code>, <code>FP=0</code>, <code>FN=0</code>, <code>Precision=100.0%</code>, and <code>Recall=100.0%</code>. Schema-validated CycloneDX 1.7.2 CBOM output emits <code>88</code> components with RFC 10073 composite ML-DSA decomposition (<code>PASS</code>).
+              </p>
+            </article>
+            <article class="surface-card">
+              <h3>TLS, PQC &amp; PKI Coverage</h3>
+              <p>
+                Covers RFC 10024/9954 hybrids, pure ML-KEM, deprecated PQC drafts (<code>0x6399</code>/<code>0x639A</code>), PQC MTU drop (<code>QAUDIT-PQC-MTU-001</code>), <code>CVE-2026-2673</code> HRR, TLS 1.3 <code>post_handshake_auth</code> (<code>0x0031</code>) vs mandatory mTLS, SSLv2 DROWN, SSLv3 POODLE, TLS 1.0/1.1, safe CCS injection, safe Heartbleed, RC4, Sweet32, Logjam, CA/B SC-081v3, and IEEE 2030.5 (<code>99991231235959Z</code>).
+              </p>
+            </article>
+            <article class="surface-card">
+              <h3>QUIC, SSH, IKEv2 &amp; Cleartext</h3>
+              <p>
+                Covers QUIC <code>Alt-Svc</code> UDP blackhole (<code>QAUDIT-QUIC-BLACKHOLE-001</code>), SSH Hybrid-Permissive vs PQ-Strict with composite host keys and Terrapin (<code>CVE-2023-48795</code>), IKEv2 ADDKE ML-KEM 35/36/37 + TCP/4500 + IKEv1 Aggressive, and cleartext HTTP / rejected STARTTLS.
+              </p>
+            </article>
+          </div>
+
+          <div class="terminal-window scorecard-demo" aria-label="One-command reproducible challenge demo">
+            <div class="terminal-bar">
+              <span class="terminal-title">Reproduce locally in 6.53s (6061 ms challenge wall time, zero external dependencies beyond Go)</span>
+              <span class="copy">
+                <button
+                  type="button"
+                  class="copy-button"
+                  command="--copy"
+                  commandfor="demo-cmd"
+                  aria-label="Copy one-command challenge demo command"
+                >
+                  <svg class="icon icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
+                    <path d="M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                  </svg>
+                  <svg class="icon icon-check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
+                <span class="tip" role="status"></span>
+              </span>
+            </div>
+            <pre class="terminal-pre" tabindex="0"><code id="demo-cmd">./lab/demo.sh
+# or directly:
+go run ./lab/cmd/qaudit-lab --challenge</code></pre>
+            <div class="terminal-output" aria-label="Challenge demo summary">
+              <pre class="terminal-pre" tabindex="0"><code>Live auto-TTY progress bar (clean plain output when piped) | Emits schema-validated CycloneDX 1.7.2 CBOM
+200-target challenge: 1562 ms (--coalesce) vs 2753 ms (--no-coalesce) | 1.76x speedup | 149/150 siblings
+28-persona matrix: 28/28 PASS | TP=40 FP=0 FN=0 | Precision=100.0% Recall=100.0% | 88 CBOM components</code></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section id="capabilities" class="section">
         <div class="container">
           <h2>Capabilities at a Glance</h2>
@@ -328,12 +449,12 @@ Summary: 2 endpoints scanned in 29ms (p50=13ms) | 1 PQC hybrid ready | 1 classic
         <div class="container">
           <h2>Quickstart &amp; Sample CBOM Output</h2>
           <p class="section-intro">
-            Install qaudit v0.4.0 as a single static Go binary or download a prebuilt archive from GitHub Releases.
+            Install qaudit v0.4.1 as a single static Go binary or download a prebuilt archive from GitHub Releases.
           </p>
 
           <div class="install-box">
             <div class="code-header">
-              <span class="code-label">Install v0.4.0 with Go</span>
+              <span class="code-label">Install v0.4.1 with Go</span>
               <span class="copy">
                 <button
                   type="button"
@@ -353,10 +474,10 @@ Summary: 2 endpoints scanned in 29ms (p50=13ms) | 1 PQC hybrid ready | 1 classic
                 <span class="tip" role="status"></span>
               </span>
             </div>
-            <pre class="code-pre" tabindex="0"><code id="install-cmd">go install github.com/gofastercloud/qaudit/cmd/qaudit@v0.4.0</code></pre>
+            <pre class="code-pre" tabindex="0"><code id="install-cmd">go install github.com/gofastercloud/qaudit/cmd/qaudit@v0.4.1</code></pre>
             <p class="install-alt">
               Prebuilt static binaries (12.57 MiB, CGO_ENABLED=0) for Linux, macOS, and Windows are available on
-              <a href="https://github.com/gofastercloud/qaudit/releases/tag/v0.4.0" target="_blank" rel="noopener noreferrer">GitHub Releases (v0.4.0)</a>.
+              <a href="https://github.com/gofastercloud/qaudit/releases/tag/v0.4.1" target="_blank" rel="noopener noreferrer">GitHub Releases (v0.4.1)</a>.
             </p>
           </div>
 

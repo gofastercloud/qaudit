@@ -4,6 +4,18 @@ All notable changes to `qaudit` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-11
+
+### Added
+- **200-target high-concurrency speed and coalescing challenge:** Benchmarks `150` CDN/anycast equivalence siblings plus `50` distinct protocol and adversarial listeners (tarpit, TCP RST, PQC MTU dropper) on loopback. With `--coalesce`, wall time drops from `2753 ms` (`--no-coalesce`) to `1562 ms` (`1.76x` speedup, `149/150` siblings coalesced), per-target latency drops from `460 ms` / `500 ms` to `29 ms` / `403 ms` (`p50` / `p95`), and heap allocations drop from `1,074,857` allocs (`127.3 MiB`) to `346,302` allocs (`47.9 MiB`). `runtime/pprof` goroutine checks confirm `0` leaked goroutines (`baseline=56`, `after_tarpit=56`, `after_cancel=56`), and `BenchmarkChallenge200Targets` measures `4.84s/op` (`4,842,231,500 ns/op`, `208.1 MB/op`, `1,468,941 allocs/op`).
+- **28-persona adversarial ground-truth accuracy matrix in CI:** Evaluates `28` protocol and PKI personas with `28/28` passing (`TP=40`, `FP=0`, `FN=0`, `Precision=100.0%`, `Recall=100.0%`), covering RFC 10024/9954 hybrids, pure ML-KEM, deprecated PQC drafts (`0x6399`/`0x639A`), PQC MTU middlebox drop (`QAUDIT-PQC-MTU-001`), `CVE-2026-2673` HRR, TLS 1.3 `post_handshake_auth` (`0x0031`) mTLS vs mandatory `CertificateRequest` mTLS vs non-mTLS baseline, SSLv2 DROWN, SSLv3 POODLE, TLS 1.0/1.1, safe CCS injection, safe Heartbleed, RC4, Sweet32, Logjam, RFC 10073 Composite ML-DSA decomposition (`combiner` + `dependsOn`), CA/B SC-081v3 vs IEEE 2030.5 (`99991231235959Z`), QUIC `Alt-Svc` UDP blackhole (`QAUDIT-QUIC-BLACKHOLE-001`), SSH Hybrid-Permissive vs PQ-Strict + composite host keys + Terrapin (`CVE-2023-48795`), IKEv2 ADDKE ML-KEM 35/36/37 + TCP/4500 + IKEv1 Aggressive, and cleartext HTTP / rejected STARTTLS. Schema-validated CycloneDX 1.7.2 CBOM output emits `88` components with RFC 10073 composite ML-DSA decomposition (`PASS`).
+- **One-command reproducible demo (`./lab/demo.sh` and `qaudit-lab --challenge`):** Runs in `6.53s` end-to-end including Go build (`6061 ms` challenge wall time) with zero external dependencies beyond Go, a live auto-TTY progress bar (clean plain output when piped), and schema-validated CycloneDX 1.7.2 CBOM output.
+
+### Fixed
+- **Wire-level TLS 1.3 `post_handshake_auth` (`0x0031`) probe:** Distinguishes servers supporting post-handshake client authentication from mandatory `CertificateRequest` mTLS and non-mTLS baselines.
+- **`Alt-Svc` HTTPS cross-check wiring:** Connects HTTPS `Alt-Svc: h3` advertisement observation to QUIC UDP reachability probing so UDP blackholes (`QAUDIT-QUIC-BLACKHOLE-001`) are reliably flagged.
+- **`trackedConn.Close()` atomic race fix:** Eliminated a concurrent close race in tracked connections under tarpit timeouts and mid-scan context cancellation.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added
@@ -57,6 +69,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Preserved `bufio` read-ahead bytes after HTTP `CONNECT` proxy handshakes (`pkg/transport`).
 - Skipped macOS `/usr/bin/javac` stub when no Java Runtime is installed in integration tests.
 
+[0.4.1]: https://github.com/gofastercloud/qaudit/releases/tag/v0.4.1
 [0.4.0]: https://github.com/gofastercloud/qaudit/releases/tag/v0.4.0
 [0.3.1]: https://github.com/gofastercloud/qaudit/releases/tag/v0.3.1
 [0.3.0]: https://github.com/gofastercloud/qaudit/releases/tag/v0.3.0

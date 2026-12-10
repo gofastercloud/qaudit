@@ -2,7 +2,7 @@
 
 # qaudit
 
-`qaudit` (`v0.4.0`) is an ultra-fast, lightweight, single-binary (`CGO_ENABLED=0`, `12.57 MiB` static binary, `GOFIPS140=v1.0.0` compatible) multi-protocol post-quantum (PQC) and traditional cryptographic wire analyser and lossless OWASP CycloneDX 1.7.2 CBOM producer. It also exports OASIS SARIF 2.1.0, OpenVEX, NDJSON, and terminal tables, and runs as a CLI, embeddable Go library, local self-hosted web UI, daemon API, or MCP server.
+`qaudit` (`v0.4.1`) is an ultra-fast, lightweight, single-binary (`CGO_ENABLED=0`, `12.57 MiB` static binary, `GOFIPS140=v1.0.0` compatible) multi-protocol post-quantum (PQC) and traditional cryptographic wire analyser and lossless OWASP CycloneDX 1.7.2 CBOM producer. It also exports OASIS SARIF 2.1.0, OpenVEX, NDJSON, and terminal tables, and runs as a CLI, embeddable Go library, local self-hosted web UI, daemon API, or MCP server.
 
 Documentation and release overview: [https://gofastercloud.github.io/qaudit/](https://gofastercloud.github.io/qaudit/)
 
@@ -12,13 +12,13 @@ Attackers can record encrypted traffic today and decrypt it later once quantum c
 
 Software Bills of Materials (SBOMs) and configuration spreadsheets show which cryptographic libraries are installed on a host, never what a load balancer, reverse proxy, or TLS terminator actually negotiates with clients. Middleboxes can strip post-quantum key shares, legacy fallback listeners can stay open, and certificates can share keys across endpoints without appearing in static inventories. `qaudit` measures live endpoints directly so security teams work from observed wire behaviour.
 
-## Speed and orchestration (`v0.4.0`)
+## Speed and orchestration (`v0.4.1`)
 
 `qaudit` sends minimal, purpose-built protocol handshakes instead of spinning up full client stacks or browser engines. Every probe is non-authenticating and non-intrusive, keeping scans safe against production infrastructure without credentials or exploitation.
 
 - **Zero-target short-circuit:** Empty or zero-resolved target runs short-circuit in `<50 ms` (`5.37 ms` measured median).
-- **Two-stage equivalence-class coalescing (`--coalesce` / `--no-coalesce`):** Enabled automatically for 10 or more targets (or forced on/off explicitly). Stage 1 probes a lightweight equivalence key (IP, TLS version, cipher, ALPN, leaf certificate fingerprint) and Stage 2 runs full multi-wave probing only on unique anchors, cloning results and tagging `qaudit:scan:coalesced_from` on siblings. On 20 equivalent endpoints, this delivers an `11.29x` wall speedup (`377.8 ms` down to `33.5 ms`) and `20x` probe reduction (`19` coalesced hits).
-- **O(K) batch-rejection cipher enumeration:** Enumerates up to `64` cipher suites per ClientHello instead of one TCP handshake per suite, paired with a 1-flight cipher preference check.
+- **Two-stage equivalence-class coalescing (`--coalesce` / `--no-coalesce`):** Enabled automatically for 10 or more targets (or forced on/off explicitly). Stage 1 probes a lightweight equivalence key (IP, TLS version, cipher, ALPN, leaf certificate fingerprint) and Stage 2 runs full multi-wave probing only on unique anchors, cloning results and tagging `qaudit:scan:coalesced_from` on siblings. On the 200-target challenge (`150` CDN/anycast siblings + `50` distinct protocol and adversarial listeners), coalescing hits `149/150` siblings and delivers a `1.76x` wall-clock speedup (`1562 ms` vs `2753 ms`).
+- **O(K) batch-rejection cipher enumeration:** Enumerates up to `64` cipher suites per ClientHello instead of one TCP handshake per suite (`7` handshakes for `6` cipher suites vs `180` naive single-cipher probes), paired with a 1-flight cipher preference check.
 - **Zero-alloc wire framing and TTY feedback:** `sync.Pool` `16 KiB` wire buffers eliminate per-connection heap churn, an auto-TTY progress bar reports live progress (disabled with `--quiet` / `-q` or `NO_COLOR`), and `qaudit:telemetry:*` CBOM properties record exact phase timings (`resolve_ms`, `coalesce_ms`, `probe_ms`, `cbom_emit_ms`, `total_ms`, `p50_handshake_ms`, `p95_handshake_ms`, `coalesced_hits`).
 
 ## Full 7-protocol coverage
@@ -31,16 +31,29 @@ Software Bills of Materials (SBOMs) and configuration spreadsheets show which cr
 - **IKEv2 and IKEv1:** UDP/500, UDP/4500, RFC 9329 TCP/4500 encapsulation, RFC 9370 ML-KEM ADDKE negotiation, RFC 8784 Post-quantum Preshared Keys (PPK), and IKEv1 Aggressive Mode / weak DH group checks.
 - **STARTTLS and legacy cleartext:** PostgreSQL, MySQL, SMTP, IMAP, POP3, FTP, and LDAP STARTTLS upgrades plus unencrypted cleartext listener flagging (`qaudit:transport:legacy_or_cleartext`).
 
-## Local-lab benchmark (`v0.4.0`)
+## Speed challenge and accuracy scorecard (`v0.4.1`)
 
-Measured on a `CGO_ENABLED=0` static build (`v0.4.0`) against the local multi-protocol test lab:
+Verified locally with `./lab/demo.sh` (`ea074ba`, Go `1.26`/`1.27` Darwin arm64, `6.53s` end-to-end including Go build, `6061 ms` challenge wall time):
 
-| Benchmark | Measured Result | Notes |
-| --- | --- | --- |
-| Static binary size | `12.57 MiB` | `CGO_ENABLED=0`, `GOFIPS140=v1.0.0` compatible |
-| Zero-target short-circuit | `5.37 ms` | Median wall time (`<50 ms` budget) |
-| 11-persona multi-protocol lab scan | `633.7 ms` | `p50=13 ms` handshake latency, `48` CBOM 1.7.2 components |
-| 20-endpoint coalescing (`--coalesce`) | `33.5 ms` vs `377.8 ms` | `11.29x` wall speedup, `19` coalesced hits (`20x` probe reduction) |
+### 200-target high-concurrency speed & coalescing challenge
+
+Topology: `200` loopback targets (`150` CDN/anycast equivalence siblings + `50` distinct protocol and adversarial listeners including tarpit, TCP RST, and PQC MTU dropper).
+
+| Metric | `--coalesce` | `--no-coalesce` | Notes |
+| --- | --- | --- | --- |
+| Wall time | `1562 ms` | `2753 ms` | `1.76x` wall-clock speedup |
+| Coalesced hits | `149/150` siblings | `0` | Stage 1 equivalence key deduplication |
+| Per-target latency (`p50` / `p95`) | `29 ms` / `403 ms` | `460 ms` / `500 ms` | Measured across all 200 targets |
+| O(K) batch cipher enumeration | `7` handshakes (`6` suites) | `180` naive probes | Single-flight cipher preference check |
+| Heap allocations | `346,302` (`47.9 MiB`) | `1,074,857` (`127.3 MiB`) | `runtime.MemStats` |
+| Goroutine hygiene | `0` leaked goroutines | `0` leaked goroutines | `baseline=56`, `after_tarpit=56`, `after_cancel=56` (`runtime/pprof`) |
+| `BenchmarkChallenge200Targets` | `4.84s/op` (`4,842,231,500 ns/op`) | `208.1 MB/op`, `1,468,941 allocs/op` | Go `testing.B` benchmark |
+
+### 28-persona adversarial ground-truth accuracy matrix
+
+- **CI accuracy scorecard:** `28/28` personas passed, `TP=40`, `FP=0`, `FN=0`, `Precision=100.0%`, `Recall=100.0%`.
+- **CycloneDX 1.7.2 CBOM verification:** Schema validation `PASS`, `88` components, RFC 10073 composite ML-DSA decomposition (`combiner` + `dependsOn`) `PASS`.
+- **Coverage:** RFC 10024/9954 hybrids, pure ML-KEM, deprecated PQC drafts (`0x6399`/`0x639A`), PQC MTU middlebox drop (`QAUDIT-PQC-MTU-001`), `CVE-2026-2673` HRR, TLS 1.3 `post_handshake_auth` (`0x0031`) mTLS vs mandatory `CertificateRequest` mTLS vs non-mTLS baseline, SSLv2 DROWN, SSLv3 POODLE, TLS 1.0/1.1, safe CCS injection, safe Heartbleed, RC4, Sweet32, Logjam, RFC 10073 Composite ML-DSA, CA/B SC-081v3 (`>200d` WebPKI flagged) vs IEEE 2030.5 (`99991231235959Z` exempted), QUIC `Alt-Svc` UDP blackhole (`QAUDIT-QUIC-BLACKHOLE-001`), SSH Hybrid-Permissive vs PQ-Strict + composite host keys + Terrapin (`CVE-2023-48795`), IKEv2 ADDKE ML-KEM 35/36/37 + TCP/4500 + IKEv1 Aggressive, and cleartext HTTP / rejected STARTTLS.
 
 ## Install
 
@@ -188,14 +201,26 @@ func main() {
 
 	targets, _ := engine.ExpandTargets(ctx, []string{"example.com"}, []uint16{443}, nil)
 	for res := range scanner.ScanAll(ctx, targets) {
-		_ = governance.WriteCycloneDX17(os.Stdout, governance.CBOMOptions{ToolVersion: "0.4.0"}, res)
+		_ = governance.WriteCycloneDX17(os.Stdout, governance.CBOMOptions{ToolVersion: "0.4.1"}, res)
 	}
 }
 ```
 
 ## Try the local test lab
 
-Spin up 12 live TLS, QUIC, DTLS, SSH, IKEv2, and STARTTLS endpoints on `127.0.0.1` and scan them in under a second:
+Run the one-command reproducible challenge demo (requires only Go; prints a live auto-TTY progress bar or clean plain output when piped, and emits a schema-validated CycloneDX 1.7.2 CBOM):
+
+```sh
+./lab/demo.sh
+```
+
+Or run the challenge directly with `go run`:
+
+```sh
+go run ./lab/cmd/qaudit-lab --challenge
+```
+
+You can also spin up 12 live TLS, QUIC, DTLS, SSH, IKEv2, and STARTTLS endpoints on `127.0.0.1` and scan them directly:
 
 ```sh
 go run ./lab/cmd/qaudit-lab --port-base 18440 --write-targets /tmp/lab-targets.txt

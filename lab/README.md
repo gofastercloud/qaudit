@@ -1,6 +1,38 @@
 # Multi-Protocol PQC Test Lab
 
-`qaudit/lab` spins up 12 live non-HTTPS and HTTPS protocol endpoints locally so you can test `qaudit` against real wire handshakes, CIDR discovery, and OWASP CycloneDX 1.7 CBOM output without touching production infrastructure.
+`qaudit/lab` spins up 12 live non-HTTPS and HTTPS protocol endpoints locally, plus the `v0.4.1` 200-target speed challenge and 28-persona adversarial ground-truth accuracy matrix, so you can test `qaudit` against real wire handshakes, CIDR discovery, and OWASP CycloneDX 1.7.2 CBOM output without touching production infrastructure.
+
+## One-command challenge demo (`v0.4.1`)
+
+Run the self-contained challenge and accuracy scorecard in one command with zero external dependencies beyond Go:
+
+```sh
+./lab/demo.sh
+# or directly:
+go run ./lab/cmd/qaudit-lab --challenge
+```
+
+`./lab/demo.sh` completes in `6.53s` end-to-end including Go build (`6061 ms` challenge wall time), renders a live auto-TTY progress bar (clean plain output when piped), and emits a schema-validated CycloneDX 1.7.2 CBOM.
+
+### Measured 200-target speed & coalescing challenge
+
+Topology: `200` loopback targets (`150` CDN/anycast equivalence siblings + `50` distinct protocol and adversarial listeners including tarpit, TCP RST, and PQC MTU dropper).
+
+| Metric | `--coalesce` | `--no-coalesce` | Notes |
+| :--- | :--- | :--- | :--- |
+| Wall time | `1562 ms` | `2753 ms` | `1.76x` wall-clock speedup |
+| Coalesced hits | `149/150` siblings | `0` | Stage 1 equivalence key deduplication |
+| Per-target latency (`p50` / `p95`) | `29 ms` / `403 ms` | `460 ms` / `500 ms` | Measured across all 200 targets |
+| O(K) batch cipher enumeration | `7` handshakes (`6` suites) | `180` naive probes | Single-flight cipher preference check |
+| Heap allocations | `346,302` (`47.9 MiB`) | `1,074,857` (`127.3 MiB`) | `runtime.MemStats` |
+| Goroutine hygiene | `0` leaked goroutines | `0` leaked goroutines | `baseline=56`, `after_tarpit=56`, `after_cancel=56` (`runtime/pprof`) |
+| `BenchmarkChallenge200Targets` | `4.84s/op` (`4,842,231,500 ns/op`) | `208.1 MB/op`, `1,468,941 allocs/op` | Go `testing.B` benchmark |
+
+### 28-persona adversarial ground-truth accuracy matrix
+
+- **Summary:** `28/28` personas passed, `TP=40`, `FP=0`, `FN=0`, `Precision=100.0%`, `Recall=100.0%`.
+- **CycloneDX 1.7.2 CBOM:** Schema validation `PASS`, `88` components, RFC 10073 composite ML-DSA decomposition (`combiner` + `dependsOn`) `PASS`.
+- **Covered scenarios:** RFC 10024/9954 hybrids, pure ML-KEM, deprecated PQC drafts (`0x6399`/`0x639A`), PQC MTU middlebox drop (`QAUDIT-PQC-MTU-001`), `CVE-2026-2673` HRR, TLS 1.3 `post_handshake_auth` (`0x0031`) mTLS vs mandatory `CertificateRequest` mTLS vs non-mTLS baseline, SSLv2 DROWN, SSLv3 POODLE, TLS 1.0/1.1, safe CCS injection, safe Heartbleed, RC4, Sweet32, Logjam, RFC 10073 Composite ML-DSA, CA/B SC-081v3 (`>200d` WebPKI flagged) vs IEEE 2030.5 (`99991231235959Z` exempted), QUIC `Alt-Svc` UDP blackhole (`QAUDIT-QUIC-BLACKHOLE-001`), SSH Hybrid-Permissive vs PQ-Strict + composite host keys + Terrapin (`CVE-2023-48795`), IKEv2 ADDKE ML-KEM 35/36/37 + TCP/4500 + IKEv1 Aggressive, and cleartext HTTP / rejected STARTTLS.
 
 ## What the lab provides
 
