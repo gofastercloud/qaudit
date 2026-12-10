@@ -1,0 +1,368 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:fe621646-6b28-42e0-860f-785064499c4a",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-10T14:22:39Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "author": "gofastercloud",
+          "name": "qaudit",
+          "version": "0.4.0"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "qaudit:telemetry:resolve_ms",
+        "value": "2"
+      },
+      {
+        "name": "qaudit:telemetry:coalesce_ms",
+        "value": "1"
+      },
+      {
+        "name": "qaudit:telemetry:probe_ms",
+        "value": "28"
+      },
+      {
+        "name": "qaudit:telemetry:cbom_emit_ms",
+        "value": "2"
+      },
+      {
+        "name": "qaudit:telemetry:total_ms",
+        "value": "33"
+      },
+      {
+        "name": "qaudit:telemetry:p50_handshake_ms",
+        "value": "13"
+      },
+      {
+        "name": "qaudit:telemetry:p95_handshake_ms",
+        "value": "24"
+      },
+      {
+        "name": "qaudit:telemetry:coalesced_hits",
+        "value": "19"
+      }
+    ],
+    "distributionConstraints": {
+      "tlp": "CLEAR"
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "alg:X25519MLKEM768",
+      "type": "cryptographic-asset",
+      "name": "X25519MLKEM768",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "combiner",
+          "parameterSetIdentifier": "X25519MLKEM768",
+          "nistQuantumSecurityLevel": 3
+        }
+      }
+    },
+    {
+      "bom-ref": "alg:X25519",
+      "type": "cryptographic-asset",
+      "name": "X25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "parameterSetIdentifier": "X25519",
+          "algorithmFamily": "ECDH",
+          "ellipticCurve": "other/Curve25519",
+          "nistQuantumSecurityLevel": 0
+        }
+      }
+    },
+    {
+      "bom-ref": "alg:ML-KEM-768",
+      "type": "cryptographic-asset",
+      "name": "ML-KEM-768",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "parameterSetIdentifier": "ML-KEM-768",
+          "algorithmFamily": "ML-KEM",
+          "nistQuantumSecurityLevel": 3
+        }
+      }
+    },
+    {
+      "bom-ref": "alg:AES-128-GCM",
+      "type": "cryptographic-asset",
+      "name": "AES-128-GCM",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "AES-128-GCM",
+          "algorithmFamily": "AES",
+          "nistQuantumSecurityLevel": 1
+        }
+      }
+    },
+    {
+      "bom-ref": "alg:SHA-256",
+      "type": "cryptographic-asset",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "parameterSetIdentifier": "SHA-256",
+          "algorithmFamily": "SHA-2",
+          "nistQuantumSecurityLevel": 0
+        }
+      }
+    },
+    {
+      "bom-ref": "alg:SecP384r1MLKEM1024",
+      "type": "cryptographic-asset",
+      "name": "SecP384r1MLKEM1024",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "combiner",
+          "parameterSetIdentifier": "SecP384r1MLKEM1024",
+          "nistQuantumSecurityLevel": 5
+        }
+      }
+    },
+    {
+      "bom-ref": "alg:secp384r1",
+      "type": "cryptographic-asset",
+      "name": "secp384r1",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "parameterSetIdentifier": "secp384r1",
+          "algorithmFamily": "ECDH",
+          "ellipticCurve": "nist/P-384",
+          "nistQuantumSecurityLevel": 0
+        }
+      }
+    },
+    {
+      "bom-ref": "alg:ML-KEM-1024",
+      "type": "cryptographic-asset",
+      "name": "ML-KEM-1024",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "parameterSetIdentifier": "ML-KEM-1024",
+          "algorithmFamily": "ML-KEM",
+          "nistQuantumSecurityLevel": 5
+        }
+      }
+    },
+    {
+      "bom-ref": "alg:ML-DSA-87",
+      "type": "cryptographic-asset",
+      "name": "ML-DSA-87",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-87",
+          "algorithmFamily": "ML-DSA",
+          "nistQuantumSecurityLevel": 5
+        }
+      }
+    },
+    {
+      "bom-ref": "protocol:tls:edge.example.com:443",
+      "type": "cryptographic-asset",
+      "name": "TLS endpoint edge.example.com:443",
+      "properties": [
+        {
+          "name": "qaudit:scan:coalesced_from",
+          "value": "edge-01.example.com:443"
+        },
+        {
+          "name": "qaudit:pqc:negotiated_group",
+          "value": "X25519MLKEM768"
+        },
+        {
+          "name": "qaudit:pqc:obsolete_draft_kyber_only",
+          "value": "false"
+        },
+        {
+          "name": "qaudit:pqc:middlebox_clienthello_drop",
+          "value": "false"
+        },
+        {
+          "name": "qaudit:pqc:mlkem1024_ready",
+          "value": "true"
+        },
+        {
+          "name": "qaudit:pqc:mldsa87_ready",
+          "value": "true"
+        },
+        {
+          "name": "qaudit:pqc:hybrid_kex_negotiated",
+          "value": "true"
+        },
+        {
+          "name": "qaudit:pqc:supported_groups",
+          "value": "X25519MLKEM768,SecP384r1MLKEM1024"
+        },
+        {
+          "name": "qaudit:mtls:client_cert_requested",
+          "value": "true"
+        },
+        {
+          "name": "qaudit:mtls:client_cert_required",
+          "value": "true"
+        },
+        {
+          "name": "qaudit:mtls:acceptable_ca_dns",
+          "value": "CN=Example Root CA,O=Example"
+        },
+        {
+          "name": "qaudit:mtls:client_sig_algs",
+          "value": "ecdsa_secp256r1_sha256"
+        }
+      ],
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3",
+          "cipherSuites": [
+            {
+              "name": "TLS_AES_128_GCM_SHA256",
+              "algorithms": [
+                "alg:AES-128-GCM",
+                "alg:SHA-256"
+              ],
+              "identifiers": [
+                "0x13",
+                "0x01"
+              ]
+            }
+          ],
+          "relatedCryptographicAssets": [
+            {
+              "type": "algorithm",
+              "ref": "alg:X25519MLKEM768"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:AES-128-GCM"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "bom-ref": "protocol:tls:smtp.example.com:25",
+      "type": "cryptographic-asset",
+      "name": "TLS endpoint smtp.example.com:25",
+      "properties": [
+        {
+          "name": "qaudit:pqc:negotiated_group",
+          "value": ""
+        },
+        {
+          "name": "qaudit:pqc:obsolete_draft_kyber_only",
+          "value": "false"
+        },
+        {
+          "name": "qaudit:pqc:middlebox_clienthello_drop",
+          "value": "false"
+        },
+        {
+          "name": "qaudit:pqc:mlkem1024_ready",
+          "value": "false"
+        },
+        {
+          "name": "qaudit:pqc:mldsa87_ready",
+          "value": "false"
+        },
+        {
+          "name": "qaudit:pqc:hybrid_kex_negotiated",
+          "value": "false"
+        },
+        {
+          "name": "qaudit:transport:legacy_or_cleartext",
+          "value": "true"
+        }
+      ],
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.0"
+        }
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "alg:X25519MLKEM768",
+      "dependsOn": [
+        "alg:X25519",
+        "alg:ML-KEM-768"
+      ]
+    },
+    {
+      "ref": "alg:SecP384r1MLKEM1024",
+      "dependsOn": [
+        "alg:secp384r1",
+        "alg:ML-KEM-1024"
+      ]
+    },
+    {
+      "ref": "protocol:tls:edge.example.com:443",
+      "dependsOn": [
+        "alg:X25519MLKEM768",
+        "alg:AES-128-GCM"
+      ],
+      "provides": [
+        "alg:SecP384r1MLKEM1024",
+        "alg:ML-DSA-87"
+      ]
+    }
+  ],
+  "citations": [
+    {
+      "bom-ref": "cite:wire-prober",
+      "pointers": [
+        "/components"
+      ],
+      "timestamp": "2026-12-10T14:22:39Z",
+      "process": "qaudit-wire-prober",
+      "note": "Non-authenticating handshake observation"
+    },
+    {
+      "bom-ref": "cite:vulndb",
+      "pointers": [
+        "/vulnerabilities"
+      ],
+      "timestamp": "2026-12-10T14:22:39Z",
+      "process": "qaudit-vulndb-qdb",
+      "note": "Offline CISA KEV / EPSS / cvelistV5 / OSV correlation"
+    },
+    {
+      "bom-ref": "cite:truststore",
+      "pointers": [
+        "/components"
+      ],
+      "timestamp": "2026-12-10T14:22:39Z",
+      "process": "qaudit-trustdb",
+      "note": "CCADB v5 / Mozilla OneCRL / Chrome CRLSet simulation"
+    }
+  ]
+}

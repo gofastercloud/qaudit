@@ -37,16 +37,36 @@ func TestSiteCBOMAndEditorialGates(t *testing.T) {
 	}
 
 	for _, required := range []string{
+		`"version": "0.4.0"`,
 		`"other/Curve25519"`,
 		`"combiner"`,
 		`"alg:AES-128-GCM"`,
 		`"alg:SHA-256"`,
 		`"dependencies"`,
-		`"0x13", "0x01"`,
+		`"0x13"`,
+		`"0x01"`,
+		`"qaudit:telemetry:total_ms"`,
+		`"qaudit:telemetry:coalesced_hits"`,
+		`"qaudit:scan:coalesced_from"`,
+		`"qaudit:pqc:mlkem1024_ready"`,
+		`"qaudit:pqc:mldsa87_ready"`,
+		`"qaudit:pqc:hybrid_kex_negotiated"`,
+		`"qaudit:mtls:client_cert_requested"`,
+		`"qaudit:transport:legacy_or_cleartext"`,
 	} {
 		if !strings.Contains(cbomJSON, required) {
 			t.Errorf("homepage #cbom-json missing required CycloneDX 1.7 showcase token %s", required)
 		}
+	}
+
+	// Validate downloadable sample CBOM fixture in site/assets/sample-cbom-v040.json.
+	samplePath := filepath.Join("..", "..", "site", "assets", "sample-cbom-v040.json")
+	sampleBytes, err := os.ReadFile(samplePath)
+	if err != nil {
+		t.Fatalf("read %s: %v", samplePath, err)
+	}
+	if err := governance.ValidateCycloneDX17JSON(sampleBytes); err != nil {
+		t.Fatalf("site/assets/sample-cbom-v040.json failed ValidateCycloneDX17JSON:\n%v", err)
 	}
 
 	// 2. NFR-EDIT-06: Forbidden patterns in site/index.html.

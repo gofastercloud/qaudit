@@ -80,20 +80,12 @@
             qaudit tests live network endpoints directly to report actual negotiated encryption, quantum readiness, and cryptographic weaknesses without guesswork or intrusive agents.
           </p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="#quickstart">Quick Install</a>
-            <a
-              class="btn btn-secondary"
-              href="https://github.com/gofastercloud/qaudit"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              View on GitHub
-            </a>
+            <a class="btn btn-primary" href="#quickstart">Install v0.4.0</a>
           </div>
 
           <div class="terminal-window" aria-label="Sample qaudit terminal session">
             <div class="terminal-bar">
-              <span class="terminal-title">Live PQC Scan</span>
+              <span class="terminal-title">qaudit v0.4.0 live scan</span>
               <span class="copy">
                 <button
                   type="button"
@@ -119,7 +111,7 @@
 example.com:443         tls    https    TLS 1.3 / X25519MLKEM768    0         0      INFO
 legacy.example.com:443  tls    https    TLS 1.2 / ECDHE-RSA-AES128  3         1      HIGH
 
-Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallback</code></pre>
+Summary: 2 endpoints scanned in 29ms (p50=13ms) | 1 PQC hybrid ready | 1 classical fallback</code></pre>
             </div>
           </div>
         </div>
@@ -147,7 +139,7 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
             <article class="surface-card">
               <h3>One Standard Inventory (CBOM)</h3>
               <p>
-                Every scan emits a standard OWASP CycloneDX Cryptographic Bill of Materials in JSON or XML alongside clear terminal summaries, ready for engineering pipelines and security leadership.
+                Every scan emits a schema-validated OWASP CycloneDX 1.7.2 Cryptographic Bill of Materials in JSON or XML alongside SARIF, OpenVEX, NDJSON, and terminal summaries.
               </p>
             </article>
           </div>
@@ -158,7 +150,7 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
         <div class="container">
           <h2>Built for Speed at Scale</h2>
           <p class="section-intro">
-            qaudit sends purpose-built minimal handshakes without heavy protocol stacks, using Go concurrency to scan large fleets with a small memory footprint. All probes are non-intrusive and never authenticate or exploit targets.
+            qaudit v0.4.0 ships as a 12.57 MiB static binary (CGO_ENABLED=0, GOFIPS140=v1.0.0 compatible) that sends purpose-built minimal handshakes with two-stage equivalence-class coalescing and O(K) batch cipher enumeration.
           </p>
 
           <figure class="diagram-frame">
@@ -170,9 +162,9 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
               role="img"
               aria-labelledby="arch-title arch-desc"
             >
-              <title id="arch-title">qaudit Scanning Architecture</title>
+              <title id="arch-title">qaudit v0.4.0 Scanning Architecture</title>
               <desc id="arch-desc">
-                Three-stage pipeline from Targets (URLs, CIDRs, Target Lists) through Concurrent Minimal Handshake Probers (TLS, QUIC, DTLS, SSH, IKEv2) to Outputs (Terminal Table, CycloneDX CBOM JSON or XML, SARIF, MCP and Go Library).
+                Three-stage pipeline from Targets (URLs, CIDRs, DNS HTTPS/SVCB discovery, Two-Stage Coalescer) through Concurrent Minimal Handshake Probers (TLS, X.509, QUIC, DTLS, SSH, IKEv2, STARTTLS, DNS) to Outputs (Terminal Table, CycloneDX 1.7.2 CBOM JSON or XML, SARIF, Push CBOM, MCP and Go Library).
               </desc>
               <defs>
                 <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -183,17 +175,17 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
               <!-- Stage 1: Targets -->
               <rect x="20" y="34" width="230" height="192" rx="12" fill="#101829" stroke="#2c3e5a" stroke-width="1.5" />
               <text x="135" y="74" text-anchor="middle" fill="#38bdf8" font-family="Inter, sans-serif" font-size="14" font-weight="600">
-                1. Targets
+                1. Targets &amp; Coalescer
               </text>
               <line x1="48" y1="92" x2="222" y2="92" stroke="#1e2d45" stroke-width="1" />
               <text x="135" y="124" text-anchor="middle" fill="#f1f5f9" font-family="Inter, sans-serif" font-size="14" font-weight="500">
-                Hostnames &amp; URLs
+                URLs, IPs &amp; CIDR Ranges
               </text>
               <text x="135" y="154" text-anchor="middle" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="14">
-                IPs &amp; CIDR Ranges
+                --discover (HTTPS/SVCB)
               </text>
               <text x="135" y="184" text-anchor="middle" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="14">
-                Target Lists &amp; Stdin
+                Two-Stage Coalescing
               </text>
 
               <!-- Arrow 1 -> 2 -->
@@ -202,20 +194,20 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
               <!-- Stage 2: Probers -->
               <rect x="326" y="24" width="268" height="212" rx="12" fill="#131f35" stroke="#38bdf8" stroke-width="1.5" />
               <text x="460" y="64" text-anchor="middle" fill="#2dd4bf" font-family="Inter, sans-serif" font-size="14" font-weight="600">
-                2. Concurrent Probers
+                2. 7 Protocol Families
               </text>
               <line x1="354" y1="82" x2="566" y2="82" stroke="#223452" stroke-width="1" />
               <text x="460" y="114" text-anchor="middle" fill="#f1f5f9" font-family="Inter, sans-serif" font-size="14" font-weight="500">
                 Minimal Handshake Engine
               </text>
               <text x="460" y="146" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, monospace" font-size="13">
-                TLS  ·  QUIC  ·  DTLS
+                TLS · X.509 · QUIC · DTLS
               </text>
               <text x="460" y="176" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, monospace" font-size="13">
-                SSH  ·  IKEv2  ·  DNS
+                SSH · IKEv2 · STARTTLS · DNS
               </text>
               <text x="460" y="210" text-anchor="middle" fill="#94a3b8" font-family="Inter, sans-serif" font-size="13">
-                Non-intrusive, bounded concurrency
+                O(K) cipher enum, 1-flight check
               </text>
 
               <!-- Arrow 2 -> 3 -->
@@ -224,23 +216,63 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
               <!-- Stage 3: Outputs -->
               <rect x="670" y="34" width="230" height="192" rx="12" fill="#101829" stroke="#2c3e5a" stroke-width="1.5" />
               <text x="785" y="74" text-anchor="middle" fill="#38bdf8" font-family="Inter, sans-serif" font-size="14" font-weight="600">
-                3. Outputs
+                3. Standard Outputs
               </text>
               <line x1="698" y1="92" x2="872" y2="92" stroke="#1e2d45" stroke-width="1" />
               <text x="785" y="124" text-anchor="middle" fill="#f1f5f9" font-family="Inter, sans-serif" font-size="14" font-weight="500">
                 Terminal Summary Table
               </text>
               <text x="785" y="154" text-anchor="middle" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="14">
-                CycloneDX CBOM (JSON / XML)
+                CycloneDX 1.7.2 CBOM
               </text>
               <text x="785" y="184" text-anchor="middle" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="14">
-                SARIF, MCP &amp; Go Library
+                --push-cbom, SARIF &amp; MCP
               </text>
             </svg>
           </figure>
 
+          <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="bench-caption">
+            <table class="benchmark-table">
+              <caption id="bench-caption">Verified v0.4.0 local-lab benchmarks</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Benchmark</th>
+                  <th scope="col">Measured result</th>
+                  <th scope="col">Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Static binary footprint</th>
+                  <td class="metric-value" data-label="Measured result">12.57 MiB</td>
+                  <td data-label="Detail">Single CGO_ENABLED=0 binary, GOFIPS140=v1.0.0 compatible</td>
+                </tr>
+                <tr>
+                  <th scope="row">Zero-target short-circuit</th>
+                  <td class="metric-value" data-label="Measured result">5.37 ms</td>
+                  <td data-label="Detail">Under 50 ms budget for immediate CLI startup and exit</td>
+                </tr>
+                <tr>
+                  <th scope="row">Equivalence-class coalescing</th>
+                  <td class="metric-value" data-label="Measured result">11.29x wall speedup</td>
+                  <td data-label="Detail">377.8 ms (--no-coalesce) down to 33.5 ms (--coalesce) across 20 endpoints (19 coalesced hits, 20x probe speedup)</td>
+                </tr>
+                <tr>
+                  <th scope="row">Full 11-persona lab scan</th>
+                  <td class="metric-value" data-label="Measured result">633.7 ms</td>
+                  <td data-label="Detail">Multi-protocol scan with p50=13 ms handshake latency and 48 CBOM components</td>
+                </tr>
+                <tr>
+                  <th scope="row">Cipher enumeration</th>
+                  <td class="metric-value" data-label="Measured result">O(K) batch rejection</td>
+                  <td data-label="Detail">Up to 64 suites per ClientHello with 1-flight server preference check</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
           <p class="verification-note">
-            qaudit is continuously verified against an automated suite of real-world server configurations.
+            All probes are non-intrusive, never authenticate or exploit targets, and are continuously verified against the local multi-protocol lab.
           </p>
         </div>
       </section>
@@ -255,37 +287,37 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
             <article class="surface-card">
               <h3>Live PQC Readiness Auditing</h3>
               <p>
-                Detects hybrid and pure post-quantum key exchange, downgrade behaviour, and classical fallbacks directly from live endpoint handshakes.
+                Detects hybrid and pure post-quantum key exchange, RFC 10073 Composite ML-DSA certificates, mTLS client signature algorithms, downgrade behaviour, and classical fallbacks directly on the wire.
               </p>
             </article>
             <article class="surface-card">
-              <h3>Cryptographic Weakness Detection</h3>
+              <h3>Modern X.509 &amp; Cipher Audits</h3>
               <p>
-                Flags deprecated TLS and SSL versions, weak ciphers, certificate chain and expiry issues, and cross-endpoint key reuse.
+                Flags deprecated SSL/TLS versions, runs O(K) batch-rejection cipher enumeration (&lt;=64 suites/ClientHello) with 1-flight preference checks, and validates CA/B SC-081v3 and IEEE 2030.5/CSIP-AUS certificates.
               </p>
             </article>
             <article class="surface-card">
-              <h3>Multi-Protocol Coverage</h3>
+              <h3>All 7 Protocol Families</h3>
               <p>
-                Covers TLS, QUIC, DTLS, SSH, IKEv2, DNS cryptographic records, and database or mail STARTTLS framing in a single tool.
+                Probes TLS 1.3 + PQC + safe SSL/TLS parity, X.509, QUIC v1/v2 (Alt-Svc h3 blackhole) + fragmented DTLS 1.2/1.3, SSH (RFC 10042/9941 + Terrapin), IKEv2 (UDP/500, 4500, RFC 9329 TCP/4500, RFC 9370 ML-KEM, RFC 8784 PPK), STARTTLS/cleartext, and DNS HTTPS/SVCB.
               </p>
             </article>
             <article class="surface-card">
-              <h3>Standardised Outputs</h3>
+              <h3>CycloneDX 1.7.2 CBOM</h3>
               <p>
-                Produces OWASP CycloneDX CBOM in JSON and XML, SARIF, OpenVEX, and NDJSON, with built-in CBOM diffing for drift tracking.
+                Produces schema-validated CycloneDX 1.7.2 CBOM in JSON and XML with <code>qaudit:telemetry:*</code>, RFC 10073 <code>combiner</code> + <code>dependsOn</code>, SARIF, OpenVEX, NDJSON, and CBOM diffing.
               </p>
             </article>
             <article class="surface-card">
-              <h3>Flexible Deployment Modes</h3>
+              <h3>Stateless &amp; Flexible Modes</h3>
               <p>
-                Runs as a single static CLI binary, an embeddable Go library, a self-hosted local web UI via <code>qaudit ui</code>, a <code>qauditd</code> daemon API, or an MCP server via <code>qaudit mcp --stdio</code>.
+                Ships as a 12.57 MiB static binary with <code>--push-cbom</code>, <code>--skip-vulns</code>, <code>--discover</code> (ports 443, 8443, 9443, 4443 + DNS HTTPS/SVCB hints), auto-TTY progress bar, Go library, <code>qaudit ui</code>, <code>qauditd</code>, and <code>qaudit mcp --stdio</code>.
               </p>
             </article>
             <article class="surface-card">
               <h3>Production-Safe Guardrails</h3>
               <p>
-                Operates without authentication or exploitation, applying gentle per-IP rate limits, offline mode, and SSRF scope controls.
+                Operates without authentication or exploitation, applying two-stage equivalence-class coalescing, per-IP rate limits, offline mode, and SSRF scope controls.
               </p>
             </article>
           </div>
@@ -296,12 +328,12 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
         <div class="container">
           <h2>Quickstart &amp; Sample CBOM Output</h2>
           <p class="section-intro">
-            Install the static Go binary or download a prebuilt archive from GitHub Releases.
+            Install qaudit v0.4.0 as a single static Go binary or download a prebuilt archive from GitHub Releases.
           </p>
 
           <div class="install-box">
             <div class="code-header">
-              <span class="code-label">Install with Go</span>
+              <span class="code-label">Install v0.4.0 with Go</span>
               <span class="copy">
                 <button
                   type="button"
@@ -321,18 +353,18 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
                 <span class="tip" role="status"></span>
               </span>
             </div>
-            <pre class="code-pre" tabindex="0"><code id="install-cmd">go install github.com/gofastercloud/qaudit/cmd/qaudit@latest</code></pre>
+            <pre class="code-pre" tabindex="0"><code id="install-cmd">go install github.com/gofastercloud/qaudit/cmd/qaudit@v0.4.0</code></pre>
             <p class="install-alt">
-              Prebuilt binaries for Linux, macOS, and Windows are available on
-              <a href="https://github.com/gofastercloud/qaudit/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>.
+              Prebuilt static binaries (12.57 MiB, CGO_ENABLED=0) for Linux, macOS, and Windows are available on
+              <a href="https://github.com/gofastercloud/qaudit/releases/tag/v0.4.0" target="_blank" rel="noopener noreferrer">GitHub Releases (v0.4.0)</a>.
             </p>
           </div>
 
           <div class="tabs-block">
             <div class="tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Usage examples">
               <button type="button" role="tab" id="tab-single" aria-selected="true" focusgroupstart>Single Endpoint</button>
-              <button type="button" role="tab" id="tab-batch" aria-selected="false">Batch Target List</button>
-              <button type="button" role="tab" id="tab-cbom" aria-selected="false">CycloneDX CBOM</button>
+              <button type="button" role="tab" id="tab-batch" aria-selected="false">Discover &amp; Coalesce</button>
+              <button type="button" role="tab" id="tab-cbom" aria-selected="false">CycloneDX 1.7.2 &amp; Push</button>
               <button type="button" role="tab" id="tab-mcp" aria-selected="false">MCP &amp; Go Library</button>
             </div>
 
@@ -367,14 +399,14 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
               <div role="tabpanel" aria-labelledby="tab-batch" hidden="until-found">
                 <div class="panel-body">
                   <div class="code-header">
-                    <span class="code-label">Scan a target list concurrently</span>
+                    <span class="code-label">Discover ports (443, 8443, 9443, 4443 + DNS HTTPS/SVCB) &amp; coalesce</span>
                     <span class="copy">
                       <button
                         type="button"
                         class="copy-button"
                         command="--copy"
                         commandfor="code-batch"
-                        aria-label="Copy batch scan command"
+                        aria-label="Copy discover and coalesce scan command"
                       >
                         <svg class="icon icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                           <rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
@@ -387,14 +419,14 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
                       <span class="tip" role="status"></span>
                     </span>
                   </div>
-                  <pre class="code-pre" tabindex="0"><code id="code-batch">qaudit scan -f targets.txt --concurrency 64</code></pre>
+                  <pre class="code-pre" tabindex="0"><code id="code-batch">qaudit scan --discover -f targets.txt --coalesce --concurrency 64</code></pre>
                 </div>
               </div>
 
               <div role="tabpanel" aria-labelledby="tab-cbom" hidden="until-found">
                 <div class="panel-body">
                   <div class="code-header">
-                    <span class="code-label">Export CycloneDX CBOM in JSON or XML</span>
+                    <span class="code-label">Export CycloneDX 1.7.2 CBOM or push statelessly</span>
                     <span class="copy">
                       <button
                         type="button"
@@ -415,7 +447,8 @@ Summary: 2 endpoints scanned in 184ms | 1 PQC hybrid ready | 1 classical fallbac
                     </span>
                   </div>
                   <pre class="code-pre" tabindex="0"><code id="code-cbom">qaudit scan example.com --format cbom17 -o cbom.json
-qaudit scan example.com --format cbom-xml -o cbom.xml</code></pre>
+qaudit scan example.com --format cbom-xml -o cbom.xml
+qaudit scan -f targets.txt --skip-vulns --push-cbom https://collector.example.com/cbom</code></pre>
                 </div>
               </div>
 
@@ -467,7 +500,7 @@ for res := range scanner.ScanAll(ctx, targets) {
 
           <div class="cbom-sample">
             <div class="code-header">
-              <span class="code-label">Sample CycloneDX CBOM Output</span>
+              <span class="code-label">Sample CycloneDX 1.7.2 CBOM Output (v0.4.0)</span>
               <span class="copy">
                 <button
                   type="button"
@@ -491,20 +524,54 @@ for res := range scanner.ScanAll(ctx, targets) {
   "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:20ebc340-fd40-4387-b91c-b60a19cb5060",
+  "serialNumber": "urn:uuid:fe621646-6b28-42e0-860f-785064499c4a",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-10T05:59:44Z",
+    "timestamp": "2026-12-10T14:22:39Z",
     "tools": {
       "components": [
         {
           "type": "application",
           "author": "gofastercloud",
           "name": "qaudit",
-          "version": "0.3.1"
+          "version": "0.4.0"
         }
       ]
     },
+    "properties": [
+      {
+        "name": "qaudit:telemetry:resolve_ms",
+        "value": "2"
+      },
+      {
+        "name": "qaudit:telemetry:coalesce_ms",
+        "value": "1"
+      },
+      {
+        "name": "qaudit:telemetry:probe_ms",
+        "value": "28"
+      },
+      {
+        "name": "qaudit:telemetry:cbom_emit_ms",
+        "value": "2"
+      },
+      {
+        "name": "qaudit:telemetry:total_ms",
+        "value": "33"
+      },
+      {
+        "name": "qaudit:telemetry:p50_handshake_ms",
+        "value": "13"
+      },
+      {
+        "name": "qaudit:telemetry:p95_handshake_ms",
+        "value": "24"
+      },
+      {
+        "name": "qaudit:telemetry:coalesced_hits",
+        "value": "19"
+      }
+    ],
     "distributionConstraints": {
       "tlp": "CLEAR"
     }
@@ -581,12 +648,114 @@ for res := range scanner.ScanAll(ctx, targets) {
       }
     },
     {
-      "bom-ref": "protocol:tls:127.0.0.1:18445",
+      "bom-ref": "alg:SecP384r1MLKEM1024",
       "type": "cryptographic-asset",
-      "name": "TLS endpoint 127.0.0.1:18445",
+      "name": "SecP384r1MLKEM1024",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "combiner",
+          "parameterSetIdentifier": "SecP384r1MLKEM1024",
+          "nistQuantumSecurityLevel": 5
+        }
+      }
+    },
+    {
+      "bom-ref": "alg:secp384r1",
+      "type": "cryptographic-asset",
+      "name": "secp384r1",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "parameterSetIdentifier": "secp384r1",
+          "algorithmFamily": "ECDH",
+          "ellipticCurve": "nist/P-384",
+          "nistQuantumSecurityLevel": 0
+        }
+      }
+    },
+    {
+      "bom-ref": "alg:ML-KEM-1024",
+      "type": "cryptographic-asset",
+      "name": "ML-KEM-1024",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "parameterSetIdentifier": "ML-KEM-1024",
+          "algorithmFamily": "ML-KEM",
+          "nistQuantumSecurityLevel": 5
+        }
+      }
+    },
+    {
+      "bom-ref": "alg:ML-DSA-87",
+      "type": "cryptographic-asset",
+      "name": "ML-DSA-87",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-87",
+          "algorithmFamily": "ML-DSA",
+          "nistQuantumSecurityLevel": 5
+        }
+      }
+    },
+    {
+      "bom-ref": "protocol:tls:edge.example.com:443",
+      "type": "cryptographic-asset",
+      "name": "TLS endpoint edge.example.com:443",
       "properties": [
-        { "name": "qaudit:pqc:negotiated_group", "value": "X25519MLKEM768" },
-        { "name": "qaudit:pqc:supported_groups", "value": "X25519MLKEM768" }
+        {
+          "name": "qaudit:scan:coalesced_from",
+          "value": "edge-01.example.com:443"
+        },
+        {
+          "name": "qaudit:pqc:negotiated_group",
+          "value": "X25519MLKEM768"
+        },
+        {
+          "name": "qaudit:pqc:obsolete_draft_kyber_only",
+          "value": "false"
+        },
+        {
+          "name": "qaudit:pqc:middlebox_clienthello_drop",
+          "value": "false"
+        },
+        {
+          "name": "qaudit:pqc:mlkem1024_ready",
+          "value": "true"
+        },
+        {
+          "name": "qaudit:pqc:mldsa87_ready",
+          "value": "true"
+        },
+        {
+          "name": "qaudit:pqc:hybrid_kex_negotiated",
+          "value": "true"
+        },
+        {
+          "name": "qaudit:pqc:supported_groups",
+          "value": "X25519MLKEM768,SecP384r1MLKEM1024"
+        },
+        {
+          "name": "qaudit:mtls:client_cert_requested",
+          "value": "true"
+        },
+        {
+          "name": "qaudit:mtls:client_cert_required",
+          "value": "true"
+        },
+        {
+          "name": "qaudit:mtls:acceptable_ca_dns",
+          "value": "CN=Example Root CA,O=Example"
+        },
+        {
+          "name": "qaudit:mtls:client_sig_algs",
+          "value": "ecdsa_secp256r1_sha256"
+        }
       ],
       "cryptoProperties": {
         "assetType": "protocol",
@@ -596,14 +765,68 @@ for res := range scanner.ScanAll(ctx, targets) {
           "cipherSuites": [
             {
               "name": "TLS_AES_128_GCM_SHA256",
-              "algorithms": ["alg:AES-128-GCM", "alg:SHA-256"],
-              "identifiers": ["0x13", "0x01"]
+              "algorithms": [
+                "alg:AES-128-GCM",
+                "alg:SHA-256"
+              ],
+              "identifiers": [
+                "0x13",
+                "0x01"
+              ]
             }
           ],
           "relatedCryptographicAssets": [
-            { "type": "algorithm", "ref": "alg:X25519MLKEM768" },
-            { "type": "algorithm", "ref": "alg:AES-128-GCM" }
+            {
+              "type": "algorithm",
+              "ref": "alg:X25519MLKEM768"
+            },
+            {
+              "type": "algorithm",
+              "ref": "alg:AES-128-GCM"
+            }
           ]
+        }
+      }
+    },
+    {
+      "bom-ref": "protocol:tls:smtp.example.com:25",
+      "type": "cryptographic-asset",
+      "name": "TLS endpoint smtp.example.com:25",
+      "properties": [
+        {
+          "name": "qaudit:pqc:negotiated_group",
+          "value": ""
+        },
+        {
+          "name": "qaudit:pqc:obsolete_draft_kyber_only",
+          "value": "false"
+        },
+        {
+          "name": "qaudit:pqc:middlebox_clienthello_drop",
+          "value": "false"
+        },
+        {
+          "name": "qaudit:pqc:mlkem1024_ready",
+          "value": "false"
+        },
+        {
+          "name": "qaudit:pqc:mldsa87_ready",
+          "value": "false"
+        },
+        {
+          "name": "qaudit:pqc:hybrid_kex_negotiated",
+          "value": "false"
+        },
+        {
+          "name": "qaudit:transport:legacy_or_cleartext",
+          "value": "true"
+        }
+      ],
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.0"
         }
       }
     }
@@ -611,14 +834,64 @@ for res := range scanner.ScanAll(ctx, targets) {
   "dependencies": [
     {
       "ref": "alg:X25519MLKEM768",
-      "dependsOn": ["alg:X25519", "alg:ML-KEM-768"]
+      "dependsOn": [
+        "alg:X25519",
+        "alg:ML-KEM-768"
+      ]
     },
     {
-      "ref": "protocol:tls:127.0.0.1:18445",
-      "dependsOn": ["alg:X25519MLKEM768", "alg:AES-128-GCM"]
+      "ref": "alg:SecP384r1MLKEM1024",
+      "dependsOn": [
+        "alg:secp384r1",
+        "alg:ML-KEM-1024"
+      ]
+    },
+    {
+      "ref": "protocol:tls:edge.example.com:443",
+      "dependsOn": [
+        "alg:X25519MLKEM768",
+        "alg:AES-128-GCM"
+      ],
+      "provides": [
+        "alg:SecP384r1MLKEM1024",
+        "alg:ML-DSA-87"
+      ]
+    }
+  ],
+  "citations": [
+    {
+      "bom-ref": "cite:wire-prober",
+      "pointers": [
+        "/components"
+      ],
+      "timestamp": "2026-12-10T14:22:39Z",
+      "process": "qaudit-wire-prober",
+      "note": "Non-authenticating handshake observation"
+    },
+    {
+      "bom-ref": "cite:vulndb",
+      "pointers": [
+        "/vulnerabilities"
+      ],
+      "timestamp": "2026-12-10T14:22:39Z",
+      "process": "qaudit-vulndb-qdb",
+      "note": "Offline CISA KEV / EPSS / cvelistV5 / OSV correlation"
+    },
+    {
+      "bom-ref": "cite:truststore",
+      "pointers": [
+        "/components"
+      ],
+      "timestamp": "2026-12-10T14:22:39Z",
+      "process": "qaudit-trustdb",
+      "note": "CCADB v5 / Mozilla OneCRL / Chrome CRLSet simulation"
     }
   ]
 }</code></pre>
+            <div class="cbom-footer">
+              <span>Validated against ECMA-424 2nd Edition (CycloneDX 1.7.2) JSON schema.</span>
+              <a href="assets/sample-cbom-v040.json" download>Download sample-cbom-v040.json</a>
+            </div>
           </div>
         </div>
       </section>
@@ -627,7 +900,7 @@ for res := range scanner.ScanAll(ctx, targets) {
         <div class="container">
           <h2>Try the Local Test Lab</h2>
           <p class="section-intro">
-            Spin up 12 live TLS, QUIC, DTLS, SSH, IKEv2, and STARTTLS endpoints locally to test wire handshakes, silent-drop UDP behaviour, and CycloneDX 1.7 CBOM output. See the
+            Spin up 11 live TLS, QUIC, DTLS, SSH, IKEv2, and STARTTLS personas locally to test wire handshakes, silent-drop UDP behaviour, and CycloneDX 1.7.2 CBOM output (633.7 ms full scan, p50=13 ms, 48 CBOM components). See the
             <a
               href="https://github.com/gofastercloud/qaudit/blob/main/lab/README.md"
               target="_blank"
