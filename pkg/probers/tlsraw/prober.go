@@ -192,6 +192,10 @@ func (p *Prober) ProbeExtended(ctx context.Context, target model.Target) (*Exten
 			tx.MTLSClientCertRequired = true
 		}
 		mergeCertRequestAudit(tx, &certRes.mtlsAudit)
+	} else if tx.NegotiatedVersion == "TLS 1.3" {
+		if phaAud, err := p.ProbeTLS13PostHandshakeAuth(ctx, addr, target.StartTLS, sni); err == nil && phaAud != nil {
+			mergeCertRequestAudit(tx, phaAud)
+		}
 	}
 
 	if len(certWithSNI) > 0 {
