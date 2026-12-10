@@ -208,3 +208,87 @@ The public Go API is split across three packages:
 - `github.com/gofastercloud/qaudit/pkg/engine`: Exposes `NewScanner(cfg Config) (*Scanner, error)` and `(*Scanner).ScanTarget(ctx, target)` / `(*Scanner).ScanAll(ctx, targets)` for concurrent non-authenticating endpoint probing. Always call `defer scanner.Close()` to release worker pools and buffers.
 - `github.com/gofastercloud/qaudit/pkg/governance`: Exposes `BuildCycloneDX17(opts CBOMOptions, results...)`, `WriteCycloneDX17(w, opts, results...)`, `WriteCycloneDX17XML(w, opts, results...)`, `SummarizeCBOM(cbomJSON)`, and `DiffCBOMs(baselineJSON, currentJSON, shelfLifeYears)` for strict CycloneDX 1.7 generation, summarisation, and drift scoring.
 - `github.com/gofastercloud/qaudit/pkg/model`: Defines `Target`, `ScanResult`, `Finding`, `ProtocolTranscript`, and `BuildCycloneDX`.
+
+## 8. Security tooling integrations
+
+Standalone adapters in `integrations/` connect `qaudit` to network scanners and web proxies without modifying core Go packages.
+
+### Nmap NSE (`integrations/nmap/qaudit.nse`)
+
+Queries a local `qauditd` UNIX domain socket (`/run/qaudit.sock`) over JSON-RPC 2.0 or falls back to `qaudit scan --format json` for each matching open port.
+
+Usage:
+
+```sh
+nmap -sV -p 22,443,500,8443 --script integrations/nmap/qaudit.nse <target>
+```
+
+Script arguments:
+
+| Argument | Default | Description |
+| --- | --- | --- |
+| `qaudit.sock` | `/run/qaudit.sock` | Path to the `qauditd` JSON-RPC UNIX socket |
+| `qaudit.bin` | `qaudit` | Path to the `qaudit` CLI binary for fallback scans |
+| `qaudit.offline` | `"false"` | Set to `"true"` to pass `offline=true` in JSON-RPC or `--offline` to the CLI |
+
+Sample output:
+
+```text
+PORT    STATE SERVICE
+443/tcp open  https
+| qaudit:
+|   Target: 192.0.2.10:443 (tls)
+|   Handshake: TLS 1.3 | Cipher: TLS_AES_256_GCM_SHA384 | Group: X25519MLKEM768
+|   PQC Readiness: groups=[X25519MLKEM768] pure_mlkem=[] mldsa_sigs=[]
+|   CISA KEV & Vulnerabilities: none
+|_  Summary: findings=0 max_severity=INFO kev=0
+```
+
+### Metasploit External Module (`integrations/metasploit/qaudit_compliance.go`)
+
+Standalone Metasploit External JSON-RPC 2.0 auxiliary module backed by `pkg/engine`. It performs strictly read-only cryptographic handshakes and never attempts authentication or exploitation.
+
+Build the binary:
+
+```sh
+make msf
+```
+
+Capabilities:
+
+- `describe`: returns module metadata, supported transports, and option definitions.
+- `check`: verifies target reachability and basic cryptographic posture.
+- `run`: executes a full non-exploitative posture scan and emits structured findings.
+
+Module options:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `RHOSTS` | `""` | Target host(s), CIDR, or hostname to probe (required) |
+| `RPORT` | `443` | Target network port to probe (required) |
+| `TRANSPORT` | `auto` | Transport protocol hint: `auto`, `tls`, `quic`, `dtls`, `ssh`, or `ikev2` |
+| `TIMEOUT` | `3` | Per-probe network timeout in seconds |
+| `GENTLE` | `false` | Throttle per-IP concurrency to 2 connections |
+| `OFFLINE` | `true` | Disable live DNS fallback enrichment |
+
+### Burp Suite Montoya Extension (`integrations/burpsuite/`)
+
+Isolated Java 21 Gradle project targeting `net.portswigger.burp.extensions:montoya-api:2025.8`. Its build is decoupled from the core Go build and release pipeline and lives entirely inside `integrations/burpsuite/`.
+
+Build the extension JAR:
+
+```sh
+gradle -p integrations/burpsuite jar
+```
+
+Configuration properties and environment variables:
+
+| System property | Environment variable | Default | Description |
+| --- | --- | --- | --- |
+| `qaudit.http.url` | `QAUDITD_URL` | `http://127.0.0.1:8080` | Base URL for the `qauditd` HTTP REST API (`/api/v1/scans`) |
+| `qaudit.sock` | `QAUDIT_SOCK` | `/run/qaudit.sock` | Path to the `qauditd` JSON-RPC UNIX socket |
+
+Behaviour:
+
+- Registers a passive scan check that evaluates host TLS and PQC posture via `qauditd` when inspecting HTTP traffic.
+- Registers a context-menu action to trigger an on-demand `qauditd` scan for the selected host.
