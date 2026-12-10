@@ -21,10 +21,17 @@ func TestDefaultDiscoverPortsExcludesWireGuard(t *testing.T) {
 	if len(DefaultDiscoverPorts) == 0 {
 		t.Fatal("DefaultDiscoverPorts must not be empty")
 	}
+	foundLDAP := false
 	for _, p := range DefaultDiscoverPorts {
 		if p.Port == 51820 {
 			t.Fatalf("DefaultDiscoverPorts must NEVER include WireGuard UDP/51820: %+v", p)
 		}
+		if p.Port == 389 && p.Transport == model.TransportTLS && p.StartTLS == "ldap" && p.Hint == "ldap" {
+			foundLDAP = true
+		}
+	}
+	if !foundLDAP {
+		t.Fatal("DefaultDiscoverPorts must include TCP/389 LDAP StartTLS")
 	}
 }
 
@@ -151,8 +158,25 @@ func TestDiscoverServicesMockTCPAndUDP(t *testing.T) {
 		}
 	}()
 
+	// 6b. Mock TCP LDAP StartTLS server
+	ldapLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ldapLn.Close()
+	go func() {
+		for {
+			c, err := ldapLn.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+
 	sshPort := uint16(sshLn.Addr().(*net.TCPAddr).Port)
 	smtpPort := uint16(smtpLn.Addr().(*net.TCPAddr).Port)
+	ldapPort := uint16(ldapLn.Addr().(*net.TCPAddr).Port)
 	vpnPort := uint16(vpnLn.Addr().(*net.TCPAddr).Port)
 	ikePort := uint16(ikePC.LocalAddr().(*net.UDPAddr).Port)
 	dtlsPort := uint16(dtlsPC.LocalAddr().(*net.UDPAddr).Port)
@@ -165,6 +189,7 @@ func TestDiscoverServicesMockTCPAndUDP(t *testing.T) {
 			{Port: vpnPort, Transport: model.TransportTLS},
 			{Port: closedPort, Transport: model.TransportTLS},
 			{Port: smtpPort, Transport: model.TransportTLS, StartTLS: "smtp"},
+			{Port: ldapPort, Transport: model.TransportTLS, StartTLS: "ldap", Hint: "ldap"},
 			{Port: sshPort, Transport: model.TransportSSH},
 			{Port: ikePort, Transport: model.TransportIKEv2},
 			{Port: dtlsPort, Transport: model.TransportDTLS},
@@ -173,8 +198,8 @@ func TestDiscoverServicesMockTCPAndUDP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DiscoverServices failed: %v", err)
 	}
-	if len(targets) != 5 {
-		t.Fatalf("expected 5 discovered targets, got %d: %+v", len(targets), targets)
+	if len(targets) != 6 {
+		t.Fatalf("expected 6 discovered targets, got %d: %+v", len(targets), targets)
 	}
 
 	byPort := make(map[uint16]model.Target, len(targets))
@@ -193,6 +218,9 @@ func TestDiscoverServicesMockTCPAndUDP(t *testing.T) {
 	}
 	if byPort[smtpPort].StartTLS != "smtp" || byPort[smtpPort].Tags["discovered_hint"] != "smtp" {
 		t.Fatalf("unexpected SMTP target: %+v", byPort[smtpPort])
+	}
+	if byPort[ldapPort].Transport != model.TransportTLS || byPort[ldapPort].StartTLS != "ldap" || byPort[ldapPort].Tags["discovered_hint"] != "ldap" {
+		t.Fatalf("unexpected LDAP target: %+v", byPort[ldapPort])
 	}
 	if byPort[vpnPort].Tags["discovered_hint"] != "vpn-ssl:Cisco AnyConnect" {
 		t.Fatalf("unexpected SSL-VPN target: %+v", byPort[vpnPort])

@@ -63,6 +63,7 @@ var DefaultDiscoverPorts = []DiscoverPort{
 	{Port: 27017, Transport: model.TransportTLS, Hint: "mongodb"},
 	{Port: 25, Transport: model.TransportTLS, StartTLS: "smtp", Hint: "smtp"},
 	{Port: 587, Transport: model.TransportTLS, StartTLS: "smtp", Hint: "smtp"},
+	{Port: 389, Transport: model.TransportTLS, StartTLS: "ldap", Hint: "ldap"},
 	// UDP
 	{Port: 443, Transport: model.TransportQUIC, Hint: "quic"},
 	{Port: 500, Transport: model.TransportIKEv2, Hint: "vpn-ikev2"},
