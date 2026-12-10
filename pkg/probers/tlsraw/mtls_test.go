@@ -363,3 +363,61 @@ func TestLiveLoopbackMTLS_TLS12AndTLS13(t *testing.T) {
 		})
 	}
 }
+
+func TestProbeTLS13PostHandshakeAuth_NegativeControl(t *testing.T) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "no-pha.local"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		MinVersion:       tls.VersionTLS13,
+		MaxVersion:       tls.VersionTLS13,
+		ClientAuth:       tls.NoClientCert,
+		Certificates:     []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: priv}},
+		CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				fips140.WithoutEnforcement(func() {
+					_ = conn.(*tls.Conn).Handshake()
+				})
+			}(c)
+		}
+	}()
+
+	dialer, err := transport.NewUltraFastDialer(transport.DefaultDialOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	prober := NewProber(dialer, ProbeOptions{Timeout: 500 * time.Millisecond})
+	aud, err := prober.ProbeTLS13PostHandshakeAuth(context.Background(), ln.Addr().String(), "", "no-pha.local")
+	if err != nil {
+		t.Fatalf("ProbeTLS13PostHandshakeAuth: %v", err)
+	}
+	if aud != nil {
+		t.Fatalf("expected nil CertificateRequestAudit for NoClientCert server, got %+v", aud)
+	}
+}

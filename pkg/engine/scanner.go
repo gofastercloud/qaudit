@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -587,8 +588,12 @@ func percentileMs(durs []int64, pct int) int64 {
 }
 
 func checkAltSvcBlackhole(ctx context.Context, dialer transport.Dialer, target model.Target, ttx *model.TLSTranscript, timeout time.Duration) {
-	if ttx == nil || len(ttx.EdgeHeaders) == 0 {
+	if ttx == nil {
 		return
+	}
+	host := target.IP
+	if host == "" {
+		host = target.FQDN
 	}
 	var h3Ports []uint16
 	for _, hdr := range ttx.EdgeHeaders {
@@ -599,12 +604,17 @@ func checkAltSvcBlackhole(ctx context.Context, dialer transport.Dialer, target m
 		val := strings.TrimSpace(hdr[len("alt-svc:"):])
 		h3Ports = append(h3Ports, httpdowngrade.ParseAltSvcH3Ports(val)...)
 	}
+	if len(h3Ports) == 0 && ttx.NegotiatedVersion != "" && (ttx.ALPN == "http/1.1" || ttx.ALPN == "h2" || target.Tags["http_probe"] == "true") {
+		httpsURL := fmt.Sprintf("https://%s", net.JoinHostPort(host, fmt.Sprintf("%d", target.Port)))
+		if httpRes, err := httpdowngrade.ProbeHTTPS(ctx, httpsURL, "", min(timeout, time.Second)); err == nil && httpRes != nil {
+			if httpRes.AltSvcHeader != "" {
+				ttx.EdgeHeaders = append(ttx.EdgeHeaders, "Alt-Svc: "+httpRes.AltSvcHeader)
+				h3Ports = append(h3Ports, httpRes.AltSvcH3Ports...)
+			}
+		}
+	}
 	if len(h3Ports) == 0 {
 		return
-	}
-	host := target.IP
-	if host == "" {
-		host = target.FQDN
 	}
 	auditRes := &httpdowngrade.AuditResult{
 		AltSvcHasH3:   true,
