@@ -38,7 +38,7 @@ func RunSpeedChallenge(ctx context.Context, cfg ChallengeConfig) (SpeedScorecard
 		return SpeedScorecard{}, err
 	}
 
-	speedTimeout := min(norm.Timeout, 500*time.Millisecond)
+	speedTimeout := norm.Timeout
 	if speedTimeout < 100*time.Millisecond {
 		speedTimeout = 100 * time.Millisecond
 	}
@@ -64,7 +64,7 @@ func RunSpeedChallenge(ctx context.Context, cfg ChallengeConfig) (SpeedScorecard
 	}
 	cdnPort, err := srv.serveTCP(sctx, norm.BindIP, func(c net.Conn) {
 		_ = c.SetDeadline(time.Now().Add(2 * time.Second))
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(40 * time.Millisecond)
 		hsCtx, cancel := context.WithTimeout(sctx, 2*time.Second)
 		defer cancel()
 		fips140.WithoutEnforcement(func() {

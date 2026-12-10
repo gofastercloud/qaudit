@@ -19,6 +19,8 @@ import (
 	"time"
 )
 
+const maxPHAHandshakeBuf = 64 * 1024
+
 // ProbeTLS13PostHandshakeAuth performs a lightweight TLS 1.3 handshake
 // advertising the post_handshake_auth (0x0031) extension and listens briefly
 // after ClientFinished for an encrypted post-handshake CertificateRequest.
@@ -168,6 +170,9 @@ func (p *Prober) ProbeTLS13PostHandshakeAuth(ctx context.Context, addr, startTLS
 		if innerType != 0x16 {
 			continue
 		}
+		if len(hsBuf)+len(plain) > maxPHAHandshakeBuf {
+			return nil, ErrTruncatedRecord
+		}
 		hsBuf = append(hsBuf, plain...)
 		for len(hsBuf) >= 4 {
 			mLen := int(hsBuf[1])<<16 | int(hsBuf[2])<<8 | int(hsBuf[3])
@@ -247,6 +252,9 @@ func (p *Prober) ProbeTLS13PostHandshakeAuth(ctx context.Context, addr, startTLS
 		sAppSeq++
 		if innerType != 0x16 {
 			continue
+		}
+		if len(appHSBuf)+len(plain) > maxPHAHandshakeBuf {
+			return nil, nil
 		}
 		appHSBuf = append(appHSBuf, plain...)
 		for len(appHSBuf) >= 4 {
@@ -348,6 +356,9 @@ func readTLSPlainHandshakeMsg(conn net.Conn, wantType byte) ([]byte, error) {
 		}
 		if recType != 0x16 {
 			continue
+		}
+		if len(buf)+len(payload) > maxPHAHandshakeBuf {
+			return nil, ErrTruncatedRecord
 		}
 		buf = append(buf, payload...)
 		if len(buf) >= 4 {

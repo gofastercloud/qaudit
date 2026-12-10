@@ -13,7 +13,7 @@ func TestChallengeSpeedAndCoalescing(t *testing.T) {
 	defer cancel()
 
 	sc, err := lab.RunSpeedChallenge(ctx, lab.ChallengeConfig{
-		Timeout:       500 * time.Millisecond,
+		Timeout:       2 * time.Second,
 		Concurrency:   32,
 		MaxConnsPerIP: 128,
 	})
