@@ -128,18 +128,24 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "algorithm", Ref: cipherAlgRef})
 				dependsOn = appendUnique(dependsOn, cipherAlgRef)
 				algs := []cdx.BOMReference{cdx.BOMReference(cipherAlgRef)}
-				ids := []string{fmt.Sprintf("0x%04X", t.NegotiatedCipherID)}
-				cipherSuites = append(cipherSuites, cdx.CipherSuite{
-					Name:        t.NegotiatedCipher,
-					Algorithms:  &algs,
-					Identifiers: &ids,
-				})
+				if hashAlgName := extractCipherHashAlgorithm(t.NegotiatedCipher); hashAlgName != "" {
+					hashAlgRef := addAlgorithmComponent(addComponent, hashAlgName, cdx.CryptoPrimitiveHash)
+					algs = append(algs, cdx.BOMReference(hashAlgRef))
+				}
+				suite := cdx.CipherSuite{
+					Name:       t.NegotiatedCipher,
+					Algorithms: &algs,
+				}
+				if ids := cipherSuiteOctets(t.NegotiatedCipherID, t.NegotiatedCipher); len(ids) > 0 {
+					suite.Identifiers = &ids
+				}
+				cipherSuites = append(cipherSuites, suite)
 			}
 			if t.CSIPAUSTLSCCM8Supported && t.NegotiatedCipherID != 0xC0AE {
 				ccm8AlgRef := addAlgorithmComponent(addComponent, "AES-128-CCM-8", cdx.CryptoPrimitiveAE)
 				provides = appendUnique(provides, ccm8AlgRef)
 				algs := []cdx.BOMReference{cdx.BOMReference(ccm8AlgRef)}
-				ids := []string{"0xC0AE"}
+				ids := []string{"0xC0", "0xAE"}
 				cipherSuites = append(cipherSuites, cdx.CipherSuite{
 					Name:        "TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8",
 					Algorithms:  &algs,
@@ -202,7 +208,7 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 
 			protoProps := &cdx.CryptoProtocolProperties{
 				Type:    cdx.CryptoProtocolTypeTLS,
-				Version: t.NegotiatedVersion,
+				Version: normalizeProtocolVersion(t.NegotiatedVersion),
 			}
 			if len(cipherSuites) > 0 {
 				protoProps.CipherSuites = &cipherSuites
@@ -298,10 +304,18 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "algorithm", Ref: cipherAlgRef})
 				dependsOn = appendUnique(dependsOn, cipherAlgRef)
 				algs := []cdx.BOMReference{cdx.BOMReference(cipherAlgRef)}
-				cipherSuites = append(cipherSuites, cdx.CipherSuite{
+				if hashAlgName := extractCipherHashAlgorithm(q.NegotiatedCipher); hashAlgName != "" {
+					hashAlgRef := addAlgorithmComponent(addComponent, hashAlgName, cdx.CryptoPrimitiveHash)
+					algs = append(algs, cdx.BOMReference(hashAlgRef))
+				}
+				suite := cdx.CipherSuite{
 					Name:       q.NegotiatedCipher,
 					Algorithms: &algs,
-				})
+				}
+				if ids := cipherSuiteOctets(0, q.NegotiatedCipher); len(ids) > 0 {
+					suite.Identifiers = &ids
+				}
+				cipherSuites = append(cipherSuites, suite)
 			}
 			for _, g := range q.PQCSupportedGroups {
 				if g == "" {
@@ -359,10 +373,18 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				activeRefs = append(activeRefs, cdx.RelatedCryptographicAsset{Type: "algorithm", Ref: cipherAlgRef})
 				dependsOn = appendUnique(dependsOn, cipherAlgRef)
 				algs := []cdx.BOMReference{cdx.BOMReference(cipherAlgRef)}
-				cipherSuites = append(cipherSuites, cdx.CipherSuite{
+				if hashAlgName := extractCipherHashAlgorithm(d.NegotiatedCipher); hashAlgName != "" {
+					hashAlgRef := addAlgorithmComponent(addComponent, hashAlgName, cdx.CryptoPrimitiveHash)
+					algs = append(algs, cdx.BOMReference(hashAlgRef))
+				}
+				suite := cdx.CipherSuite{
 					Name:       d.NegotiatedCipher,
 					Algorithms: &algs,
-				})
+				}
+				if ids := cipherSuiteOctets(0, d.NegotiatedCipher); len(ids) > 0 {
+					suite.Identifiers = &ids
+				}
+				cipherSuites = append(cipherSuites, suite)
 			}
 			for i, cert := range d.Certificates {
 				certRef := addCertComponents(addComponent, targetLabel, cert)
@@ -374,7 +396,7 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 
 			protoProps := &cdx.CryptoProtocolProperties{
 				Type:    cdx.CryptoProtocolTypeDTLS,
-				Version: d.NegotiatedVersion,
+				Version: normalizeProtocolVersion(d.NegotiatedVersion),
 			}
 			if len(cipherSuites) > 0 {
 				protoProps.CipherSuites = &cipherSuites
@@ -618,9 +640,10 @@ type hybridSpec struct {
 }
 
 var rfc10024Hybrids = map[string]hybridSpec{
-	"X25519MLKEM768":    {classical: "X25519", pqc: "ML-KEM-768", qLevel: 3},
-	"SECP256R1MLKEM768": {classical: "secp256r1", pqc: "ML-KEM-768", qLevel: 3},
-	"SECP384R1MLKEM1024": {classical: "secp384r1", pqc: "ML-KEM-1024", qLevel: 5},
+	"X25519MLKEM768":        {classical: "X25519", pqc: "ML-KEM-768", qLevel: 3},
+	"SECP256R1MLKEM768":     {classical: "secp256r1", pqc: "ML-KEM-768", qLevel: 3},
+	"SECP384R1MLKEM1024":    {classical: "secp384r1", pqc: "ML-KEM-1024", qLevel: 5},
+	"MLKEM768X25519-SHA256": {classical: "X25519", pqc: "ML-KEM-768", qLevel: 3},
 }
 
 func addAlgorithmTree(
@@ -813,12 +836,17 @@ func extractCipherAlgorithm(cipherSuite string) (string, cdx.CryptoPrimitive) {
 	}
 }
 
-// InferAlgorithmFamily maps an algorithm or parameter set identifier to a CycloneDX 1.7 algorithmFamily.
+// InferAlgorithmFamily maps an algorithm or parameter set identifier to a CycloneDX 1.7
+// cryptography-defs.schema.json#/definitions/algorithmFamiliesEnum value, or "" when
+// no registry family applies.
 func InferAlgorithmFamily(name string) string {
-	u := strings.ToUpper(name)
+	u := strings.ToUpper(strings.TrimSpace(name))
+	if isHybridKEMName(u) {
+		return ""
+	}
 	switch {
-	case strings.Contains(u, "X25519MLKEM"), strings.Contains(u, "SECP256R1MLKEM"), strings.Contains(u, "SECP384R1MLKEM"):
-		return "Hybrid-KEM"
+	case strings.Contains(u, "SNTRUP"), strings.Contains(u, "KYBER"):
+		return ""
 	case strings.Contains(u, "MLKEM"), strings.Contains(u, "ML-KEM"):
 		return "ML-KEM"
 	case strings.Contains(u, "MLDSA"), strings.Contains(u, "ML-DSA"):
@@ -829,26 +857,55 @@ func InferAlgorithmFamily(name string) string {
 		return "ECDSA"
 	case strings.Contains(u, "ED25519"), strings.Contains(u, "ED448"), strings.Contains(u, "EDDSA"):
 		return "EdDSA"
-	case strings.Contains(u, "X25519"), strings.Contains(u, "X448"), strings.Contains(u, "SECP"), strings.Contains(u, "P-256"), strings.Contains(u, "P-384"), strings.Contains(u, "P-521"), strings.Contains(u, "ECDH"):
+	case strings.Contains(u, "X25519"), strings.Contains(u, "X448"), strings.Contains(u, "SECP"),
+		strings.Contains(u, "P-256"), strings.Contains(u, "P-384"), strings.Contains(u, "P-521"), strings.Contains(u, "ECDH"):
 		return "ECDH"
 	case strings.Contains(u, "RSA"):
-		return "RSA"
-	case strings.Contains(u, "FFDHE"), strings.Contains(u, "DH"):
-		return "DH"
+		switch {
+		case strings.Contains(u, "PSS"):
+			return "RSASSA-PSS"
+		case strings.Contains(u, "OAEP"):
+			return "RSAES-OAEP"
+		case strings.Contains(u, "PKCS1"), strings.Contains(u, "WITHRSA"):
+			return "RSASSA-PKCS1"
+		default:
+			return ""
+		}
+	case strings.Contains(u, "FFDHE"), strings.Contains(u, "MODP"), strings.Contains(u, "DH"):
+		return "FFDH"
 	case strings.Contains(u, "AES"):
 		return "AES"
 	case strings.Contains(u, "CHACHA20"):
 		return "ChaCha20"
-	case strings.Contains(u, "SNTRUP"):
-		return "NTRU-Prime"
-	case strings.Contains(u, "KYBER"):
-		return "Kyber"
+	case strings.Contains(u, "3DES"):
+		return "3DES"
+	case strings.Contains(u, "RC4"):
+		return "RC4"
+	case strings.Contains(u, "SHA-256"), strings.Contains(u, "SHA256"),
+		strings.Contains(u, "SHA-384"), strings.Contains(u, "SHA384"),
+		strings.Contains(u, "SHA-512"), strings.Contains(u, "SHA512"),
+		strings.Contains(u, "SHA-224"), strings.Contains(u, "SHA224"):
+		return "SHA-2"
+	case strings.Contains(u, "SHA-1"), strings.Contains(u, "SHA1"):
+		return "SHA-1"
 	default:
 		return ""
 	}
 }
 
-// ClosedEllipticCurveEnum maps an algorithm or curve identifier to a CycloneDX 1.7 closed ellipticCurve enum.
+func isHybridKEMName(upper string) bool {
+	if _, ok := rfc10024Hybrids[upper]; ok {
+		return true
+	}
+	hasMLKEM := strings.Contains(upper, "MLKEM") || strings.Contains(upper, "ML-KEM")
+	hasClassical := strings.Contains(upper, "X25519") || strings.Contains(upper, "X448") ||
+		strings.Contains(upper, "SECP256R1") || strings.Contains(upper, "SECP384R1") ||
+		strings.Contains(upper, "P256") || strings.Contains(upper, "P384")
+	return hasMLKEM && hasClassical
+}
+
+// ClosedEllipticCurveEnum maps an algorithm or curve identifier to a CycloneDX 1.7
+// cryptography-defs.schema.json#/definitions/ellipticCurvesEnum namespace/name identifier.
 func ClosedEllipticCurveEnum(name string) string {
 	u := strings.ToUpper(name)
 	if strings.Contains(u, "MLKEM") || strings.Contains(u, "ML-KEM") {
@@ -856,17 +913,92 @@ func ClosedEllipticCurveEnum(name string) string {
 	}
 	switch {
 	case strings.Contains(u, "SECP256R1"), strings.Contains(u, "P-256"), strings.Contains(u, "P256"):
-		return "NIST P-256"
+		return "nist/P-256"
 	case strings.Contains(u, "SECP384R1"), strings.Contains(u, "P-384"), strings.Contains(u, "P384"):
-		return "NIST P-384"
+		return "nist/P-384"
 	case strings.Contains(u, "SECP521R1"), strings.Contains(u, "P-521"), strings.Contains(u, "P521"):
-		return "NIST P-521"
-	case strings.Contains(u, "X25519"), strings.Contains(u, "ED25519"), strings.Contains(u, "CURVE25519"):
-		return "Curve25519"
-	case strings.Contains(u, "X448"), strings.Contains(u, "ED448"), strings.Contains(u, "CURVE448"):
-		return "Curve448"
+		return "nist/P-521"
+	case strings.Contains(u, "ED25519"):
+		return "other/Ed25519"
+	case strings.Contains(u, "X25519"), strings.Contains(u, "CURVE25519"):
+		return "other/Curve25519"
+	case strings.Contains(u, "ED448"):
+		return "other/Ed448"
+	case strings.Contains(u, "X448"), strings.Contains(u, "CURVE448"):
+		return "other/Curve448"
 	default:
 		return ""
+	}
+}
+
+func normalizeProtocolVersion(v string) string {
+	v = strings.TrimSpace(v)
+	for _, prefix := range []string{"TLS ", "TLSv", "DTLS ", "DTLSv"} {
+		if strings.HasPrefix(v, prefix) {
+			return strings.TrimSpace(strings.TrimPrefix(v, prefix))
+		}
+	}
+	return v
+}
+
+func extractCipherHashAlgorithm(cipherSuite string) string {
+	u := strings.ToUpper(strings.TrimSpace(cipherSuite))
+	switch {
+	case strings.HasSuffix(u, "_SHA384"), strings.HasSuffix(u, "-SHA384"):
+		return "SHA-384"
+	case strings.HasSuffix(u, "_SHA256"), strings.HasSuffix(u, "-SHA256"):
+		return "SHA-256"
+	case strings.HasSuffix(u, "_SHA512"), strings.HasSuffix(u, "-SHA512"):
+		return "SHA-512"
+	case strings.HasSuffix(u, "_SHA"), strings.HasSuffix(u, "-SHA"),
+		strings.HasSuffix(u, "_SHA1"), strings.HasSuffix(u, "-SHA1"):
+		return "SHA-1"
+	default:
+		return ""
+	}
+}
+
+var ianaCipherSuiteIDs = map[string]uint16{
+	"TLS_AES_128_GCM_SHA256":                        0x1301,
+	"TLS_AES_256_GCM_SHA384":                        0x1302,
+	"TLS_CHACHA20_POLY1305_SHA256":                  0x1303,
+	"TLS_AES_128_CCM_SHA256":                        0x1304,
+	"TLS_AES_128_CCM_8_SHA256":                      0x1305,
+	"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256":       0xC02B,
+	"TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384":       0xC02C,
+	"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256":         0xC02F,
+	"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384":         0xC030,
+	"TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256": 0xCCA9,
+	"TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256":   0xCCA8,
+	"TLS_ECDHE_ECDSA_WITH_AES_128_CCM":              0xC0AC,
+	"TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8":            0xC0AE,
+	"TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256":       0xC023,
+	"TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384":       0xC024,
+	"TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA":          0xC009,
+	"TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA":          0xC00A,
+	"TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256":         0xC027,
+	"TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA":            0xC013,
+	"TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA":            0xC014,
+	"TLS_RSA_WITH_AES_128_GCM_SHA256":               0x009C,
+	"TLS_RSA_WITH_AES_256_GCM_SHA384":               0x009D,
+	"TLS_RSA_WITH_AES_128_CBC_SHA256":               0x003C,
+	"TLS_RSA_WITH_AES_128_CBC_SHA":                  0x002F,
+	"TLS_RSA_WITH_AES_256_CBC_SHA":                  0x0035,
+	"TLS_RSA_WITH_3DES_EDE_CBC_SHA":                 0x000A,
+}
+
+func cipherSuiteOctets(id uint16, name string) []string {
+	if id == 0 && name != "" {
+		if mapped, ok := ianaCipherSuiteIDs[strings.ToUpper(strings.TrimSpace(name))]; ok {
+			id = mapped
+		}
+	}
+	if id == 0 {
+		return nil
+	}
+	return []string{
+		fmt.Sprintf("0x%02X", byte(id>>8)),
+		fmt.Sprintf("0x%02X", byte(id)),
 	}
 }
 
