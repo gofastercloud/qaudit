@@ -1,29 +1,43 @@
 // Package httpdowngrade performs single non-crawling HEAD checks for HSTS,
-// Alt-Svc h3 coherence, experimental Require-PQ-Auth, HTTP->HTTPS redirects,
-// and physical edge PoP header harvesting.
+// Alt-Svc h3 coherence and UDP QUIC blackhole cross-checking, experimental
+// Require-PQ-Auth, HTTP->HTTPS redirects, and physical edge PoP header harvesting.
 package httpdowngrade
 
 import (
 	"context"
 	"crypto/tls"
+	"net"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/gofastercloud/qaudit/pkg/model"
+	"github.com/gofastercloud/qaudit/pkg/probers/quicdtls"
+	"github.com/gofastercloud/qaudit/pkg/transport"
 )
+
+// RuleQUICBlackhole is the finding rule ID emitted when an HTTP endpoint
+// advertises Alt-Svc h3 but UDP QUIC probing is silently blackholed.
+const RuleQUICBlackhole = "QAUDIT-QUIC-BLACKHOLE-001"
 
 // AuditResult summarizes transport-layer HTTP security header hygiene.
 type AuditResult struct {
-	HTTPRedirectsToHTTPS bool     `json:"http_redirects_to_https"`
-	HSTSHeader           string   `json:"hsts_header,omitempty"`
-	HSTSMaxAge           int64    `json:"hsts_max_age,omitempty"`
-	HSTSIncludeSub       bool     `json:"hsts_include_subdomains"`
-	HSTSPreload          bool     `json:"hsts_preload"`
-	AltSvcHeader         string   `json:"alt_svc_header,omitempty"`
-	AltSvcHasH3          bool     `json:"alt_svc_has_h3"`
-	RequirePQAuth        string   `json:"require_pq_auth,omitempty"`
-	EdgeHeaders          []string `json:"edge_headers,omitempty"`
-	Findings             []string `json:"findings,omitempty"`
+	HTTPRedirectsToHTTPS  bool     `json:"http_redirects_to_https"`
+	HSTSHeader            string   `json:"hsts_header,omitempty"`
+	HSTSMaxAge            int64    `json:"hsts_max_age,omitempty"`
+	HSTSIncludeSub        bool     `json:"hsts_include_subdomains"`
+	HSTSPreload           bool     `json:"hsts_preload"`
+	AltSvcHeader          string   `json:"alt_svc_header,omitempty"`
+	AltSvcHasH3           bool     `json:"alt_svc_has_h3"`
+	AltSvcH3Port          uint16   `json:"alt_svc_h3_port,omitempty"`
+	AltSvcH3Ports         []uint16 `json:"alt_svc_h3_ports,omitempty"`
+	QUICBlackholeDetected bool     `json:"quic_blackhole_detected,omitempty"`
+	RequirePQAuth         string   `json:"require_pq_auth,omitempty"`
+	EdgeHeaders           []string `json:"edge_headers,omitempty"`
+	Findings              []string `json:"findings,omitempty"`
 }
 
 // ProbeHTTPS performs a single HEAD / request against httpsURL without crawling
@@ -64,8 +78,10 @@ func ProbeHTTPS(ctx context.Context, httpsURL, httpURL string, timeout time.Dura
 	}
 
 	res.AltSvcHeader = resp.Header.Get("Alt-Svc")
-	if strings.Contains(strings.ToLower(res.AltSvcHeader), "h3=") {
+	res.AltSvcH3Ports = ParseAltSvcH3Ports(res.AltSvcHeader)
+	if len(res.AltSvcH3Ports) > 0 {
 		res.AltSvcHasH3 = true
+		res.AltSvcH3Port = res.AltSvcH3Ports[0]
 	}
 	res.RequirePQAuth = resp.Header.Get("Require-PQ-Auth")
 
@@ -92,6 +108,91 @@ func ProbeHTTPS(ctx context.Context, httpsURL, httpURL string, timeout time.Dura
 	}
 
 	return res, nil
+}
+
+// ProbeHTTPSWithQUICCrossCheck runs ProbeHTTPS and cross-checks any advertised
+// Alt-Svc h3 UDP port for silent QUIC blackholing (QAUDIT-QUIC-BLACKHOLE-001).
+func ProbeHTTPSWithQUICCrossCheck(ctx context.Context, dialer transport.Dialer, httpsURL, httpURL string, timeout time.Duration) (*AuditResult, error) {
+	res, err := ProbeHTTPS(ctx, httpsURL, httpURL, timeout)
+	if err != nil {
+		return res, err
+	}
+	u, perr := url.Parse(httpsURL)
+	if perr == nil && u.Hostname() != "" {
+		_ = CheckAltSvcQUICBlackhole(ctx, dialer, u.Hostname(), res, timeout)
+	}
+	return res, nil
+}
+
+// CheckAltSvcQUICBlackhole probes UDP QUIC on res.AltSvcH3Port and marks
+// QUICBlackholeDetected plus RuleQUICBlackhole when no QUIC response is received.
+func CheckAltSvcQUICBlackhole(ctx context.Context, dialer transport.Dialer, host string, res *AuditResult, timeout time.Duration) error {
+	if res == nil || !res.AltSvcHasH3 || res.AltSvcH3Port == 0 || dialer == nil {
+		return nil
+	}
+	if timeout <= 0 {
+		timeout = 1500 * time.Millisecond
+	}
+	target := model.Target{
+		Port:      res.AltSvcH3Port,
+		Transport: model.TransportQUIC,
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		target.IP = host
+	} else {
+		target.FQDN = host
+		target.SNI = host
+	}
+
+	qtx, err := quicdtls.ProbeQUIC(ctx, dialer, target, nil, timeout)
+	if err != nil || qtx == nil || (qtx.NegotiatedCipher == "" && !qtx.RetryReceived && len(qtx.Errors) > 0) {
+		res.QUICBlackholeDetected = true
+		if !slices.Contains(res.Findings, RuleQUICBlackhole) {
+			res.Findings = append(res.Findings, RuleQUICBlackhole)
+		}
+	}
+	return err
+}
+
+// ParseAltSvcH3Ports extracts deduplicated UDP port numbers from Alt-Svc h3 / h3-* entries
+// such as `h3=":443"; ma=86400` or `h3-29=":8443"`.
+func ParseAltSvcH3Ports(header string) []uint16 {
+	if strings.TrimSpace(header) == "" || strings.EqualFold(strings.TrimSpace(header), "clear") {
+		return nil
+	}
+	var ports []uint16
+	for _, entry := range strings.Split(header, ",") {
+		params := strings.Split(entry, ";")
+		if len(params) == 0 {
+			continue
+		}
+		kv := strings.SplitN(strings.TrimSpace(params[0]), "=", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		proto := strings.ToLower(strings.TrimSpace(kv[0]))
+		if proto != "h3" && !strings.HasPrefix(proto, "h3-") {
+			continue
+		}
+		authority := strings.Trim(strings.TrimSpace(kv[1]), `"`)
+		_, portStr, err := net.SplitHostPort(authority)
+		if err != nil {
+			if idx := strings.LastIndex(authority, ":"); idx >= 0 {
+				portStr = authority[idx+1:]
+			} else {
+				continue
+			}
+		}
+		p, err := strconv.Atoi(portStr)
+		if err != nil || p < 1 || p > 65535 {
+			continue
+		}
+		u16 := uint16(p)
+		if !slices.Contains(ports, u16) {
+			ports = append(ports, u16)
+		}
+	}
+	return ports
 }
 
 func parseHSTS(raw string, res *AuditResult) {

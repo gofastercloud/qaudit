@@ -138,7 +138,7 @@ func BuildInitialDatagrams(dcid, scid, clientHelloHandshake []byte, maxDatagram 
 
 			hdrBaseLen := 1 + 4 + 1 + len(dcid) + 1 + len(scid) + 1 + 2
 			targetPayloadLen := len(cryptoFrame)
-			if len(datagrams) == 0 && hdrBaseLen+2+targetPayloadLen+aead.Overhead() < 1200 {
+			if hdrBaseLen+2+targetPayloadLen+aead.Overhead() < 1200 {
 				targetPayloadLen = 1200 - hdrBaseLen - 2 - aead.Overhead()
 			}
 			if len(cryptoFrame) < targetPayloadLen {
@@ -382,6 +382,16 @@ func parsePlainFrames(plain []byte) []CryptoFragment {
 // ProbeQUIC executes a non-authenticating QUIC v1 Initial handshake probe
 // offering RFC 10024 X25519MLKEM768 and stops upon ServerHello decryption.
 func ProbeQUIC(ctx context.Context, dialer transport.Dialer, target model.Target, keyShare []byte, timeout time.Duration) (*model.QUICTranscript, error) {
+	res, err := ProbeQUICWithBudget(ctx, dialer, target, keyShare, timeout)
+	if res == nil {
+		return nil, err
+	}
+	return res.Transcript, err
+}
+
+// ProbeQUICWithBudget executes ProbeQUIC while enforcing and returning RFC 9000
+// 3x anti-amplification budget tracking.
+func ProbeQUICWithBudget(ctx context.Context, dialer transport.Dialer, target model.Target, keyShare []byte, timeout time.Duration) (*QUICProbeResult, error) {
 	if timeout <= 0 {
 		timeout = 3 * time.Second
 	}
@@ -429,11 +439,16 @@ func ProbeQUIC(ctx context.Context, dialer transport.Dialer, target model.Target
 		Version:          "QUICv1",
 		MultiDatagramPQC: len(dgrams) > 1,
 	}
+	budget := NewAntiAmplificationBudget()
+	for _, dg := range dgrams {
+		budget.RecordSent(len(dg))
+	}
+	probeRes := &QUICProbeResult{Transcript: tx, Budget: budget}
 
 	_ = pc.SetDeadline(time.Now().Add(timeout))
 	bc := transport.NewUDPBatchConn(pc)
 	if _, err := bc.WriteBatch(raddr, dgrams); err != nil {
-		return tx, err
+		return probeRes, err
 	}
 
 	v1Ch := make(chan quicInitialReadResult, 1)
@@ -447,7 +462,7 @@ func ProbeQUIC(ctx context.Context, dialer transport.Dialer, target model.Target
 	// Run QUIC v1 reader and QUIC v2 probe concurrently so v2-only targets do not
 	// block for the full v1 timeout before probing v2.
 	go func() {
-		v1Ch <- readQUICInitialResponse(pc, dcid[:], 0)
+		v1Ch <- readQUICInitialResponse(pc, dcid[:], 0, budget)
 	}()
 
 	go func() {
@@ -507,7 +522,7 @@ func ProbeQUIC(ctx context.Context, dialer transport.Dialer, target model.Target
 		}
 	}
 
-	return tx, nil
+	return probeRes, nil
 }
 
 type quicInitialReadResult struct {
@@ -531,7 +546,7 @@ func applyQUICServerResponse(tx *model.QUICTranscript, sr *tlsraw.ServerResponse
 	}
 }
 
-func readQUICInitialResponse(pc net.PacketConn, dcid []byte, expectVersion uint32) quicInitialReadResult {
+func readQUICInitialResponse(pc net.PacketConn, dcid []byte, expectVersion uint32, budget *AntiAmplificationBudget) quicInitialReadResult {
 	reasm := NewIntervalReassembler()
 	rxBuf := make([]byte, 4096)
 	var res quicInitialReadResult
@@ -542,6 +557,14 @@ func readQUICInitialResponse(pc net.PacketConn, dcid []byte, expectVersion uint3
 				res.errMsg = rerr.Error()
 			}
 			break
+		}
+		if budget != nil {
+			if berr := budget.RecordReceived(rn); berr != nil {
+				if _, ok := reasm.ContiguousFromZero(); !ok && !res.retry && res.errMsg == "" {
+					res.errMsg = berr.Error()
+				}
+				break
+			}
 		}
 		ver, frags, retry, derr := DecryptInitialPacketVersioned(rxBuf[:rn], dcid, false)
 		if expectVersion != 0 && (derr != nil || ver != expectVersion) {
@@ -598,12 +621,16 @@ func probeQUICVersion(ctx context.Context, dialer transport.Dialer, addr string,
 	if err != nil {
 		return false, nil, false
 	}
+	v2Budget := NewAntiAmplificationBudget()
+	for _, dg := range dgrams {
+		v2Budget.RecordSent(len(dg))
+	}
 	_ = pc.SetDeadline(time.Now().Add(timeout))
 	bc := transport.NewUDPBatchConn(pc)
 	if _, err := bc.WriteBatch(raddr, dgrams); err != nil {
 		return false, nil, false
 	}
-	res := readQUICInitialResponse(pc, dcid[:], version)
+	res := readQUICInitialResponse(pc, dcid[:], version, v2Budget)
 	return res.ok, res.sr, res.retry
 }
 

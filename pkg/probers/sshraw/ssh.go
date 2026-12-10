@@ -25,6 +25,26 @@ const (
 	maxKexPacketSize       = 64 * 1024
 )
 
+// KEXPosture classifies an SSH server's RFC 10042 / RFC 9941 KEX offering posture.
+type KEXPosture string
+
+const (
+	KEXPosturePQStrict         KEXPosture = "PQStrict"
+	KEXPostureHybridPermissive KEXPosture = "HybridPermissive"
+	KEXPostureClassicalOnly    KEXPosture = "ClassicalOnly"
+)
+
+// AuditResult wraps model.SSHTranscript with Wave 1B KEX posture, composite PQC
+// host-key, obsolete OpenSSH PQ draft, and legacy SSHv1 classifications.
+type AuditResult struct {
+	Transcript                *model.SSHTranscript `json:"transcript"`
+	KEXPosture                KEXPosture           `json:"kex_posture"`
+	CompositePQCHostKeys      []string             `json:"composite_pqc_host_keys,omitempty"`
+	ObsoleteOpenSSHAlgorithms []string             `json:"obsolete_openssh_algorithms,omitempty"`
+	HasObsoleteOpenSSHPQ      bool                 `json:"has_obsolete_openssh_pq,omitempty"`
+	LegacySSHv1               bool                 `json:"legacy_sshv1,omitempty"`
+}
+
 // Prober probes SSH endpoints and aborts immediately after SSH_MSG_KEXINIT.
 type Prober struct {
 	dialer  transport.Dialer
@@ -130,6 +150,109 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.SSHTran
 	return parsed, nil
 }
 
+// ProbeAudit runs Probe and returns an AuditResult with KEX posture, composite
+// PQC host keys, obsolete OpenSSH PQ draft algorithms, and legacy SSHv1 status.
+func (p *Prober) ProbeAudit(ctx context.Context, target model.Target) (*AuditResult, error) {
+	tx, err := p.Probe(ctx, target)
+	if tx == nil {
+		return nil, err
+	}
+	return ClassifyAuditResult(tx), err
+}
+
+// ClassifyAuditResult derives Wave 1B posture and algorithm classifications from a parsed SSHTranscript.
+func ClassifyAuditResult(tx *model.SSHTranscript) *AuditResult {
+	if tx == nil {
+		return &AuditResult{KEXPosture: KEXPostureClassicalOnly}
+	}
+	res := &AuditResult{
+		Transcript:  tx,
+		KEXPosture:  ClassifyKEXPosture(tx.KexAlgorithms),
+		LegacySSHv1: tx.SSH1Supported,
+	}
+	for _, k := range tx.KexAlgorithms {
+		if isObsoleteOpenSSHPQ(k) && !slices.Contains(res.ObsoleteOpenSSHAlgorithms, k) {
+			res.ObsoleteOpenSSHAlgorithms = append(res.ObsoleteOpenSSHAlgorithms, k)
+		}
+	}
+	for _, hk := range tx.HostKeyAlgorithms {
+		if isCompositePQCHostKey(hk) && !slices.Contains(res.CompositePQCHostKeys, hk) {
+			res.CompositePQCHostKeys = append(res.CompositePQCHostKeys, hk)
+		}
+		if isObsoleteOpenSSHPQ(hk) && !slices.Contains(res.ObsoleteOpenSSHAlgorithms, hk) {
+			res.ObsoleteOpenSSHAlgorithms = append(res.ObsoleteOpenSSHAlgorithms, hk)
+		}
+	}
+	res.HasObsoleteOpenSSHPQ = len(res.ObsoleteOpenSSHAlgorithms) > 0
+	return res
+}
+
+// ClassifyKEXPosture classifies an SSH server's KEX algorithm list as PQStrict,
+// HybridPermissive, or ClassicalOnly, ignoring SSH KEX pseudo-algorithms.
+func ClassifyKEXPosture(kexAlgs []string) KEXPosture {
+	var hasPQC, hasClassical bool
+	for _, k := range kexAlgs {
+		if isSSHMetaKexAlgorithm(k) || k == "" {
+			continue
+		}
+		if isPQCKexAlgorithm(k) {
+			hasPQC = true
+		} else {
+			hasClassical = true
+		}
+	}
+	switch {
+	case hasPQC && !hasClassical:
+		return KEXPosturePQStrict
+	case hasPQC && hasClassical:
+		return KEXPostureHybridPermissive
+	default:
+		return KEXPostureClassicalOnly
+	}
+}
+
+func isSSHMetaKexAlgorithm(k string) bool {
+	switch k {
+	case "kex-strict-s-v00@openssh.com", "kex-strict-c-v00@openssh.com", "ext-info-s", "ext-info-c":
+		return true
+	default:
+		return false
+	}
+}
+
+func isPQCKexAlgorithm(k string) bool {
+	switch k {
+	case "mlkem768x25519-sha256",
+		"mlkem768nistp256-sha256",
+		"mlkem1024nistp384-sha384",
+		"mlkem512-sha256",
+		"sntrup761x25519-sha512",
+		"sntrup761x25519-sha512@openssh.com",
+		"mlkem768x25519-sha256@openssh.com",
+		"mlkem768nistp256-sha256@openssh.com",
+		"mlkem1024nistp384-sha384@openssh.com":
+		return true
+	default:
+		return false
+	}
+}
+
+func isCompositePQCHostKey(hk string) bool {
+	switch hk {
+	case "ssh-mldsa44-ed25519", "ssh-mldsa65-ed25519", "ssh-mldsa87-p384":
+		return true
+	default:
+		return false
+	}
+}
+
+func isObsoleteOpenSSHPQ(alg string) bool {
+	if !strings.HasSuffix(alg, "@openssh.com") {
+		return false
+	}
+	return strings.Contains(alg, "sntrup") || strings.Contains(alg, "mlkem") || strings.Contains(alg, "kyber")
+}
+
 // ParseKexInitPayload parses an unpadded SSH_MSG_KEXINIT payload (starting at msg type 20)
 // and classifies PQC algorithms, vendor non-intersection risks, and Terrapin status.
 func ParseKexInitPayload(payload []byte) (*model.SSHTranscript, error) {
@@ -199,7 +322,10 @@ func classifySSHTranscript(tx *model.SSHTranscript) {
 			hasMLKEM768 = true
 			tx.PQCKex = append(tx.PQCKex, k)
 		case "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com",
-			"mlkem768nistp256-sha256", "mlkem512-sha256":
+			"mlkem768nistp256-sha256", "mlkem512-sha256",
+			"mlkem768x25519-sha256@openssh.com",
+			"mlkem768nistp256-sha256@openssh.com",
+			"mlkem1024nistp384-sha384@openssh.com":
 			tx.PQCKex = append(tx.PQCKex, k)
 		case "mlkem1024nistp384-sha384":
 			hasMLKEM1024NistP384 = true
@@ -287,7 +413,7 @@ func buildClientKexInitPayload() []byte {
 	writeList("none")
 	writeList("")
 	writeList("")
-	payload = append(payload, 0x00)                // first_kex_packet_follows = false
+	payload = append(payload, 0x00)                     // first_kex_packet_follows = false
 	payload = binary.BigEndian.AppendUint32(payload, 0) // reserved
 	return payload
 }
