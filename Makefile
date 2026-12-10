@@ -48,7 +48,7 @@ forge:
 
 msf:
 	mkdir -p $(BUILD_DIR)
-	CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(BUILD_DIR)/msf_qaudit_compliance ./integrations/metasploit/qaudit_compliance.go
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(BUILD_DIR)/msf_qaudit_posture ./integrations/metasploit/qaudit_posture.go
 
 clean:
 	rm -rf $(BUILD_DIR)/ *.test *.out default.pgo.tmp
