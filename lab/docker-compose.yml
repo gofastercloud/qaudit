@@ -1,0 +1,124 @@
+# Multi-Protocol PQC Test Lab - Docker Compose Real-Subnet Topology
+#
+# Spins up 12 isolated protocol endpoints on a dedicated 172.28.0.0/28 subnet,
+# each listening on its canonical standard port, plus an on-demand scanner
+# service for running CIDR scans directly inside the lab network.
+#
+# Usage:
+#   docker compose -f lab/docker-compose.yml up -d --build
+#   docker compose -f lab/docker-compose.yml run --rm scanner scan 172.28.0.0/28
+#   docker compose -f lab/docker-compose.yml run --rm scanner scan --discover 172.28.0.0/28
+#   docker compose -f lab/docker-compose.yml run --rm scanner scan --discover 172.28.0.0/28 --format cbom17
+#   docker compose -f lab/docker-compose.yml down
+
+x-lab-service: &lab-service
+  image: qaudit-lab:local
+  build:
+    context: ..
+    dockerfile: lab/docker/Dockerfile
+    target: lab
+  restart: unless-stopped
+
+networks:
+  labnet:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/28
+          gateway: 172.28.0.1
+
+services:
+  gateway-pqc-tls13:
+    <<: *lab-service
+    command: ["--bind", "0.0.0.0", "--standard-ports", "--only", "gateway-pqc-tls13"]
+    networks:
+      labnet:
+        ipv4_address: 172.28.0.2
+
+  ieee20305-der-mtls:
+    <<: *lab-service
+    command: ["--bind", "0.0.0.0", "--standard-ports", "--only", "ieee20305-der-mtls"]
+    networks:
+      labnet:
+        ipv4_address: 172.28.0.3
+
+  legacy-tls10-expiring:
+    <<: *lab-service
+    command: ["--bind", "0.0.0.0", "--standard-ports", "--only", "legacy-tls10-expiring"]
+    networks:
+      labnet:
+        ipv4_address: 172.28.0.4
+
+  edge-quic-pqc:
+    <<: *lab-service
+    command: ["--bind", "0.0.0.0", "--standard-ports", "--only", "edge-quic-pqc"]
+    networks:
+      labnet:
+        ipv4_address: 172.28.0.5
+
+  vpn-dtls:
+    <<: *lab-service
+    command: ["--bind", "0.0.0.0", "--standard-ports", "--only", "vpn-dtls"]
+    networks:
+      labnet:
+        ipv4_address: 172.28.0.6
+
+  ipsec-ikev2-pqc:
+    <<: *lab-service
+    command: ["--bind", "0.0.0.0", "--standard-ports", "--only", "ipsec-ikev2-pqc"]
+    networks:
+      labnet:
+        ipv4_address: 172.28.0.7
+
+  ipsec-ikev2-classical:
+    <<: *lab-service
+    command: ["--bind", "0.0.0.0", "--standard-ports", "--only", "ipsec-ikev2-classical"]
+    networks:
+      labnet:
+        ipv4_address: 172.28.0.8
+
+  wireguard-stealth:
+    <<: *lab-service
+    command: ["--bind", "0.0.0.0", "--standard-ports", "--only", "wireguard-stealth"]
+    networks:
+      labnet:
+        ipv4_address: 172.28.0.9
+
+  ssh-bastion-pqc:
+    <<: *lab-service
+    command: ["--bind", "0.0.0.0", "--standard-ports", "--only", "ssh-bastion-pqc"]
+    networks:
+      labnet:
+        ipv4_address: 172.28.0.10
+
+  ssh-bastion-classical:
+    <<: *lab-service
+    command: ["--bind", "0.0.0.0", "--standard-ports", "--only", "ssh-bastion-classical"]
+    networks:
+      labnet:
+        ipv4_address: 172.28.0.11
+
+  mail-starttls-smtp:
+    <<: *lab-service
+    command: ["--bind", "0.0.0.0", "--standard-ports", "--only", "mail-starttls-smtp"]
+    networks:
+      labnet:
+        ipv4_address: 172.28.0.12
+
+  dir-starttls-ldap:
+    <<: *lab-service
+    command: ["--bind", "0.0.0.0", "--standard-ports", "--only", "dir-starttls-ldap"]
+    networks:
+      labnet:
+        ipv4_address: 172.28.0.13
+
+  scanner:
+    profiles: ["scanner"]
+    image: qaudit-scanner:local
+    build:
+      context: ..
+      dockerfile: lab/docker/Dockerfile
+      target: scanner
+    networks:
+      labnet:
+        ipv4_address: 172.28.0.14

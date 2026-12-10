@@ -1,0 +1,67 @@
+# Lima microVM template for running qaudit-lab on macOS Apple Virtualisation (vz).
+# Launched via lab/microvm/launch-macos.sh.
+
+vmType: vz
+
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: "aarch64"
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img"
+    arch: "x86_64"
+
+cpus: 2
+memory: "1GiB"
+disk: "4GiB"
+
+param:
+  repoDir: "."
+
+mounts:
+  - location: "{{.Param.repoDir}}"
+    mountPoint: "/workspace"
+    writable: false
+
+portForwards:
+  - guestIP: "127.0.0.1"
+    guestPortRange: [18440, 18460]
+    hostIP: "127.0.0.1"
+    hostPortRange: [18440, 18460]
+    proto: tcp
+  - guestIP: "127.0.0.1"
+    guestPortRange: [18440, 18460]
+    hostIP: "127.0.0.1"
+    hostPortRange: [18440, 18460]
+    proto: udp
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -euo pipefail
+
+      BIN="/workspace/build/lab-microvm/qaudit-lab-linux"
+      if [ ! -x "$BIN" ]; then
+        echo "Missing pre-built binary at $BIN; run lab/microvm/launch-macos.sh start" >&2
+        exit 1
+      fi
+
+      install -m 0755 "$BIN" /usr/local/bin/qaudit-lab
+      mkdir -p /run/qaudit-lab
+
+      cat <<'EOF' > /etc/systemd/system/qaudit-lab.service
+      [Unit]
+      Description=qaudit-lab Multi-Protocol PQC Test Lab
+      After=network.target
+
+      [Service]
+      Type=simple
+      ExecStart=/usr/local/bin/qaudit-lab --bind 0.0.0.0 --port-base 18440 --write-targets /run/qaudit-lab/targets.txt
+      Restart=on-failure
+      RestartSec=2
+
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+
+      systemctl daemon-reload
+      systemctl enable --now qaudit-lab.service
