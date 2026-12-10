@@ -5,6 +5,7 @@ package transport
 import (
 	"context"
 	"net"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,13 +18,13 @@ type Dialer interface {
 
 // DialOptions tunes UltraFastDialer socket options and timeouts.
 type DialOptions struct {
-	Timeout          time.Duration
-	KeepAlive        time.Duration
-	Gentle           bool
-	MaxConnsPerIP    int
-	ProxyURL         string
-	SyncNT           int
-	DisableQuickACK  bool
+	Timeout         time.Duration
+	KeepAlive       time.Duration
+	Gentle          bool
+	MaxConnsPerIP   int
+	ProxyURL        string
+	SyncNT          int
+	DisableQuickACK bool
 }
 
 // DefaultDialOptions returns safe high-speed defaults.
@@ -167,12 +168,11 @@ type trackedConn struct {
 	net.Conn
 	release func()
 	gentle  bool
-	closed  bool
+	closed  atomic.Bool
 }
 
 func (c *trackedConn) Close() error {
-	if !c.closed {
-		c.closed = true
+	if c.closed.CompareAndSwap(false, true) {
 		if c.release != nil {
 			c.release()
 		}
