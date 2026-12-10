@@ -278,7 +278,7 @@ Isolated Java 21 Gradle project targeting `net.portswigger.burp.extensions:monto
 Build the extension JAR:
 
 ```sh
-cd integrations/burpsuite && ./gradlew jar
+gradle -p integrations/burpsuite jar
 ```
 
 Configuration properties and environment variables:
