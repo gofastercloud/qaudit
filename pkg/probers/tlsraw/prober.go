@@ -22,15 +22,29 @@ import (
 	"github.com/gofastercloud/qaudit/pkg/transport/starttls"
 )
 
-// ProbeOptions controls TLS probing behavior.
+// ProbeOptions controls TLS probing behaviour.
 type ProbeOptions struct {
 	Timeout       time.Duration
 	Gentle        bool
 	SkipClassical bool
 	SkipMiddlebox bool
 	SkipSNICheck  bool
+	SkipVulns     bool
 	KeyRing       *iobuf.KeyRing
 	Slabs         *iobuf.SlabPool
+}
+
+// ExtendedResult holds the canonical TLSTranscript alongside Wave 2A wire-level
+// cipher enumeration, preference check, and vulnerability probe results for
+// downstream engine and CBOM wiring.
+type ExtendedResult struct {
+	Transcript        *model.TLSTranscript
+	EnumeratedCiphers []uint16
+	CipherEnumFlights int
+	PrefCheckFlights  int
+	Vulns             VulnProbeResults
+	ECHSupported      bool
+	EarlyDataMaxSize  uint32
 }
 
 var errAbortAfterCert = errors.New("tlsraw: abort immediately after certificate capture")
@@ -55,6 +69,16 @@ func NewProber(dialer transport.Dialer, opts ProbeOptions) *Prober {
 // Probe executes the full TLS PQC, draft-Kyber, middlebox differential,
 // SNI vs no-SNI, certificate capture, and classical hygiene matrix against target.
 func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.TLSTranscript, error) {
+	ext, err := p.ProbeExtended(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	return ext.Transcript, nil
+}
+
+// ProbeExtended executes the full TLS probe and returns the TLSTranscript
+// together with enumerated cipher suites, flight counts, and active vuln results.
+func (p *Prober) ProbeExtended(ctx context.Context, target model.Target) (*ExtendedResult, error) {
 	addr := net.JoinHostPort(target.IP, fmt.Sprintf("%d", target.Port))
 	if target.IP == "" && target.FQDN != "" {
 		addr = net.JoinHostPort(target.FQDN, fmt.Sprintf("%d", target.Port))
@@ -66,6 +90,9 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.TLSTran
 
 	tx := &model.TLSTranscript{
 		StartTLSProtocol: target.StartTLS,
+	}
+	ext := &ExtendedResult{
+		Transcript: tx,
 	}
 
 	var mu sync.Mutex
@@ -147,6 +174,7 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.TLSTran
 		tx.CompressionEnabled = primary.CompressionMethod != 0
 		tx.SecureRenegotiation = primary.SecureRenegotiation
 		tx.EarlyDataAccepted = primary.EarlyDataAccepted
+		ext.EarlyDataMaxSize = primary.EarlyDataMaxSize
 		tx.MTCSupported = primary.MTCSupported || (respMTC != nil && respMTC.MTCSupported)
 		if primary.ALPN != "" {
 			tx.ALPN = primary.ALPN
@@ -223,11 +251,14 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.TLSTran
 	tx.MiddleboxProbe350BOK = err350B == nil && resp350B != nil && resp350B.CipherSuite != 0
 	tx.MiddleboxProbe1450BOK = err11EC == nil && resp11EC != nil && resp11EC.CipherSuite != 0
 	tx.MiddleboxProbe1850BOK = err11ED == nil && resp11ED != nil && resp11ED.CipherSuite != 0
-	if !p.opts.SkipMiddlebox && tx.MiddleboxProbe350BOK && (!tx.MiddleboxProbe1450BOK || !tx.MiddleboxProbe1850BOK) {
-		if (err11EC != nil && (resp11EC == nil || !resp11EC.AlertReceived)) ||
-			(err11ED != nil && (resp11ED == nil || !resp11ED.AlertReceived)) {
-			tx.MiddleboxPQCClientDrop = true
-		}
+	if !p.opts.SkipMiddlebox && DetectPQCMTUDrop(
+		tx.MiddleboxProbe350BOK,
+		tx.MiddleboxProbe1450BOK,
+		tx.MiddleboxProbe1850BOK,
+		resp11EC, err11EC,
+		resp11ED, err11ED,
+	) {
+		tx.MiddleboxPQCClientDrop = true
 	}
 
 	if DetectHRRPQCDowngrade(resp11EC, respHRRDef) {
@@ -254,8 +285,16 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.TLSTran
 	}
 
 	if !p.opts.SkipClassical {
-		p.runClassicalSweeps(ctx, addr, target.StartTLS, sni, tx)
+		p.runClassicalSweeps(ctx, addr, target.StartTLS, sni, ext)
 	}
+
+	if !p.opts.SkipVulns {
+		if ok, err := p.ProbeECHSupport(ctx, addr, target.StartTLS, sni); err == nil && ok {
+			ext.ECHSupported = true
+		}
+	}
+
+	collectRuleIDs(ext)
 
 	if len(tx.Certificates) == 0 && certErr != nil {
 		tx.Errors = append(tx.Errors, certErr.Error())
@@ -269,7 +308,7 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.TLSTran
 		}
 	}
 
-	return tx, nil
+	return ext, nil
 }
 
 func (p *Prober) probeTemplate(ctx context.Context, addr, startTLSProto, sni string, tpl *ClientHelloTemplate, shareFn func(*iobuf.KeySlot) []byte) (*ServerResponse, bool, error) {
@@ -469,7 +508,8 @@ func (p *Prober) captureCertificates(ctx context.Context, addr, startTLSProto, s
 	return res, nil
 }
 
-func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sni string, tx *model.TLSTranscript) {
+func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sni string, ext *ExtendedResult) {
+	tx := ext.Transcript
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 
@@ -507,17 +547,19 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 		go func() {
 			defer wg.Done()
 			tpl := BuildTemplate(TemplateConfig{
-				Name:              "ver_" + v.name,
-				MaxVersion:        v.ver,
-				CipherSuites:      allClassicalAnd13Ciphers(),
-				SupportedVersions: []uint16{v.ver},
-				SupportedGroups:   []uint16{GroupX25519, GroupSecp256r1, GroupFFDHE2048},
-				SignatureSchemes:  defaultSigSchemes,
-				IncludeRenegInfo:  true,
-				IncludePSKModes:   v.ver == VersionTLS13,
-				IncludeKeyShare:   v.ver == VersionTLS13,
-				KeyShareGroup:     GroupX25519,
-				KeyShareSize:      32,
+				Name:                  "ver_" + v.name,
+				MaxVersion:            v.ver,
+				CipherSuites:          allClassicalAnd13Ciphers(),
+				SupportedVersions:     []uint16{v.ver},
+				SupportedGroups:       []uint16{GroupX25519, GroupSecp256r1, GroupFFDHE2048},
+				SignatureSchemes:      defaultSigSchemes,
+				IncludeRenegInfo:      true,
+				IncludeEMS:            v.ver != VersionTLS13,
+				IncludeEncryptThenMAC: v.ver != VersionTLS13,
+				IncludePSKModes:       v.ver == VersionTLS13,
+				IncludeKeyShare:       v.ver == VersionTLS13,
+				KeyShareGroup:         GroupX25519,
+				KeyShareSize:          32,
 			})
 			r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tpl, func(k *iobuf.KeySlot) []byte { return k.X25519Pub[:] })
 			mu.Lock()
@@ -525,42 +567,78 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 			versionErrs[v.name] = err
 			if err == nil && r != nil && !r.AlertReceived && r.CipherSuite != 0 && r.NegotiatedVersion == v.ver {
 				supportedMap[v.name] = true
-				if r.FFDHEBits > 0 && (tx.FFDHEMinBits == 0 || r.FFDHEBits < tx.FFDHEMinBits) {
-					tx.FFDHEMinBits = r.FFDHEBits
+				if r.FFDHEBits > 0 {
+					if tx.FFDHEMinBits == 0 || r.FFDHEBits < tx.FFDHEMinBits {
+						tx.FFDHEMinBits = r.FFDHEBits
+					}
+					if r.FFDHEBits > ext.Vulns.FFDHEMaxBits {
+						ext.Vulns.FFDHEMaxBits = r.FFDHEBits
+					}
+					if r.FFDHEBits >= 4096 {
+						ext.Vulns.DHEatVulnerable = true
+					}
+				}
+				if r.ExtendedMasterSecret {
+					ext.Vulns.EMSSupported = true
+				}
+				if r.EncryptThenMAC {
+					ext.Vulns.EncryptThenMACSupported = true
 				}
 			}
 			mu.Unlock()
 		}()
 	}
 
-	// Weak cipher suite probes (NULL, EXPORT, ANON, RC4, 3DES, CBC, static RSA)
-	weakChecks := []uint16{
-		0x0000, 0x0001, 0x0003, 0x0018, 0x003A, // NULL, EXPORT, ANON
-		0x0004, 0x0005, 0xC011, // RC4
-		0x000A, 0xC012, // 3DES
-		0x002F, 0x0035, 0x009C, 0x009D, // static RSA
-		0xC013, 0xC014, 0xC027, 0xC028, // CBC
-	}
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		tpl := BuildTemplate(TemplateConfig{
-			Name:             "weak_suites",
-			MaxVersion:       VersionTLS12,
-			CipherSuites:     weakChecks,
-			SupportedGroups:  []uint16{GroupSecp256r1, GroupFFDHE2048},
-			SignatureSchemes: defaultSigSchemes,
-		})
-		r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tpl, nil)
-		if err == nil && r != nil && !r.AlertReceived && r.CipherSuite != 0 {
-			meta := LookupCipherSuite(r.CipherSuite)
-			if meta.Weak {
+	// O(K) batch-rejection cipher enumeration + 1-flight cipher preference check
+	// replace the legacy 2-flight preference probe and single-shot weak suite probe.
+	var tls13Suites, tls12Suites []uint16
+	var enumFlights int
+	if !p.opts.Gentle {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			s13, f13, _ := p.EnumerateCipherSuites(ctx, addr, startTLSProto, sni, VersionTLS13, AllKnownTLS13Suites())
+			mu.Lock()
+			tls13Suites = s13
+			enumFlights += f13
+			mu.Unlock()
+		}()
+		go func() {
+			defer wg.Done()
+			s12, f12, _ := p.EnumerateCipherSuites(ctx, addr, startTLSProto, sni, VersionTLS12, AllKnownTLS12Suites())
+			mu.Lock()
+			tls12Suites = s12
+			enumFlights += f12
+			mu.Unlock()
+		}()
+	} else {
+		// In Gentle mode, run a single bounded weak-suite check instead of full enumeration.
+		weakChecks := []uint16{
+			0x0000, 0x0001, 0x0003, 0x0018, 0x003A,
+			0x0004, 0x0005, 0xC011,
+			0x000A, 0xC012,
+			0x002F, 0x0035, 0x009C, 0x009D,
+			0xC013, 0xC014, 0xC027, 0xC028,
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tpl := BuildTemplate(TemplateConfig{
+				Name:             "weak_suites",
+				MaxVersion:       VersionTLS12,
+				CipherSuites:     weakChecks,
+				SupportedGroups:  []uint16{GroupSecp256r1, GroupFFDHE2048},
+				SignatureSchemes: defaultSigSchemes,
+			})
+			r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tpl, nil)
+			if err == nil && r != nil && !r.AlertReceived && r.CipherSuite != 0 {
 				mu.Lock()
-				tx.WeakSuites = append(tx.WeakSuites, meta.Name)
+				tls12Suites = append(tls12Suites, r.CipherSuite)
+				enumFlights++
 				mu.Unlock()
 			}
-		}
-	}()
+		}()
+	}
 
 	// TLS_FALLBACK_SCSV check (send TLS 1.2 + SCSV to a TLS 1.3 capable server -> expects alert 86 inappropriate_fallback)
 	wg.Add(1)
@@ -577,33 +655,6 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 		if err == nil && r != nil && r.AlertReceived && r.AlertDesc == 86 {
 			mu.Lock()
 			tx.FallbackSCSVSupported = true
-			mu.Unlock()
-		}
-	}()
-
-	// Server cipher preference check (order A,B vs B,A on TLS 1.2/1.3)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		c1 := uint16(0x1301)
-		c2 := uint16(0x1302)
-		tplA := BuildTemplate(TemplateConfig{
-			Name: "pref_a", MaxVersion: VersionTLS13,
-			CipherSuites: []uint16{c1, c2, 0xC02F, 0xC030}, SupportedVersions: []uint16{VersionTLS13, VersionTLS12},
-			SupportedGroups: []uint16{GroupX25519}, SignatureSchemes: defaultSigSchemes,
-			IncludePSKModes: true, IncludeKeyShare: true, KeyShareGroup: GroupX25519, KeyShareSize: 32,
-		})
-		tplB := BuildTemplate(TemplateConfig{
-			Name: "pref_b", MaxVersion: VersionTLS13,
-			CipherSuites: []uint16{c2, c1, 0xC030, 0xC02F}, SupportedVersions: []uint16{VersionTLS13, VersionTLS12},
-			SupportedGroups: []uint16{GroupX25519}, SignatureSchemes: defaultSigSchemes,
-			IncludePSKModes: true, IncludeKeyShare: true, KeyShareGroup: GroupX25519, KeyShareSize: 32,
-		})
-		rA, _, errA := p.probeTemplate(ctx, addr, startTLSProto, sni, tplA, func(k *iobuf.KeySlot) []byte { return k.X25519Pub[:] })
-		rB, _, errB := p.probeTemplate(ctx, addr, startTLSProto, sni, tplB, func(k *iobuf.KeySlot) []byte { return k.X25519Pub[:] })
-		if errA == nil && errB == nil && rA != nil && rB != nil && rA.CipherSuite != 0 && rA.CipherSuite == rB.CipherSuite {
-			mu.Lock()
-			tx.ServerCipherPreference = true
 			mu.Unlock()
 		}
 	}()
@@ -632,6 +683,110 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 	}()
 
 	wg.Wait()
+
+	ext.CipherEnumFlights = enumFlights
+	ext.EnumeratedCiphers = append(ext.EnumeratedCiphers, tls13Suites...)
+	ext.EnumeratedCiphers = append(ext.EnumeratedCiphers, tls12Suites...)
+
+	var staticRSASuite uint16
+	var hasCBC bool
+	for _, cs := range ext.EnumeratedCiphers {
+		meta := LookupCipherSuite(cs)
+		if meta.Weak {
+			tx.WeakSuites = appendUniqueStr(tx.WeakSuites, meta.Name)
+		}
+		if IsStaticRSASuite(cs) && staticRSASuite == 0 {
+			staticRSASuite = cs
+		}
+		if IsCBCSuite(cs) {
+			hasCBC = true
+		}
+		switch meta.WeakReason {
+		case "3DES_SWEET32":
+			ext.Vulns.Sweet32Supported = true
+		case "RC4":
+			ext.Vulns.RC4Supported = true
+		case "NULL":
+			ext.Vulns.NULLSupported = true
+		case "ANON":
+			ext.Vulns.ANONSupported = true
+		case "EXPORT":
+			ext.Vulns.EXPORTSupported = true
+		}
+	}
+	if hasCBC && !ext.Vulns.EncryptThenMACSupported {
+		ext.Vulns.LUCKY13Vulnerable = true
+	}
+
+	// 1-flight server cipher preference check using suites discovered above.
+	var prefVer, suiteA, suiteB uint16
+	switch {
+	case len(tls13Suites) >= 2:
+		prefVer, suiteA, suiteB = VersionTLS13, tls13Suites[0], tls13Suites[1]
+	case len(tls12Suites) >= 2:
+		prefVer, suiteA, suiteB = VersionTLS12, tls12Suites[0], tls12Suites[1]
+	}
+	if prefVer != 0 {
+		if serverPref, pf, err := p.CheckCipherPreference1Flight(ctx, addr, startTLSProto, sni, prefVer, suiteA, suiteB); err == nil {
+			tx.ServerCipherPreference = serverPref
+			ext.PrefCheckFlights = pf
+		}
+	}
+
+	// Active pre-auth vulnerability probes (gated by SkipVulns and Gentle).
+	if !p.opts.SkipVulns {
+		var vwg sync.WaitGroup
+		vwg.Add(4)
+		go func() {
+			defer vwg.Done()
+			if ok, err := p.ProbeHeartbleed(ctx, addr, startTLSProto, sni); err == nil && ok {
+				mu.Lock()
+				ext.Vulns.HeartbleedVulnerable = true
+				mu.Unlock()
+			}
+		}()
+		go func() {
+			defer vwg.Done()
+			if ok, err := p.ProbeCCSInjection(ctx, addr, startTLSProto, sni); err == nil && ok {
+				mu.Lock()
+				ext.Vulns.CCSInjectionVulnerable = true
+				mu.Unlock()
+			}
+		}()
+		go func() {
+			defer vwg.Done()
+			if ok, err := p.ProbeTicketbleed(ctx, addr, startTLSProto, sni); err == nil && ok {
+				mu.Lock()
+				ext.Vulns.TicketbleedVulnerable = true
+				mu.Unlock()
+			}
+		}()
+		go func() {
+			defer vwg.Done()
+			if ok, err := p.ProbeCRIME(ctx, addr, startTLSProto, sni); err == nil && ok {
+				mu.Lock()
+				ext.Vulns.CRIMEVulnerable = true
+				tx.CompressionEnabled = true
+				mu.Unlock()
+			}
+		}()
+		if staticRSASuite != 0 && !p.opts.Gentle {
+			rsaModBytes := 256
+			if len(tx.Certificates) > 0 && tx.Certificates[0].KeyBits > 0 {
+				rsaModBytes = (tx.Certificates[0].KeyBits + 7) / 8
+			}
+			vwg.Add(1)
+			go func() {
+				defer vwg.Done()
+				if ok, err := p.ProbeROBOT(ctx, addr, startTLSProto, sni, staticRSASuite, rsaModBytes); err == nil && ok {
+					mu.Lock()
+					ext.Vulns.ROBOTVulnerable = true
+					mu.Unlock()
+				}
+			}()
+		}
+		vwg.Wait()
+	}
 
 	ccm8Resp := respCCM8
 	if r12 := versionResps["TLS 1.2"]; r12 != nil && !r12.AlertReceived && r12.CipherSuite == 0xC0AE {
@@ -675,6 +830,8 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 			tx.SupportedVersions = append(tx.SupportedVersions, order)
 		}
 	}
+	ext.Vulns.DROWNSupported = supportedMap["SSL 2.0"]
+	ext.Vulns.POODLESupported = supportedMap["SSL 3.0"]
 
 	supportsTLS13 := supportedMap["TLS 1.3"] || tx.NegotiatedVersion == "TLS 1.3"
 	tls13Failed := !supportsTLS13 && versionErrs["TLS 1.3"] != nil
@@ -734,5 +891,70 @@ func allClassicalAnd13Ciphers() []uint16 {
 		0xCCA8, 0xCCA9,
 		0x009E, 0x009F,
 		0xC013, 0xC014, 0x002F, 0x0035, 0x000A,
+	}
+}
+
+func collectRuleIDs(ext *ExtendedResult) {
+	tx := ext.Transcript
+	v := &ext.Vulns
+	add := func(rule string) {
+		v.RuleIDs = appendUniqueStr(v.RuleIDs, rule)
+	}
+	if tx.DraftKyberSupported || tx.ObsoleteDraftKyberOnly {
+		add(RuleDeprecatedDraftPQC)
+	}
+	if tx.MiddleboxPQCClientDrop {
+		add(RulePQCMTU)
+	}
+	if tx.HRRPQCDowngrade {
+		add(RuleHRRPQCDowngrade)
+	}
+	if v.HeartbleedVulnerable {
+		add(RuleHeartbleed)
+	}
+	if v.CCSInjectionVulnerable {
+		add(RuleCCSInjection)
+	}
+	if v.ROBOTVulnerable {
+		add(RuleROBOT)
+	}
+	if v.TicketbleedVulnerable {
+		add(RuleTicketbleed)
+	}
+	if v.DROWNSupported {
+		add(RuleDROWN)
+	}
+	if v.POODLESupported {
+		add(RulePOODLE)
+	}
+	if v.CRIMEVulnerable || tx.CompressionEnabled {
+		add(RuleCRIME)
+	}
+	if v.LUCKY13Vulnerable {
+		add(RuleLUCKY13)
+	}
+	if tx.FFDHEMinBits > 0 && tx.FFDHEMinBits < 2048 {
+		add(RuleLogjam)
+	}
+	if v.DHEatVulnerable || v.FFDHEMaxBits >= 4096 {
+		add(RuleDHEat)
+	}
+	if v.Sweet32Supported {
+		add(RuleSweet32)
+	}
+	if len(tx.WeakSuites) > 0 {
+		add(RuleWeakCipher)
+	}
+	if tx.NegotiatedVersion != "" && tx.NegotiatedVersion != "TLS 1.3" && !v.EMSSupported {
+		add(RuleMissingEMS)
+	}
+	for _, sv := range tx.SupportedVersions {
+		if sv == "SSL 2.0" || sv == "SSL 3.0" || sv == "TLS 1.0" || sv == "TLS 1.1" {
+			add(RuleDeprecatedTLS)
+			break
+		}
+	}
+	if tx.EarlyDataAccepted {
+		add(RuleEarlyData)
 	}
 }

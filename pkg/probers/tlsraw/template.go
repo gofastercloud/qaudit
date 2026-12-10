@@ -23,25 +23,35 @@ type ClientHelloTemplate struct {
 
 // TemplateConfig configures a pre-baked ClientHelloTemplate.
 type TemplateConfig struct {
-	Name              string
-	MaxVersion        uint16
-	CipherSuites      []uint16
-	SupportedVersions []uint16
-	SupportedGroups           []uint16
-	SignatureSchemes          []uint16
-	SignatureSchemesCert      []uint16
+	Name                       string
+	MaxVersion                 uint16
+	CipherSuites               []uint16
+	SupportedVersions          []uint16
+	SupportedGroups            []uint16
+	SignatureSchemes           []uint16
+	SignatureSchemesCert       []uint16
 	DelegatedCredentialSchemes []uint16
-	ALPN                      []string
-	IncludeStatusReq  bool
-	IncludeSCT        bool
-	IncludeRenegInfo  bool
-	IncludePSKModes   bool
-	IncludeEarlyData  bool
-	IncludeMTC        bool
-	IncludeKeyShare   bool
-	KeyShareGroup     uint16
-	KeyShareSize      int
-	PadToBytes        int // optional padding extension to test middlebox MTU sensitivity
+	ALPN                       []string
+	IncludeStatusReq           bool
+	IncludeSCT                 bool
+	IncludeRenegInfo           bool
+	IncludePSKModes            bool
+	IncludeEarlyData           bool
+	IncludeMTC                 bool
+	IncludeKeyShare            bool
+	IncludeEMS                 bool
+	IncludeEncryptThenMAC      bool
+	IncludeHeartbeat           bool
+	IncludeSessionTicket       bool
+	SessionTicket              []byte
+	SessionID                  []byte
+	UseCustomSessionID         bool
+	CompressionMethods         []byte
+	CompressCertAlgs           []uint16
+	IncludeECHGrease           bool
+	KeyShareGroup              uint16
+	KeyShareSize               int
+	PadToBytes                 int // optional padding extension to test middlebox MTU sensitivity
 }
 
 // BuildTemplate constructs an immutable ClientHelloTemplate for zero-alloc patching.
@@ -61,10 +71,19 @@ func BuildTemplate(cfg TemplateConfig) *ClientHelloTemplate {
 	randomOffset := len(prefix)
 	prefix = append(prefix, make([]byte, 32)...) // ClientRandom
 
-	// 32-byte legacy_session_id for TLS 1.3 middlebox compatibility mode
-	prefix = append(prefix, 32)
-	for i := byte(0); i < 32; i++ {
-		prefix = append(prefix, 0xa0+i)
+	// legacy_session_id: custom (e.g. empty or 1-byte for Ticketbleed) or 32-byte middlebox compat
+	if cfg.UseCustomSessionID {
+		sidLen := len(cfg.SessionID)
+		if sidLen > 32 {
+			sidLen = 32
+		}
+		prefix = append(prefix, byte(sidLen))
+		prefix = append(prefix, cfg.SessionID[:sidLen]...)
+	} else {
+		prefix = append(prefix, 32)
+		for i := byte(0); i < 32; i++ {
+			prefix = append(prefix, 0xa0+i)
+		}
 	}
 
 	// CipherSuites
@@ -73,8 +92,13 @@ func BuildTemplate(cfg TemplateConfig) *ClientHelloTemplate {
 		prefix = binary.BigEndian.AppendUint16(prefix, cs)
 	}
 
-	// Compression methods: null only (1 byte length + 0x00)
-	prefix = append(prefix, 0x01, 0x00)
+	// Compression methods: custom (e.g. DEFLATE+null for CRIME) or null only
+	if len(cfg.CompressionMethods) > 0 {
+		prefix = append(prefix, byte(len(cfg.CompressionMethods)))
+		prefix = append(prefix, cfg.CompressionMethods...)
+	} else {
+		prefix = append(prefix, 0x01, 0x00)
+	}
 
 	extLenOffset := len(prefix)
 	prefix = append(prefix, 0x00, 0x00) // Extensions length placeholder
@@ -175,6 +199,47 @@ func BuildTemplate(cfg TemplateConfig) *ClientHelloTemplate {
 		// Minimal trust_anchors / MTC capability signal
 		mid = appendExtHeader(mid, ExtMTCTrustAnchors, 2)
 		mid = append(mid, 0x00, 0x00)
+	}
+
+	if cfg.IncludeEMS {
+		mid = appendExtHeader(mid, ExtExtendedMasterSecret, 0)
+	}
+
+	if cfg.IncludeEncryptThenMAC {
+		mid = appendExtHeader(mid, ExtEncryptThenMAC, 0)
+	}
+
+	if cfg.IncludeHeartbeat {
+		mid = appendExtHeader(mid, ExtHeartbeat, 1)
+		mid = append(mid, 0x01) // peer_allowed_to_send
+	}
+
+	if cfg.IncludeSessionTicket {
+		mid = appendExtHeader(mid, ExtSessionTicket, len(cfg.SessionTicket))
+		mid = append(mid, cfg.SessionTicket...)
+	}
+
+	if len(cfg.CompressCertAlgs) > 0 {
+		listLen := len(cfg.CompressCertAlgs) * 2
+		mid = appendExtHeader(mid, ExtCompressCertificate, 1+listLen)
+		mid = append(mid, byte(listLen))
+		for _, alg := range cfg.CompressCertAlgs {
+			mid = binary.BigEndian.AppendUint16(mid, alg)
+		}
+	}
+
+	if cfg.IncludeECHGrease {
+		// RFC 9849 GREASE ECH outer extension (type=0x00 outer, KDF=0x0001, AEAD=0x0001, config_id=0, enc=32B, payload=16B)
+		echLen := 1 + 4 + 1 + 2 + 32 + 2 + 16
+		mid = appendExtHeader(mid, ExtEncryptedClientHello, echLen)
+		mid = append(mid, 0x00)       // outer
+		mid = append(mid, 0x00, 0x01) // HKDF-SHA256
+		mid = append(mid, 0x00, 0x01) // AES-128-GCM
+		mid = append(mid, 0x00)       // config_id
+		mid = binary.BigEndian.AppendUint16(mid, 32)
+		mid = append(mid, make([]byte, 32)...)
+		mid = binary.BigEndian.AppendUint16(mid, 16)
+		mid = append(mid, make([]byte, 16)...)
 	}
 
 	if cfg.IncludeKeyShare {

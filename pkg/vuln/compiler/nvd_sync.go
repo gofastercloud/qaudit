@@ -77,8 +77,8 @@ func (c *NVDClient) FetchDeltaWindow(ctx context.Context, start, end time.Time) 
 		}
 
 		var page struct {
-			ResultsPerPage int `json:"resultsPerPage"`
-			TotalResults   int `json:"totalResults"`
+			ResultsPerPage  int `json:"resultsPerPage"`
+			TotalResults    int `json:"totalResults"`
 			Vulnerabilities []struct {
 				CVE struct {
 					ID      string `json:"id"`

@@ -28,18 +28,18 @@ const (
 
 // RangeFlag bits encoded in VersionRangeRecord.Flags.
 const (
-	FlagMinInclusive uint32 = 1 << 0
-	FlagMaxInclusive uint32 = 1 << 1
-	FlagIsKEV        uint32 = 1 << 2
-	FlagForensicHold uint32 = 1 << 3
-	FlagRansomware   uint32 = 1 << 4
-	FlagSSVCActive   uint32 = 1 << 5
-	FlagSSVCPoC      uint32 = 1 << 6
-	FlagSSVCAuto     uint32 = 1 << 7
-	FlagSSVCTotal    uint32 = 1 << 8
-	FlagRequiresMusl uint32 = 1 << 9
-	FlagNoPAM        uint32 = 1 << 10
-	FlagFeatureCMS   uint32 = 1 << 11
+	FlagMinInclusive      uint32 = 1 << 0
+	FlagMaxInclusive      uint32 = 1 << 1
+	FlagIsKEV             uint32 = 1 << 2
+	FlagForensicHold      uint32 = 1 << 3
+	FlagRansomware        uint32 = 1 << 4
+	FlagSSVCActive        uint32 = 1 << 5
+	FlagSSVCPoC           uint32 = 1 << 6
+	FlagSSVCAuto          uint32 = 1 << 7
+	FlagSSVCTotal         uint32 = 1 << 8
+	FlagRequiresMusl      uint32 = 1 << 9
+	FlagNoPAM             uint32 = 1 << 10
+	FlagFeatureCMS        uint32 = 1 << 11
 	FlagFeatureClientOnly uint32 = 1 << 12
 )
 

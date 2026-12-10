@@ -6,8 +6,32 @@ package tlsraw
 import "fmt"
 
 const (
-	MaxCertChainBytes = 256 * 1024 // 256 KiB bound to defeat certificate tarpits
-	MaxRecordPayload  = 16384 + 2048
+	MaxCertChainBytes  = 256 * 1024 // 256 KiB bound to defeat certificate tarpits
+	MaxRecordPayload   = 16384 + 2048
+	MaxCipherBatchSize = 64 // Maximum cipher suites per ClientHello in O(K) enumeration
+)
+
+// Rule IDs exported for engine and CBOM wiring.
+const (
+	RuleDeprecatedDraftPQC  = "DEPRECATED_DRAFT_PQC"
+	RulePQCMTU              = "QAUDIT-PQC-MTU-001"
+	RuleHRRPQCDowngrade     = "TLS-HRR-PQC-DOWNGRADE"
+	RuleHeartbleed          = "TLS-HEARTBLEED-CVE-2014-0160"
+	RuleCCSInjection        = "TLS-CCS-INJECTION-CVE-2014-0224"
+	RuleROBOT               = "TLS-ROBOT-CVE-2017-13099"
+	RuleTicketbleed         = "TLS-TICKETBLEED-CVE-2016-9244"
+	RuleDROWN               = "SSL-DROWN-CVE-2016-0800"
+	RulePOODLE              = "SSL-POODLE-CVE-2014-3566"
+	RuleCRIME               = "TLS-CRIME-CVE-2012-4929"
+	RuleLUCKY13             = "TLS-LUCKY13-CVE-2013-0169"
+	RuleLogjam              = "TLS-LOGJAM-CVE-2015-4000"
+	RuleDHEat               = "TLS-DHEAT-CVE-2002-20001"
+	RuleSweet32             = "TLS-SWEET32-CVE-2016-2183"
+	RuleMissingEMS          = "TLS-MISSING-EMS-RFC7627"
+	RuleMissingFallbackSCSV = "TLS-MISSING-FALLBACK-SCSV"
+	RuleDeprecatedTLS       = "TLS-DEPRECATED-PROTOCOL"
+	RuleWeakCipher          = "TLS-WEAK-CIPHER"
+	RuleEarlyData           = "TLS-13-EARLY-DATA-0RTT"
 )
 
 // TLS / SSL Protocol Versions.
@@ -56,16 +80,17 @@ const (
 
 // TLS Extension IDs.
 const (
-	ExtServerName           uint16 = 0x0000
-	ExtStatusRequest        uint16 = 0x0005
-	ExtSupportedGroups      uint16 = 0x000A
-	ExtECPointFormats       uint16 = 0x000B
-	ExtSignatureAlgorithms  uint16 = 0x000D
-	ExtALPN                 uint16 = 0x0010
-	ExtSCT                  uint16 = 0x0012
-	ExtEncryptThenMAC       uint16 = 0x0016
-	ExtExtendedMasterSecret uint16 = 0x0017
-	ExtSessionTicket        uint16 = 0x0023
+	ExtServerName              uint16 = 0x0000
+	ExtStatusRequest           uint16 = 0x0005
+	ExtSupportedGroups         uint16 = 0x000A
+	ExtECPointFormats          uint16 = 0x000B
+	ExtSignatureAlgorithms     uint16 = 0x000D
+	ExtALPN                    uint16 = 0x0010
+	ExtHeartbeat               uint16 = 0x000F
+	ExtSCT                     uint16 = 0x0012
+	ExtEncryptThenMAC          uint16 = 0x0016
+	ExtExtendedMasterSecret    uint16 = 0x0017
+	ExtSessionTicket           uint16 = 0x0023
 	ExtPreSharedKey            uint16 = 0x0029
 	ExtEarlyData               uint16 = 0x002A
 	ExtSupportedVersions       uint16 = 0x002B
@@ -74,10 +99,11 @@ const (
 	ExtCertificateAuthorities  uint16 = 0x002F
 	ExtPostHandshakeAuth       uint16 = 0x0031
 	ExtSignatureAlgorithmsCert uint16 = 0x0032
-	ExtDelegatedCredential  uint16 = 0x0022
-	ExtMTCTrustAnchors      uint16 = 0xCA34 // IETF PLANTS WG Merkle Tree Certificates / trust_anchors provisional codepoint
-	ExtKeyShare             uint16 = 0x0033
-	ExtRenegotiationInfo    uint16 = 0xFF01
+	ExtDelegatedCredential     uint16 = 0x0022
+	ExtMTCTrustAnchors         uint16 = 0xCA34 // IETF PLANTS WG Merkle Tree Certificates / trust_anchors provisional codepoint
+	ExtKeyShare                uint16 = 0x0033
+	ExtEncryptedClientHello    uint16 = 0xFE0D
+	ExtRenegotiationInfo       uint16 = 0xFF01
 )
 
 // TLS Record and Handshake Types.
@@ -86,15 +112,22 @@ const (
 	RecordAlert            uint8 = 21
 	RecordHandshake        uint8 = 22
 	RecordApplicationData  uint8 = 23
+	RecordHeartbeat        uint8 = 24
 
-	HandshakeClientHello       uint8 = 1
-	HandshakeServerHello       uint8 = 2
-	HandshakeEncryptedExts     uint8 = 8
-	HandshakeCertificate       uint8 = 11
-	HandshakeServerKeyExchange uint8 = 12
+	HeartbeatRequest  uint8 = 1
+	HeartbeatResponse uint8 = 2
+
+	HandshakeClientHello        uint8 = 1
+	HandshakeServerHello        uint8 = 2
+	HandshakeNewSessionTicket   uint8 = 4
+	HandshakeEncryptedExts      uint8 = 8
+	HandshakeCertificate        uint8 = 11
+	HandshakeServerKeyExchange  uint8 = 12
 	HandshakeCertificateRequest uint8 = 13
-	HandshakeServerHelloDone   uint8 = 14
-	HandshakeCertificateStatus uint8 = 22
+	HandshakeServerHelloDone    uint8 = 14
+	HandshakeClientKeyExchange  uint8 = 16
+	HandshakeFinished           uint8 = 20
+	HandshakeCertificateStatus  uint8 = 22
 )
 
 // Special Signaling Cipher Suite Value (RFC 7507).
@@ -142,6 +175,10 @@ var knownCipherSuites = map[uint16]CipherSuiteMeta{
 	0xC028: {0xC028, "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384", true, false, true, "CBC"},
 	0xC009: {0xC009, "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA", true, false, true, "CBC"},
 	0xC00A: {0xC00A, "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA", true, false, true, "CBC"},
+	0x0033: {0x0033, "TLS_DHE_RSA_WITH_AES_128_CBC_SHA", true, false, true, "CBC"},
+	0x0039: {0x0039, "TLS_DHE_RSA_WITH_AES_256_CBC_SHA", true, false, true, "CBC"},
+	0x0067: {0x0067, "TLS_DHE_RSA_WITH_AES_128_CBC_SHA256", true, false, true, "CBC"},
+	0x006B: {0x006B, "TLS_DHE_RSA_WITH_AES_256_CBC_SHA256", true, false, true, "CBC"},
 
 	// Static RSA (no forward secrecy)
 	0x009C: {0x009C, "TLS_RSA_WITH_AES_128_GCM_SHA256", false, true, true, "NO_FS_STATIC_RSA"},
@@ -153,6 +190,7 @@ var knownCipherSuites = map[uint16]CipherSuiteMeta{
 
 	// Broken: 3DES, RC4, EXPORT, NULL, ANON
 	0x000A: {0x000A, "TLS_RSA_WITH_3DES_EDE_CBC_SHA", false, false, true, "3DES_SWEET32"},
+	0x0016: {0x0016, "TLS_DHE_RSA_WITH_3DES_EDE_CBC_SHA", true, false, true, "3DES_SWEET32"},
 	0xC012: {0xC012, "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA", true, false, true, "3DES_SWEET32"},
 	0x0004: {0x0004, "TLS_RSA_WITH_RC4_128_MD5", false, false, true, "RC4"},
 	0x0005: {0x0005, "TLS_RSA_WITH_RC4_128_SHA", false, false, true, "RC4"},
@@ -161,9 +199,49 @@ var knownCipherSuites = map[uint16]CipherSuiteMeta{
 	0x0001: {0x0001, "TLS_RSA_WITH_NULL_MD5", false, false, true, "NULL"},
 	0x0002: {0x0002, "TLS_RSA_WITH_NULL_SHA", false, false, true, "NULL"},
 	0x0003: {0x0003, "TLS_RSA_EXPORT_WITH_RC4_40_MD5", false, false, true, "EXPORT"},
+	0x0008: {0x0008, "TLS_RSA_EXPORT_WITH_DES40_CBC_SHA", false, false, true, "EXPORT"},
+	0x0014: {0x0014, "TLS_DHE_RSA_EXPORT_WITH_DES40_CBC_SHA", false, false, true, "EXPORT"},
 	0x0018: {0x0018, "TLS_DH_anon_WITH_RC4_128_MD5", false, false, true, "ANON"},
+	0x001B: {0x001B, "TLS_DH_anon_WITH_3DES_EDE_CBC_SHA", false, false, true, "ANON"},
 	0x003A: {0x003A, "TLS_DH_anon_WITH_AES_128_CBC_SHA", false, false, true, "ANON"},
 	0x00A6: {0x00A6, "TLS_DH_anon_WITH_AES_128_GCM_SHA256", false, true, true, "ANON"},
+}
+
+// IsStaticRSASuite reports whether the cipher suite uses static RSA key exchange (no forward secrecy).
+func IsStaticRSASuite(id uint16) bool {
+	switch id {
+	case 0x009C, 0x009D, 0x002F, 0x0035, 0x003C, 0x003D, 0x000A, 0x0004, 0x0005, 0x0001, 0x0002:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsCBCSuite reports whether the cipher suite uses CBC mode encryption.
+func IsCBCSuite(id uint16) bool {
+	m := LookupCipherSuite(id)
+	return m.WeakReason == "CBC" || m.WeakReason == "NO_FS_STATIC_RSA_CBC" || m.WeakReason == "3DES_SWEET32"
+}
+
+// AllKnownTLS12Suites returns all known TLS 1.2/1.1/1.0 cipher suite IDs for O(K) enumeration.
+func AllKnownTLS12Suites() []uint16 {
+	return []uint16{
+		0xC02C, 0xC030, 0xC02B, 0xC02F, 0xCCA9, 0xCCA8, 0xC0AE,
+		0x009E, 0x009F,
+		0xC013, 0xC014, 0xC027, 0xC028, 0xC009, 0xC00A,
+		0x0033, 0x0039, 0x0067, 0x006B,
+		0x009C, 0x009D, 0x002F, 0x0035, 0x003C, 0x003D,
+		0x000A, 0x0016, 0xC012,
+		0x0004, 0x0005, 0xC011,
+		0x0000, 0x0001, 0x0002,
+		0x0003, 0x0008, 0x0014,
+		0x0018, 0x001B, 0x003A, 0x00A6,
+	}
+}
+
+// AllKnownTLS13Suites returns all TLS 1.3 cipher suite IDs for O(K) enumeration.
+func AllKnownTLS13Suites() []uint16 {
+	return []uint16{0x1302, 0x1303, 0x1301, 0x1304, 0x1305}
 }
 
 // LookupCipherSuite returns metadata for a TLS cipher suite ID.

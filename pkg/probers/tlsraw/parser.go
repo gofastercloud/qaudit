@@ -26,36 +26,42 @@ var (
 
 // ServerResponse captures the parsed TLS records from a single handshake attempt.
 type ServerResponse struct {
-	RecordVersion       uint16
-	HandshakeVersion    uint16
-	NegotiatedVersion   uint16
-	CipherSuite         uint16
-	CompressionMethod   uint8
-	ServerRandom        [32]byte
-	IsHelloRetryRequest bool
-	KeyShareGroup       uint16
-	KeyShareLen         int
-	KeyShareBytes       []byte
-	Extensions          []uint16
-	ExtensionData       map[uint16][]byte
-	ALPN                string
-	SecureRenegotiation bool
-	OCSPStapled         bool
-	OCSPStatus          string
-	EarlyDataAccepted   bool
-	MTCSupported        bool
-	FFDHEBits           int
-	Certificates        []model.CertInfo
-	RawCertChain        [][]byte
-	SCTCount            int
-	CertRequestReceived bool
-	CertRequestAudit    *CertificateRequestAudit
-	AlertReceived       bool
-	AlertLevel          uint8
-	AlertDesc           uint8
-	TCPCloseMode        string
-	ServerHelloHash     string
-	RawServerHello      []byte
+	RecordVersion          uint16
+	HandshakeVersion       uint16
+	NegotiatedVersion      uint16
+	CipherSuite            uint16
+	CompressionMethod      uint8
+	ServerRandom           [32]byte
+	IsHelloRetryRequest    bool
+	KeyShareGroup          uint16
+	KeyShareLen            int
+	KeyShareBytes          []byte
+	Extensions             []uint16
+	ExtensionData          map[uint16][]byte
+	ALPN                   string
+	SecureRenegotiation    bool
+	ExtendedMasterSecret   bool
+	EncryptThenMAC         bool
+	SessionTicketReceived  bool
+	SessionTicketSupported bool
+	OCSPStapled            bool
+	OCSPStatus             string
+	EarlyDataAccepted      bool
+	EarlyDataMaxSize       uint32
+	CompressCertAlgs       []uint16
+	MTCSupported           bool
+	FFDHEBits              int
+	Certificates           []model.CertInfo
+	RawCertChain           [][]byte
+	SCTCount               int
+	CertRequestReceived    bool
+	CertRequestAudit       *CertificateRequestAudit
+	AlertReceived          bool
+	AlertLevel             uint8
+	AlertDesc              uint8
+	TCPCloseMode           string
+	ServerHelloHash        string
+	RawServerHello         []byte
 }
 
 // ReadServerHandshake reads TLS records up to ServerHelloDone / Certificate / Alert
@@ -277,10 +283,26 @@ func ParseServerHelloBody(body []byte, resp *ServerResponse) error {
 			}
 		case ExtRenegotiationInfo:
 			resp.SecureRenegotiation = true
+		case ExtExtendedMasterSecret:
+			resp.ExtendedMasterSecret = true
+		case ExtEncryptThenMAC:
+			resp.EncryptThenMAC = true
+		case ExtSessionTicket:
+			resp.SessionTicketSupported = true
 		case ExtStatusRequest:
 			resp.OCSPStapled = true
 		case ExtEarlyData:
 			resp.EarlyDataAccepted = true
+			if len(extData) >= 4 {
+				resp.EarlyDataMaxSize = binary.BigEndian.Uint32(extData[:4])
+			}
+		case ExtCompressCertificate:
+			if len(extData) >= 3 {
+				listLen := int(extData[0])
+				for i := 1; i+1 < len(extData) && i < 1+listLen; i += 2 {
+					resp.CompressCertAlgs = append(resp.CompressCertAlgs, binary.BigEndian.Uint16(extData[i:i+2]))
+				}
+			}
 		case ExtMTCTrustAnchors:
 			resp.MTCSupported = true
 		case ExtSCT:

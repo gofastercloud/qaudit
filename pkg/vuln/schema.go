@@ -28,6 +28,12 @@ type RemediationSLA = model.RemediationSLA
 type VulnFinding = model.VulnFinding
 type DBHeader = model.DBHeader
 
+// Rule constants re-exported for downstream engine and CBOM wiring.
+const (
+	RuleDeprecatedDraftPQC = "DEPRECATED_DRAFT_PQC"
+	RulePQCMTU             = "QAUDIT-PQC-MTU-001"
+)
+
 // Correlator executes zero-I/O mmap vulnerability matching against a scanned target transcript.
 type Correlator interface {
 	Correlate(targetIP netip.Addr, transcript *model.ProtocolTranscript) ([]VulnFinding, error)

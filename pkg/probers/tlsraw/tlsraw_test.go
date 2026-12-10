@@ -139,7 +139,7 @@ func buildRawServerHelloRecord(ver uint16, cipher uint16, ksGroup uint16, ksLen 
 	var body []byte
 	body = binary.BigEndian.AppendUint16(body, VersionTLS12)
 	body = append(body, make([]byte, 32)...) // random
-	body = append(body, 0x00)               // sid len
+	body = append(body, 0x00)                // sid len
 	body = binary.BigEndian.AppendUint16(body, cipher)
 	body = append(body, 0x00) // compression
 	body = binary.BigEndian.AppendUint16(body, uint16(len(exts)))
