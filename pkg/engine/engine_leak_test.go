@@ -121,4 +121,46 @@ func TestEngine_ZeroGoroutineLeaks(t *testing.T) {
 		s.Close()
 		waitForGoroutineSettle(t, baseline, "cancelled_context")
 	})
+
+	// 5. Mid-flight cancellation with Concurrency=1 and >=3 targets (deadlock regression)
+	t.Run("cancelled_midflight_concurrency_1", func(t *testing.T) {
+		runtime.GC()
+		time.Sleep(20 * time.Millisecond)
+		baseline := pprof.Lookup("goroutine").Count()
+
+		coalesceOff := false
+		s, err := NewScanner(Config{
+			Timeout:         2 * time.Second,
+			Offline:         true,
+			Concurrency:     1,
+			SkipClassical:   true,
+			SkipFingerprint: true,
+			Coalesce:        &coalesceOff,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		timer := time.AfterFunc(2*time.Millisecond, cancel)
+		defer timer.Stop()
+
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _ = s.RunScan(ctx, []model.Target{
+				{IP: ip, FQDN: "a.engine.local", Port: port, Transport: model.TransportTLS},
+				{IP: ip, FQDN: "b.engine.local", Port: port, Transport: model.TransportTLS},
+				{IP: ip, FQDN: "c.engine.local", Port: port, Transport: model.TransportTLS},
+			})
+		}()
+
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			s.Close()
+			t.Fatal("RunScan deadlocked on mid-flight cancellation with Concurrency=1")
+		}
+		s.Close()
+		waitForGoroutineSettle(t, baseline, "cancelled_midflight_concurrency_1")
+	})
 }

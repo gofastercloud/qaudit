@@ -436,19 +436,24 @@ func (s *Scanner) RunScan(ctx context.Context, targets []model.Target) (model.Sc
 			coalescedHits++
 		}
 	}
+	classSizes := make([]int, len(plan.anchors))
+	for _, anchorPos := range plan.anchorIdxByID {
+		classSizes[anchorPos]++
+	}
 
+probeLoop:
 	for i, anchor := range plan.anchors {
 		if ctx.Err() != nil {
-			break
+			break probeLoop
 		}
 		select {
 		case sem <- struct{}{}:
 		case <-ctx.Done():
-			break
+			break probeLoop
 		}
 		if ctx.Err() != nil {
 			<-sem
-			break
+			break probeLoop
 		}
 		wg.Add(1)
 		go func(idx int, t model.Target) {
@@ -456,7 +461,7 @@ func (s *Scanner) RunScan(ctx context.Context, targets []model.Target) (model.Sc
 			defer func() { <-sem }()
 			r := s.ScanTarget(ctx, t)
 			anchorResults[idx] = r
-			doneCount := int(completed.Add(1))
+			doneCount := int(completed.Add(int64(classSizes[idx])))
 			lbl := t.FQDN
 			if lbl == "" {
 				lbl = t.IP
