@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"slices"
 	"time"
@@ -22,26 +23,27 @@ const (
 	ikeVersion20 uint8 = 0x20
 	ikeVersion10 uint8 = 0x10
 
-	exchangeIKESAInit      uint8 = 34
-	exchangeIKEv1AggrMode  uint8 = 4
-	flagInitiator          uint8 = 0x08
+	exchangeIKESAInit     uint8 = 34
+	exchangeIKEv1AggrMode uint8 = 4
+	flagInitiator         uint8 = 0x08
 
-	payloadNone    uint8 = 0
-	payloadSA      uint8 = 33
-	payloadKE      uint8 = 34
-	payloadNonce   uint8 = 40
-	payloadNotify  uint8 = 41
-	payloadVendor  uint8 = 43
+	payloadNone   uint8 = 0
+	payloadSA     uint8 = 33
+	payloadKE     uint8 = 34
+	payloadNonce  uint8 = 40
+	payloadNotify uint8 = 41
+	payloadVendor uint8 = 43
 
-	notifyIKEv2FragSupported         uint16 = 16430 // RFC 7383
-	notifyIntermediateSupported      uint16 = 16438 // RFC 9370
-	notifyNoProposalChosen           uint16 = 14
+	notifyIKEv2FragSupported    uint16 = 16430 // RFC 7383
+	notifyUsePPK                uint16 = 16436 // RFC 8784
+	notifyIntermediateSupported uint16 = 16438 // RFC 9370
+	notifyNoProposalChosen      uint16 = 14
 
 	// IKEv2 Transform Types (RFC 7296 + RFC 9370 ADDKE1..7)
-	txTypeEncr  uint8 = 1
-	txTypePRF   uint8 = 2
-	txTypeInteg uint8 = 3
-	txTypeKE    uint8 = 4
+	txTypeEncr   uint8 = 1
+	txTypePRF    uint8 = 2
+	txTypeInteg  uint8 = 3
+	txTypeKE     uint8 = 4
 	txTypeADDKE1 uint8 = 6
 	txTypeADDKE7 uint8 = 12
 
@@ -58,7 +60,15 @@ const (
 	keMLKEM1024  uint16 = 37
 )
 
-// Prober probes UDP 500/4500 IKE endpoints without attempting Phase 1.5/2 auth.
+// AuditResult wraps model.IKEv2Transcript with Wave 1B RFC 8784 PPK
+// and RFC 9329 TCP/4500 stream-framed transport observations.
+type AuditResult struct {
+	Transcript   *model.IKEv2Transcript `json:"transcript"`
+	PPKSupported bool                   `json:"ppk_supported,omitempty"`
+	TCP4500Used  bool                   `json:"tcp_4500_used,omitempty"`
+}
+
+// Prober probes UDP 500/4500 and RFC 9329 TCP/4500 IKE endpoints without attempting Phase 1.5/2 auth.
 type Prober struct {
 	dialer  transport.Dialer
 	timeout time.Duration
@@ -73,8 +83,18 @@ func NewProber(dialer transport.Dialer, timeout time.Duration) *Prober {
 }
 
 // Probe sends non-authenticating IKE_SA_INIT (PQC RFC 9370 + classical weak sweep)
-// and IKEv1 Aggressive Mode probes against target.
+// and IKEv1 Aggressive Mode probes against target over UDP.
 func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.IKEv2Transcript, error) {
+	res, err := p.ProbeAudit(ctx, target)
+	if res == nil {
+		return nil, err
+	}
+	return res.Transcript, err
+}
+
+// ProbeAudit executes the UDP IKEv1/IKEv2 probe and returns an AuditResult
+// including RFC 8784 USE_PPK support.
+func (p *Prober) ProbeAudit(ctx context.Context, target model.Target) (*AuditResult, error) {
 	port := target.Port
 	if port == 0 {
 		port = 500
@@ -92,27 +112,21 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.IKEv2Tr
 	defer pc.Close()
 
 	tx := &model.IKEv2Transcript{NATTDPort4500: natt}
+	res := &AuditResult{Transcript: tx}
 	_ = pc.SetDeadline(time.Now().Add(p.timeout))
 
-	// 1. Primary RFC 9370 IKE_SA_INIT (ECP-256 + ADDKE1 ML-KEM-768/1024 + Fragmentation + Intermediate notifies)
+	// 1. Primary RFC 9370 IKE_SA_INIT (ECP-256 + ADDKE1 ML-KEM-768/1024 + Fragmentation + Intermediate + USE_PPK)
 	pqcReq := BuildIKESAInitPacket(natt, true)
 	if _, err := pc.WriteTo(pqcReq, raddr); err != nil {
 		tx.Errors = append(tx.Errors, err.Error())
-		return tx, err
+		return res, err
 	}
 
 	buf := make([]byte, 4096)
 	if n, _, err := pc.ReadFrom(buf); err == nil {
-		parsed, perr := ParseIKEv2Response(buf[:n], natt)
+		parsed, perr := ParseIKEv2AuditResponse(buf[:n], natt)
 		if perr == nil {
-			tx.ResponderSPI = parsed.ResponderSPI
-			tx.FragmentationSupported = parsed.FragmentationSupported
-			tx.IntermediateSupported = parsed.IntermediateSupported
-			tx.ADDKEMLKEMSupported = parsed.ADDKEMLKEMSupported
-			tx.ClassicalAcceptedGroups = parsed.ClassicalAcceptedGroups
-			tx.WeakAlgorithms = parsed.WeakAlgorithms
-			tx.SelectedProposal = parsed.SelectedProposal
-			tx.VendorIDs = parsed.VendorIDs
+			mergeIKEAuditResult(res, parsed)
 		}
 	} else {
 		tx.Errors = append(tx.Errors, err.Error())
@@ -123,22 +137,8 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.IKEv2Tr
 	if _, err := pc.WriteTo(weakReq, raddr); err == nil {
 		_ = pc.SetReadDeadline(time.Now().Add(minDuration(p.timeout, 800*time.Millisecond)))
 		if n, _, err := pc.ReadFrom(buf); err == nil {
-			if parsed, perr := ParseIKEv2Response(buf[:n], natt); perr == nil {
-				for _, g := range parsed.ClassicalAcceptedGroups {
-					if !slices.Contains(tx.ClassicalAcceptedGroups, g) {
-						tx.ClassicalAcceptedGroups = append(tx.ClassicalAcceptedGroups, g)
-					}
-				}
-				for _, w := range parsed.WeakAlgorithms {
-					if !slices.Contains(tx.WeakAlgorithms, w) {
-						tx.WeakAlgorithms = append(tx.WeakAlgorithms, w)
-					}
-				}
-				for _, v := range parsed.VendorIDs {
-					if !slices.Contains(tx.VendorIDs, v) {
-						tx.VendorIDs = append(tx.VendorIDs, v)
-					}
-				}
+			if parsed, perr := ParseIKEv2AuditResponse(buf[:n], natt); perr == nil {
+				mergeIKEAuditResult(res, parsed)
 			}
 		}
 	}
@@ -158,7 +158,122 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.IKEv2Tr
 		}
 	}
 
-	return tx, nil
+	return res, nil
+}
+
+// ProbeTCP probes an RFC 9329 TCP/4500 stream-framed IKEv2 endpoint using a
+// 2-byte big-endian length prefix and 4-byte 0x00000000 non-ESP marker.
+func (p *Prober) ProbeTCP(ctx context.Context, target model.Target) (*AuditResult, error) {
+	port := target.Port
+	if port == 0 {
+		port = 4500
+	}
+	addr := net.JoinHostPort(target.IP, fmt.Sprintf("%d", port))
+	if target.IP == "" && target.FQDN != "" {
+		addr = net.JoinHostPort(target.FQDN, fmt.Sprintf("%d", port))
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, p.timeout)
+	defer cancel()
+
+	conn, err := p.dialer.DialContext(probeCtx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = p.dialer.CloseConn(conn, false) }()
+
+	_ = conn.SetDeadline(time.Now().Add(p.timeout))
+
+	tx := &model.IKEv2Transcript{NATTDPort4500: port == 4500}
+	res := &AuditResult{Transcript: tx, TCP4500Used: true}
+
+	pqcReq := FrameTCP4500(BuildIKESAInitPacket(false, true))
+	if _, err := conn.Write(pqcReq); err != nil {
+		tx.Errors = append(tx.Errors, err.Error())
+		return res, err
+	}
+	if respPkt, err := ReadTCP4500Frame(conn); err == nil {
+		if parsed, perr := ParseIKEv2AuditResponse(respPkt, false); perr == nil {
+			mergeIKEAuditResult(res, parsed)
+		}
+	} else {
+		tx.Errors = append(tx.Errors, err.Error())
+	}
+
+	weakReq := FrameTCP4500(BuildWeakClassicalIKESAInitPacket(false))
+	if _, err := conn.Write(weakReq); err == nil {
+		_ = conn.SetReadDeadline(time.Now().Add(minDuration(p.timeout, 800*time.Millisecond)))
+		if respPkt, err := ReadTCP4500Frame(conn); err == nil {
+			if parsed, perr := ParseIKEv2AuditResponse(respPkt, false); perr == nil {
+				mergeIKEAuditResult(res, parsed)
+			}
+		}
+	}
+
+	return res, nil
+}
+
+// FrameTCP4500 encodes an IKEv2 payload with the RFC 9329 2-byte big-endian
+// length prefix (including the 2-byte length field) and 4-byte 0x00000000 non-ESP marker.
+func FrameTCP4500(ikePayload []byte) []byte {
+	frameLen := 2 + 4 + len(ikePayload)
+	out := make([]byte, 0, frameLen)
+	out = binary.BigEndian.AppendUint16(out, uint16(frameLen))
+	out = append(out, 0, 0, 0, 0)
+	out = append(out, ikePayload...)
+	return out
+}
+
+// ReadTCP4500Frame reads one RFC 9329 stream-framed IKEv2 message from r,
+// validating the 2-byte length prefix and 4-byte 0x00000000 non-ESP marker.
+func ReadTCP4500Frame(r io.Reader) ([]byte, error) {
+	var lenBuf [2]byte
+	if _, err := io.ReadFull(r, lenBuf[:]); err != nil {
+		return nil, err
+	}
+	frameLen := int(binary.BigEndian.Uint16(lenBuf[:]))
+	if frameLen < 6 {
+		return nil, fmt.Errorf("ikev2: invalid RFC 9329 frame length %d", frameLen)
+	}
+	body := make([]byte, frameLen-2)
+	if _, err := io.ReadFull(r, body); err != nil {
+		return nil, err
+	}
+	if body[0] != 0 || body[1] != 0 || body[2] != 0 || body[3] != 0 {
+		return nil, errors.New("ikev2: missing RFC 9329 non-ESP marker")
+	}
+	return body[4:], nil
+}
+
+func mergeIKEAuditResult(dst, src *AuditResult) {
+	if dst == nil || src == nil || src.Transcript == nil {
+		return
+	}
+	if src.PPKSupported {
+		dst.PPKSupported = true
+	}
+	dt := dst.Transcript
+	st := src.Transcript
+	if dt.ResponderSPI == "" {
+		dt.ResponderSPI = st.ResponderSPI
+	}
+	if dt.SelectedProposal == "" {
+		dt.SelectedProposal = st.SelectedProposal
+	}
+	dt.FragmentationSupported = dt.FragmentationSupported || st.FragmentationSupported
+	dt.IntermediateSupported = dt.IntermediateSupported || st.IntermediateSupported
+	for _, g := range st.ADDKEMLKEMSupported {
+		dt.ADDKEMLKEMSupported = appendUnique(dt.ADDKEMLKEMSupported, g)
+	}
+	for _, g := range st.ClassicalAcceptedGroups {
+		dt.ClassicalAcceptedGroups = appendUnique(dt.ClassicalAcceptedGroups, g)
+	}
+	for _, w := range st.WeakAlgorithms {
+		dt.WeakAlgorithms = appendUnique(dt.WeakAlgorithms, w)
+	}
+	for _, v := range st.VendorIDs {
+		dt.VendorIDs = appendUnique(dt.VendorIDs, v)
+	}
 }
 
 // BuildIKESAInitPacket builds an IKEv2 IKE_SA_INIT packet with optional RFC 9370 ADDKE1 ML-KEM transforms.
@@ -192,9 +307,15 @@ func BuildIKESAInitPacket(natt bool, includePQC bool) []byte {
 	noncePayload := buildGenericPayload(payloadNotify, nonceData)
 
 	n1 := buildNotifyPayload(payloadNotify, notifyIKEv2FragSupported)
-	n2 := buildNotifyPayload(payloadNone, notifyIntermediateSupported)
-
-	body := append(append(append(append(saPayload, kePayload...), noncePayload...), n1...), n2...)
+	var body []byte
+	if includePQC {
+		n2 := buildNotifyPayload(payloadNotify, notifyIntermediateSupported)
+		n3 := buildNotifyPayload(payloadNone, notifyUsePPK)
+		body = append(append(append(append(append(saPayload, kePayload...), noncePayload...), n1...), n2...), n3...)
+	} else {
+		n2 := buildNotifyPayload(payloadNone, notifyIntermediateSupported)
+		body = append(append(append(append(saPayload, kePayload...), noncePayload...), n1...), n2...)
+	}
 	return wrapIKEHeader(natt, spi[:], make([]byte, 8), payloadSA, ikeVersion20, exchangeIKESAInit, flagInitiator, 0, body)
 }
 
@@ -243,6 +364,16 @@ func BuildIKEv1AggressivePacket(natt bool) []byte {
 // ParseIKEv2Response parses an IKEv2 response packet into model.IKEv2Transcript.
 // Exported for FuzzIKEv2TransformParser.
 func ParseIKEv2Response(pkt []byte, port4500 bool) (*model.IKEv2Transcript, error) {
+	res, err := ParseIKEv2AuditResponse(pkt, port4500)
+	if res == nil {
+		return nil, err
+	}
+	return res.Transcript, err
+}
+
+// ParseIKEv2AuditResponse parses an IKEv2 response packet into an AuditResult
+// including RFC 8784 USE_PPK notification detection.
+func ParseIKEv2AuditResponse(pkt []byte, port4500 bool) (*AuditResult, error) {
 	if port4500 && len(pkt) >= 4 && pkt[0] == 0 && pkt[1] == 0 && pkt[2] == 0 && pkt[3] == 0 {
 		pkt = pkt[4:]
 	}
@@ -263,6 +394,7 @@ func ParseIKEv2Response(pkt []byte, port4500 bool) (*model.IKEv2Transcript, erro
 		NATTDPort4500: port4500,
 		ResponderSPI:  hex.EncodeToString(pkt[8:16]),
 	}
+	res := &AuditResult{Transcript: tx}
 
 	off := 28
 	curPayload := nextPayload
@@ -270,7 +402,7 @@ func ParseIKEv2Response(pkt []byte, port4500 bool) (*model.IKEv2Transcript, erro
 		np := pkt[off]
 		pLen := int(binary.BigEndian.Uint16(pkt[off+2 : off+4]))
 		if pLen < 4 || off+pLen > totalLen {
-			return tx, errors.New("ikev2: truncated generic payload")
+			return res, errors.New("ikev2: truncated generic payload")
 		}
 		pBody := pkt[off+4 : off+pLen]
 		off += pLen
@@ -284,6 +416,8 @@ func ParseIKEv2Response(pkt []byte, port4500 bool) (*model.IKEv2Transcript, erro
 				switch nType {
 				case notifyIKEv2FragSupported:
 					tx.FragmentationSupported = true
+				case notifyUsePPK:
+					res.PPKSupported = true
 				case notifyIntermediateSupported:
 					tx.IntermediateSupported = true
 				}
@@ -295,7 +429,7 @@ func ParseIKEv2Response(pkt []byte, port4500 bool) (*model.IKEv2Transcript, erro
 		}
 		curPayload = np
 	}
-	return tx, nil
+	return res, nil
 }
 
 func parseSAPayload(body []byte, tx *model.IKEv2Transcript) {
