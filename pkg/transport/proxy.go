@@ -60,10 +60,12 @@ func (p *ProxyDialer) DialContext(ctx context.Context, network, address string) 
 			return nil, err
 		}
 	case "http", "https":
-		if err := p.handshakeHTTPConnect(conn, address); err != nil {
+		wrapped, err := p.handshakeHTTPConnect(conn, address)
+		if err != nil {
 			_ = conn.Close()
 			return nil, err
 		}
+		conn = wrapped
 	}
 	return conn, nil
 }
@@ -172,7 +174,16 @@ func (p *ProxyDialer) handshakeSOCKS5(conn net.Conn, address string) error {
 	return nil
 }
 
-func (p *ProxyDialer) handshakeHTTPConnect(conn net.Conn, address string) error {
+type bufferedConn struct {
+	net.Conn
+	r io.Reader
+}
+
+func (c *bufferedConn) Read(b []byte) (int, error) {
+	return c.r.Read(b)
+}
+
+func (p *ProxyDialer) handshakeHTTPConnect(conn net.Conn, address string) (net.Conn, error) {
 	var b strings.Builder
 	b.WriteString("CONNECT ")
 	b.WriteString(address)
@@ -190,16 +201,22 @@ func (p *ProxyDialer) handshakeHTTPConnect(conn net.Conn, address string) error 
 	b.WriteString("\r\n")
 
 	if _, err := io.WriteString(conn, b.String()); err != nil {
-		return fmt.Errorf("http connect write: %w", err)
+		return nil, fmt.Errorf("http connect write: %w", err)
 	}
 	br := bufio.NewReader(conn)
 	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
 	if err != nil {
-		return fmt.Errorf("http connect response: %w", err)
+		return nil, fmt.Errorf("http connect response: %w", err)
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("http connect rejected: %s", resp.Status)
+		return nil, fmt.Errorf("http connect rejected: %s", resp.Status)
 	}
-	return nil
+	if br.Buffered() > 0 {
+		return &bufferedConn{
+			Conn: conn,
+			r:    io.MultiReader(io.LimitReader(br, int64(br.Buffered())), conn),
+		}, nil
+	}
+	return conn, nil
 }

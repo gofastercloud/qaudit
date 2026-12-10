@@ -140,6 +140,49 @@ func TestHTTPConnectProxyDialer(t *testing.T) {
 	}
 }
 
+func TestHTTPConnectProxyDialerCoalescedRead(t *testing.T) {
+	proxyLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxyLn.Close()
+
+	go func() {
+		c, err := proxyLn.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		br := bufio.NewReader(c)
+		for {
+			h, err := br.ReadString('\n')
+			if err != nil || h == "\r\n" {
+				break
+			}
+		}
+		_, _ = c.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\nhello-coalesced"))
+	}()
+
+	d, err := NewProxyDialer("http://"+proxyLn.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := d.DialContext(context.Background(), "tcp", "example.com:443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	got, err := io.ReadAll(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "hello-coalesced" {
+		t.Fatalf("unexpected coalesced proxy output: got=%q, want %q", string(got), "hello-coalesced")
+	}
+}
+
 func TestUDPBatchConn(t *testing.T) {
 	srv, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
