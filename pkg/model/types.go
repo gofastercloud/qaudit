@@ -44,6 +44,17 @@ const (
 	TransportDNS   TransportKind = "dns"
 )
 
+// ProbeStatus classifies the outcome of a network probe.
+type ProbeStatus string
+
+const (
+	ProbeStatusOK                  ProbeStatus = "ok"
+	ProbeStatusEgressBlocked       ProbeStatus = "egress_blocked"
+	ProbeStatusUnreachable         ProbeStatus = "unreachable"
+	ProbeStatusStartTLSUnavailable ProbeStatus = "starttls_unavailable"
+	ProbeStatusError               ProbeStatus = "error"
+)
+
 // Target describes a single network endpoint scheduled for cryptographic probing.
 type Target struct {
 	ID         string            `json:"id,omitempty"`
@@ -126,59 +137,60 @@ type CertInfo struct {
 
 // TLSTranscript holds non-authenticating handshake and capability observations for TLS.
 type TLSTranscript struct {
-	SupportedVersions          []string   `json:"supported_versions,omitempty"`
-	NegotiatedVersion          string     `json:"negotiated_version,omitempty"`
-	NegotiatedCipher           string     `json:"negotiated_cipher,omitempty"`
-	NegotiatedCipherID         uint16     `json:"negotiated_cipher_id,omitempty"`
-	NegotiatedGroup            string     `json:"negotiated_group,omitempty"`
-	NegotiatedGroupID          uint16     `json:"negotiated_group_id,omitempty"`
-	ServerCipherPreference     bool       `json:"server_cipher_preference,omitempty"`
-	PQCSupportedGroups         []string   `json:"pqc_supported_groups,omitempty"`
-	PureMLKEMGroups            []string   `json:"pure_mlkem_groups,omitempty"`
-	MLDSASignatureSchemes      []string   `json:"mldsa_signature_schemes,omitempty"`
-	CSIPAUSTLSCCM8Supported    bool       `json:"csip_aus_tls_ccm8_supported,omitempty"`
-	MTCSupported               bool       `json:"mtc_supported,omitempty"`
-	DraftKyberSupported        bool       `json:"draft_kyber_supported,omitempty"`
-	ObsoleteDraftKyberOnly     bool       `json:"obsolete_draft_kyber_only,omitempty"`
-	MiddleboxPQCClientDrop     bool       `json:"middlebox_pqc_clienthello_drop,omitempty"`
-	MiddleboxProbe350BOK       bool       `json:"middlebox_probe_350b_ok,omitempty"`
-	MiddleboxProbe1450BOK      bool       `json:"middlebox_probe_1450b_ok,omitempty"`
-	MiddleboxProbe1850BOK      bool       `json:"middlebox_probe_1850b_ok,omitempty"`
-	SNILeafSHA256              string     `json:"sni_leaf_sha256,omitempty"`
-	NoSNILeafSHA256            string     `json:"no_sni_leaf_sha256,omitempty"`
-	DefaultVhostLeak           bool       `json:"default_vhost_leak,omitempty"`
-	WeakSuites                 []string   `json:"weak_suites,omitempty"`
-	FFDHEMinBits               int        `json:"ffdhe_min_bits,omitempty"`
-	CompressionEnabled         bool       `json:"compression_enabled,omitempty"`
-	SecureRenegotiation        bool       `json:"secure_renegotiation,omitempty"`
-	FallbackSCSVSupported      bool       `json:"fallback_scsv_supported,omitempty"`
-	OCSPStapling               bool       `json:"ocsp_stapling,omitempty"`
-	OCSPStatus                 string     `json:"ocsp_status,omitempty"`
-	EarlyDataAccepted          bool       `json:"early_data_accepted,omitempty"`
-	ALPN                       string     `json:"alpn,omitempty"`
-	ServerExtensions           []uint16   `json:"server_extensions,omitempty"`
-	HelloRetryRequired         bool       `json:"hello_retry_required,omitempty"`
-	HRRPQCDowngrade            bool       `json:"hrr_pqc_downgrade,omitempty"`
-	MLDSAExt50MiddleboxDrop    bool       `json:"mldsa_ext50_middlebox_drop,omitempty"`
-	MissingDowngradeSentinel   bool       `json:"missing_downgrade_sentinel,omitempty"`
-	ActiveTLS13Downgrade       bool       `json:"active_tls13_downgrade,omitempty"`
-	IncompleteCertChainWire    bool       `json:"incomplete_cert_chain_wire,omitempty"`
-	DelegatedCredentialAlg     string     `json:"delegated_credential_alg,omitempty"`
-	DelegatedCredentialValidS  uint32     `json:"delegated_credential_valid_s,omitempty"`
-	DelegatedCredentialClassic bool       `json:"delegated_credential_classical_under_pqc,omitempty"`
-	MTLSClientCertRequested    bool       `json:"mtls_client_cert_requested,omitempty"`
-	MTLSClientCertRequired     bool       `json:"mtls_client_cert_required,omitempty"`
-	MTLSPostHandshakeAuth      bool       `json:"mtls_post_handshake_auth,omitempty"`
-	MTLSAcceptableCADNs        []string   `json:"mtls_acceptable_ca_dns,omitempty"`
-	MTLSClientSigAlgs          []string   `json:"mtls_client_sig_algs,omitempty"`
-	MTLSInternalCADisclosed    bool       `json:"mtls_internal_ca_disclosed,omitempty"`
-	Certificates               []CertInfo `json:"certificates,omitempty"`
-	EdgeHeaders                []string   `json:"edge_headers,omitempty"`
-	StartTLSProtocol           string     `json:"starttls_protocol,omitempty"`
-	StartTLSSucceeded          bool       `json:"starttls_succeeded,omitempty"`
-	QUICBlackholeDetected      bool       `json:"quic_blackhole_detected,omitempty"`
-	AltSvcH3Port               uint16     `json:"alt_svc_h3_port,omitempty"`
-	Errors                     []string   `json:"errors,omitempty"`
+	ProbeStatus                ProbeStatus `json:"probe_status,omitempty"`
+	SupportedVersions          []string    `json:"supported_versions,omitempty"`
+	NegotiatedVersion          string      `json:"negotiated_version,omitempty"`
+	NegotiatedCipher           string      `json:"negotiated_cipher,omitempty"`
+	NegotiatedCipherID         uint16      `json:"negotiated_cipher_id,omitempty"`
+	NegotiatedGroup            string      `json:"negotiated_group,omitempty"`
+	NegotiatedGroupID          uint16      `json:"negotiated_group_id,omitempty"`
+	ServerCipherPreference     bool        `json:"server_cipher_preference,omitempty"`
+	PQCSupportedGroups         []string    `json:"pqc_supported_groups,omitempty"`
+	PureMLKEMGroups            []string    `json:"pure_mlkem_groups,omitempty"`
+	MLDSASignatureSchemes      []string    `json:"mldsa_signature_schemes,omitempty"`
+	CSIPAUSTLSCCM8Supported    bool        `json:"csip_aus_tls_ccm8_supported,omitempty"`
+	MTCSupported               bool        `json:"mtc_supported,omitempty"`
+	DraftKyberSupported        bool        `json:"draft_kyber_supported,omitempty"`
+	ObsoleteDraftKyberOnly     bool        `json:"obsolete_draft_kyber_only,omitempty"`
+	MiddleboxPQCClientDrop     bool        `json:"middlebox_pqc_clienthello_drop,omitempty"`
+	MiddleboxProbe350BOK       bool        `json:"middlebox_probe_350b_ok,omitempty"`
+	MiddleboxProbe1450BOK      bool        `json:"middlebox_probe_1450b_ok,omitempty"`
+	MiddleboxProbe1850BOK      bool        `json:"middlebox_probe_1850b_ok,omitempty"`
+	SNILeafSHA256              string      `json:"sni_leaf_sha256,omitempty"`
+	NoSNILeafSHA256            string      `json:"no_sni_leaf_sha256,omitempty"`
+	DefaultVhostLeak           bool        `json:"default_vhost_leak,omitempty"`
+	WeakSuites                 []string    `json:"weak_suites,omitempty"`
+	FFDHEMinBits               int         `json:"ffdhe_min_bits,omitempty"`
+	CompressionEnabled         bool        `json:"compression_enabled,omitempty"`
+	SecureRenegotiation        bool        `json:"secure_renegotiation,omitempty"`
+	FallbackSCSVSupported      bool        `json:"fallback_scsv_supported,omitempty"`
+	OCSPStapling               bool        `json:"ocsp_stapling,omitempty"`
+	OCSPStatus                 string      `json:"ocsp_status,omitempty"`
+	EarlyDataAccepted          bool        `json:"early_data_accepted,omitempty"`
+	ALPN                       string      `json:"alpn,omitempty"`
+	ServerExtensions           []uint16    `json:"server_extensions,omitempty"`
+	HelloRetryRequired         bool        `json:"hello_retry_required,omitempty"`
+	HRRPQCDowngrade            bool        `json:"hrr_pqc_downgrade,omitempty"`
+	MLDSAExt50MiddleboxDrop    bool        `json:"mldsa_ext50_middlebox_drop,omitempty"`
+	MissingDowngradeSentinel   bool        `json:"missing_downgrade_sentinel,omitempty"`
+	ActiveTLS13Downgrade       bool        `json:"active_tls13_downgrade,omitempty"`
+	IncompleteCertChainWire    bool        `json:"incomplete_cert_chain_wire,omitempty"`
+	DelegatedCredentialAlg     string      `json:"delegated_credential_alg,omitempty"`
+	DelegatedCredentialValidS  uint32      `json:"delegated_credential_valid_s,omitempty"`
+	DelegatedCredentialClassic bool        `json:"delegated_credential_classical_under_pqc,omitempty"`
+	MTLSClientCertRequested    bool        `json:"mtls_client_cert_requested,omitempty"`
+	MTLSClientCertRequired     bool        `json:"mtls_client_cert_required,omitempty"`
+	MTLSPostHandshakeAuth      bool        `json:"mtls_post_handshake_auth,omitempty"`
+	MTLSAcceptableCADNs        []string    `json:"mtls_acceptable_ca_dns,omitempty"`
+	MTLSClientSigAlgs          []string    `json:"mtls_client_sig_algs,omitempty"`
+	MTLSInternalCADisclosed    bool        `json:"mtls_internal_ca_disclosed,omitempty"`
+	Certificates               []CertInfo  `json:"certificates,omitempty"`
+	EdgeHeaders                []string    `json:"edge_headers,omitempty"`
+	StartTLSProtocol           string      `json:"starttls_protocol,omitempty"`
+	StartTLSSucceeded          bool        `json:"starttls_succeeded,omitempty"`
+	QUICBlackholeDetected      bool        `json:"quic_blackhole_detected,omitempty"`
+	AltSvcH3Port               uint16      `json:"alt_svc_h3_port,omitempty"`
+	Errors                     []string    `json:"errors,omitempty"`
 }
 
 // QUICTranscript holds QUIC Initial handshake observations.
@@ -242,6 +254,8 @@ type SSHTranscript struct {
 	KEXPosture                string         `json:"kex_posture,omitempty"`
 	CompositePQCHostKeys      []string       `json:"composite_pqc_host_keys,omitempty"`
 	ObsoleteOpenSSHAlgorithms []string       `json:"obsolete_openssh_algorithms,omitempty"`
+	NegotiatedKex             string         `json:"negotiated_kex,omitempty"`
+	NegotiatedHostKey         string         `json:"negotiated_host_key,omitempty"`
 	Errors                    []string       `json:"errors,omitempty"`
 }
 
@@ -259,6 +273,10 @@ type IKEv2Transcript struct {
 	VendorIDs               []string `json:"vendor_ids,omitempty"`
 	PPKSupported            bool     `json:"ppk_supported,omitempty"`
 	TCP4500Used             bool     `json:"tcp_4500_used,omitempty"`
+	EncryptionAlgorithms    []string `json:"encryption_algorithms,omitempty"`
+	PRFAlgorithms           []string `json:"prf_algorithms,omitempty"`
+	IntegrityAlgorithms     []string `json:"integrity_algorithms,omitempty"`
+	DHGroups                []string `json:"dh_groups,omitempty"`
 	Errors                  []string `json:"errors,omitempty"`
 }
 
@@ -487,6 +505,7 @@ type ScanResult struct {
 	CompletedAt       time.Time          `json:"completed_at"`
 	Target            Target             `json:"target"`
 	Network           NetworkContext     `json:"network"`
+	ProbeStatus       ProbeStatus        `json:"probe_status,omitempty"`
 	Transcript        ProtocolTranscript `json:"transcript"`
 	Fingerprint       FingerprintResult  `json:"fingerprint"`
 	Service           *DetectedService   `json:"service,omitempty"`
