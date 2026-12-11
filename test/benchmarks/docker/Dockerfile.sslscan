@@ -1,0 +1,7 @@
+FROM debian:13-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends sslscan time ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+ENTRYPOINT []
