@@ -144,6 +144,8 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.SSHTran
 	}
 	parsed.Banner = tx.Banner
 	parsed.SSH1Supported = tx.SSH1Supported
+	parsed.NegotiatedKex = negotiateFirstMatch(clientKexAlgorithms, parsed.KexAlgorithms)
+	parsed.NegotiatedHostKey = negotiateFirstMatch(clientHostKeyAlgorithms, parsed.HostKeyAlgorithms)
 
 	// FR-DELTA-06: Attempt pre-auth RFC 8308 SSH_MSG_EXT_INFO strictly before SSH_MSG_SERVICE_REQUEST.
 	negotiatePreAuthExtInfo(conn, br, clientBanner, tx.Banner, clientKexPayload, body[:payloadLen], parsed)
@@ -218,6 +220,20 @@ func isSSHMetaKexAlgorithm(k string) bool {
 	default:
 		return false
 	}
+}
+
+// negotiateFirstMatch implements RFC 4253 section 7.1 deterministic first-match
+// negotiation, skipping SSH KEX pseudo-algorithms.
+func negotiateFirstMatch(clientOffered, serverOffered []string) string {
+	for _, c := range clientOffered {
+		if c == "" || isSSHMetaKexAlgorithm(c) {
+			continue
+		}
+		if slices.Contains(serverOffered, c) {
+			return c
+		}
+	}
+	return ""
 }
 
 func isPQCKexAlgorithm(k string) bool {
@@ -391,6 +407,34 @@ func hasSuffixAny(items []string, suffix string) bool {
 	return false
 }
 
+var (
+	clientKexAlgorithms = []string{
+		"mlkem768x25519-sha256",
+		"sntrup761x25519-sha512",
+		"sntrup761x25519-sha512@openssh.com",
+		"curve25519-sha256",
+		"curve25519-sha256@libssh.org",
+		"ecdh-sha2-nistp256",
+		"ecdh-sha2-nistp384",
+		"ecdh-sha2-nistp521",
+		"diffie-hellman-group14-sha256",
+		"diffie-hellman-group16-sha512",
+		"diffie-hellman-group-exchange-sha256",
+		"ext-info-c",
+		"kex-strict-c-v00@openssh.com",
+	}
+
+	clientHostKeyAlgorithms = []string{
+		"ssh-mldsa44-ed25519",
+		"ssh-ed25519",
+		"ecdsa-sha2-nistp256",
+		"ecdsa-sha2-nistp384",
+		"rsa-sha2-512",
+		"rsa-sha2-256",
+		"ssh-rsa",
+	}
+)
+
 func buildClientKexInitPayload() []byte {
 	var cookie [16]byte
 	_, _ = rand.Read(cookie[:])
@@ -403,8 +447,8 @@ func buildClientKexInitPayload() []byte {
 		payload = binary.BigEndian.AppendUint32(payload, uint32(len(s)))
 		payload = append(payload, s...)
 	}
-	writeList("mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256,ext-info-c,kex-strict-c-v00@openssh.com")
-	writeList("ssh-mldsa44-ed25519,ssh-ed25519,rsa-sha2-512,rsa-sha2-256")
+	writeList(strings.Join(clientKexAlgorithms, ","))
+	writeList(strings.Join(clientHostKeyAlgorithms, ","))
 	writeList("chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com")
 	writeList("chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com")
 	writeList("hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com")
