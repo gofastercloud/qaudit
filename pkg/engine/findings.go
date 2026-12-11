@@ -70,6 +70,9 @@ func formatTargetLabel(target model.Target) string {
 }
 
 func evalTLSFindings(tlsTx *model.TLSTranscript, now time.Time, add func(model.Finding)) {
+	if tlsTx.ProbeStatus == model.ProbeStatusEgressBlocked {
+		return
+	}
 	// 1. Deprecated protocol versions (SSL 2.0/3.0 -> CRITICAL; TLS 1.0/1.1 -> HIGH).
 	var critVers, highVers []string
 	checkVer := func(v string) {
@@ -639,6 +642,9 @@ var tlsExtendedRuleTable = map[string]tlsRuleMeta{
 // deterministic model.Finding entries, skipping rules already present in existing.
 func EvaluateTLSExtendedFindings(target model.Target, ext *tlsraw.ExtendedResult, existing []model.Finding) []model.Finding {
 	if ext == nil || len(ext.Vulns.RuleIDs) == 0 {
+		return nil
+	}
+	if ext.Transcript != nil && ext.Transcript.ProbeStatus == model.ProbeStatusEgressBlocked {
 		return nil
 	}
 	seen := make(map[string]bool, len(existing))

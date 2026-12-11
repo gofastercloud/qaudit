@@ -223,6 +223,10 @@ func schemeMapping(scheme string) (model.TransportKind, string, uint16) {
 		return model.TransportSSH, "", 22
 	case "ikev2", "ipsec":
 		return model.TransportIKEv2, "", 500
+	case "smtps":
+		return model.TransportTLS, "", 465
+	case "submission":
+		return model.TransportTLS, "smtp", 587
 	case "smtp", "imap", "pop3", "ftp", "ldap", "xmpp", "postgres", "mysql", "rdp":
 		return model.TransportTLS, strings.ToLower(scheme), starttls.DefaultPort(scheme)
 	default:

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -55,6 +56,7 @@ type Config struct {
 	ProgressFunc    model.ProgressFunc
 	DNSResolver     *dnscrypto.Resolver
 	KeyRing         *iobuf.KeyRing
+	Dialer          transport.Dialer
 	VulnCorrelator  VulnCorrelator
 	PostHooks       []PostProbeHook
 }
@@ -84,14 +86,18 @@ func NewScanner(cfg Config) (*Scanner, error) {
 		}
 	}
 
-	dialer, err := transport.NewUltraFastDialer(transport.DialOptions{
-		Timeout:       cfg.Timeout,
-		Gentle:        cfg.Gentle,
-		MaxConnsPerIP: cfg.MaxConnsPerIP,
-		ProxyURL:      cfg.ProxyURL,
-	})
-	if err != nil {
-		return nil, err
+	var err error
+	dialer := cfg.Dialer
+	if dialer == nil {
+		dialer, err = transport.NewUltraFastDialer(transport.DialOptions{
+			Timeout:       cfg.Timeout,
+			Gentle:        cfg.Gentle,
+			MaxConnsPerIP: cfg.MaxConnsPerIP,
+			ProxyURL:      cfg.ProxyURL,
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	kr := cfg.KeyRing
@@ -195,7 +201,7 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 
 		case model.TransportSSH:
 			sp := sshraw.NewProber(dialer, s.cfg.Timeout, s.cfg.Gentle)
-			sRes, _ := sp.ProbeAudit(ctx, target)
+			sRes, sshErr := sp.ProbeAudit(ctx, target)
 			var stx *model.SSHTranscript
 			if sRes != nil && sRes.Transcript != nil {
 				stx = sRes.Transcript
@@ -203,8 +209,10 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 				stx.CompositePQCHostKeys = sRes.CompositePQCHostKeys
 				stx.ObsoleteOpenSSHAlgorithms = sRes.ObsoleteOpenSSHAlgorithms
 			}
+			sshStatus := classifySSHProbeStatus(stx, sshErr)
 			netMu.Lock()
 			res.Transcript.SSH = stx
+			res.ProbeStatus = sshStatus
 			if stx != nil {
 				res.Fingerprint.HASSH = fingerprint.ComputeHASSH(stx)
 			}
@@ -213,10 +221,11 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 		case model.TransportIKEv2:
 			ip := ikev2.NewProber(dialer, s.cfg.Timeout)
 			var iRes *ikev2.AuditResult
+			var ikeErr error
 			if target.Tags["ike_tcp"] == "true" {
-				iRes, _ = ip.ProbeTCP(ctx, target)
+				iRes, ikeErr = ip.ProbeTCP(ctx, target)
 			} else {
-				iRes, _ = ip.ProbeAudit(ctx, target)
+				iRes, ikeErr = ip.ProbeAudit(ctx, target)
 			}
 			var itx *model.IKEv2Transcript
 			if iRes != nil && iRes.Transcript != nil {
@@ -224,8 +233,10 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 				itx.PPKSupported = iRes.PPKSupported
 				itx.TCP4500Used = iRes.TCP4500Used
 			}
+			ikeStatus := classifyIKEv2ProbeStatus(itx, ikeErr)
 			netMu.Lock()
 			res.Transcript.IKEv2 = itx
+			res.ProbeStatus = ikeStatus
 			netMu.Unlock()
 
 		default: // TransportTLS (with optional StartTLS)
@@ -256,7 +267,7 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 				}()
 			}
 
-			ext, _ := tp.ProbeExtended(ctx, target)
+			ext, tlsErr := tp.ProbeExtended(ctx, target)
 			fpWG.Wait()
 
 			var ttx *model.TLSTranscript
@@ -266,10 +277,12 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 			if ttx != nil && target.StartTLS == "" && !s.cfg.Offline {
 				checkAltSvcBlackhole(ctx, dialer, target, ttx, s.cfg.Timeout)
 			}
+			tlsStatus := classifyTLSProbeStatus(target, ttx, tlsErr)
 
 			netMu.Lock()
 			tlsExt = ext
 			res.Transcript.TLS = ttx
+			res.ProbeStatus = tlsStatus
 			res.Fingerprint.JARM = jarmStr
 			res.Fingerprint.PQJARM = pqjarmStr
 			res.Fingerprint.AlertVectors = alertVecs
@@ -311,9 +324,11 @@ func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.Sca
 	res.Findings = append(res.Findings, enrichAndEvaluatePKI(target, res.Transcript.TLS)...)
 
 	// Pure cryptographic posture findings (protocol, cipher, cert, PQC-readiness)
-	res.Findings = append(res.Findings, EvaluateCryptoFindings(target, &res.Transcript, time.Now().UTC())...)
-	if tlsExt != nil {
-		res.Findings = append(res.Findings, EvaluateTLSExtendedFindings(target, tlsExt, res.Findings)...)
+	if res.ProbeStatus != model.ProbeStatusEgressBlocked {
+		res.Findings = append(res.Findings, EvaluateCryptoFindings(target, &res.Transcript, time.Now().UTC())...)
+		if tlsExt != nil {
+			res.Findings = append(res.Findings, EvaluateTLSExtendedFindings(target, tlsExt, res.Findings)...)
+		}
 	}
 
 	// Phase 8 post-handshake hooks
@@ -672,4 +687,58 @@ func mergeVulnFindings(base, extra []model.VulnFinding) []model.VulnFinding {
 		}
 	}
 	return base
+}
+
+func classifyTLSProbeStatus(target model.Target, ttx *model.TLSTranscript, tlsErr error) model.ProbeStatus {
+	if ttx != nil && ttx.ProbeStatus != "" {
+		return ttx.ProbeStatus
+	}
+	if tlsErr != nil {
+		status := tlsraw.ClassifyDialError(target, tlsErr)
+		if ttx != nil {
+			ttx.ProbeStatus = status
+		}
+		return status
+	}
+	if ttx != nil && (ttx.NegotiatedVersion != "" || len(ttx.Certificates) > 0) {
+		ttx.ProbeStatus = model.ProbeStatusOK
+		return model.ProbeStatusOK
+	}
+	return model.ProbeStatusError
+}
+
+func classifySSHProbeStatus(stx *model.SSHTranscript, sshErr error) model.ProbeStatus {
+	if stx != nil && (stx.Banner != "" || len(stx.KexAlgorithms) > 0) {
+		return model.ProbeStatusOK
+	}
+	if sshErr != nil {
+		var opErr *net.OpError
+		if errors.As(sshErr, &opErr) && opErr.Op == "dial" {
+			return model.ProbeStatusUnreachable
+		}
+		return model.ProbeStatusError
+	}
+	return model.ProbeStatusError
+}
+
+func classifyIKEv2ProbeStatus(itx *model.IKEv2Transcript, ikeErr error) model.ProbeStatus {
+	if itx != nil && (itx.ResponderSPI != "" ||
+		len(itx.DHGroups) > 0 ||
+		len(itx.ClassicalAcceptedGroups) > 0 ||
+		len(itx.ADDKEMLKEMSupported) > 0 ||
+		len(itx.EncryptionAlgorithms) > 0 ||
+		len(itx.PRFAlgorithms) > 0 ||
+		len(itx.IntegrityAlgorithms) > 0 ||
+		itx.SelectedProposal != "" ||
+		itx.IKEv1AggressiveMode) {
+		return model.ProbeStatusOK
+	}
+	if ikeErr != nil {
+		var opErr *net.OpError
+		if errors.As(ikeErr, &opErr) && opErr.Op == "dial" {
+			return model.ProbeStatusUnreachable
+		}
+		return model.ProbeStatusError
+	}
+	return model.ProbeStatusUnreachable
 }
