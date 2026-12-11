@@ -163,6 +163,16 @@ func (p *Prober) ProbeExtended(ctx context.Context, target model.Target) (*Exten
 	if primary == nil || primary.CipherSuite == 0 {
 		primary = resp350B
 	}
+	tlsSucceeded := (primary != nil && primary.CipherSuite != 0) || len(certWithSNI) > 0
+	if !tlsSucceeded {
+		probeErrs := []error{err11EC, err350B, err11ED, errExt50, certErr}
+		if status, handled := classifyFailedProbe(target, startTLSSucceeded, probeErrs); handled {
+			tx.ProbeStatus = status
+			return ext, nil
+		}
+	} else {
+		tx.ProbeStatus = model.ProbeStatusOK
+	}
 	if primary != nil && primary.CipherSuite != 0 {
 		tx.NegotiatedVersion = VersionName(primary.NegotiatedVersion)
 		tx.NegotiatedCipherID = primary.CipherSuite
@@ -312,6 +322,14 @@ func (p *Prober) ProbeExtended(ctx context.Context, target model.Target) (*Exten
 		}
 	}
 
+	if tx.ProbeStatus == "" {
+		if tx.NegotiatedCipherID != 0 || len(tx.Certificates) > 0 {
+			tx.ProbeStatus = model.ProbeStatusOK
+		} else if len(tx.Errors) > 0 {
+			tx.ProbeStatus = model.ProbeStatusError
+		}
+	}
+
 	return ext, nil
 }
 
@@ -359,13 +377,13 @@ func (p *Prober) dialWithStartTLS(ctx context.Context, addr, startTLSProto, sni 
 
 	conn, err := p.dialer.DialContext(probeCtx, "tcp", addr)
 	if err != nil {
-		return nil, false, err
+		return nil, false, &dialError{err: err}
 	}
 	if startTLSProto != "" {
 		upgraded, err := starttls.Upgrade(conn, startTLSProto, sni, p.opts.Timeout)
 		if err != nil {
 			_ = p.dialer.CloseConn(conn, p.opts.Gentle)
-			return nil, false, err
+			return nil, false, &starttlsUpgradeError{err: err}
 		}
 		return upgraded, true, nil
 	}
