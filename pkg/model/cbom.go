@@ -1308,6 +1308,16 @@ func pqcQuantumLevel(name string) int {
 	if strings.Contains(upper, "KYBER") {
 		return 0
 	}
+	if strings.Contains(upper, "SLH-DSA") {
+		switch {
+		case strings.Contains(upper, "-256S"), strings.Contains(upper, "-256F"):
+			return 5
+		case strings.Contains(upper, "-192S"), strings.Contains(upper, "-192F"):
+			return 3
+		case strings.Contains(upper, "-128S"), strings.Contains(upper, "-128F"):
+			return 1
+		}
+	}
 	switch {
 	case strings.Contains(upper, "1024"), strings.Contains(upper, "MLDSA87"), strings.Contains(upper, "ML-DSA-87"),
 		strings.Contains(upper, "AES-256"), strings.Contains(upper, "AES_256"), strings.Contains(upper, "CHACHA20"):
