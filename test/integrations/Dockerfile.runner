@@ -1,6 +1,8 @@
 # Multi-stage container runner for full native qaudit integration testing
 # (Go 1.27 + gcc C-ABI FFI + Nmap NSE + Lua 5.4 + OpenJDK 21 + Gradle + iproute2/nftables)
 
+FROM gradle:8-jdk21 AS gradle_dist
+
 FROM golang:1.27 AS builder
 
 WORKDIR /src
@@ -23,7 +25,6 @@ RUN apt-get update && \
         ca-certificates \
         curl \
         gcc \
-        gradle \
         iproute2 \
         libc6-dev \
         lua5.4 \
@@ -33,6 +34,9 @@ RUN apt-get update && \
         openjdk-21-jdk \
         socat && \
     rm -rf /var/lib/apt/lists/*
+
+COPY --from=gradle_dist /opt/gradle /opt/gradle
+ENV PATH="/opt/gradle/bin:${PATH}"
 
 COPY --from=builder /out/qaudit /usr/local/bin/qaudit
 COPY --from=builder /out/qauditd /usr/local/bin/qauditd
@@ -45,7 +49,7 @@ RUN ldconfig
 WORKDIR /workspace
 COPY . /workspace
 
-# Pre-warm Burp Montoya Java compilation in the runner image when Maven Central is reachable.
-RUN cd /workspace/integrations/burpsuite && gradle --no-daemon compileJava || true
+# Pre-warm Burp Montoya Java compilation and JAR packaging in the runner image when Maven Central is reachable.
+RUN cd /workspace/integrations/burpsuite && gradle --no-daemon build jar || true
 
 CMD ["go", "test", "-v", "./test/integrations/..."]
