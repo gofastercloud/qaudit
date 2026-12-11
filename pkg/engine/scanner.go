@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -135,11 +136,20 @@ func (s *Scanner) Close() {
 	}
 }
 
+func formatScanID(ms int64, seq uint64) string {
+	var buf [48]byte
+	b := append(buf[:0], "qaudit-"...)
+	b = strconv.AppendInt(b, ms, 10)
+	b = append(b, '-')
+	b = strconv.AppendUint(b, seq, 10)
+	return string(b)
+}
+
 // ScanTarget executes the 2-Wave audit on a single Target.
 func (s *Scanner) ScanTarget(ctx context.Context, target model.Target) model.ScanResult {
 	started := time.Now().UTC()
 	res := model.ScanResult{
-		ScanID:    fmt.Sprintf("qaudit-%d-%d", started.UnixMilli(), s.scanSeq.Add(1)),
+		ScanID:    formatScanID(started.UnixMilli(), s.scanSeq.Add(1)),
 		StartedAt: started,
 		Target:    target,
 	}

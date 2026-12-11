@@ -50,19 +50,9 @@ func (p *Prober) ProbeHeartbleed(ctx context.Context, addr, startTLSProto, sni s
 	slab := p.opts.Slabs.Get16K()
 	defer slab.Release(true)
 
-	tpl := BuildTemplate(TemplateConfig{
-		Name:              "vuln_heartbleed",
-		MaxVersion:        VersionTLS12,
-		CipherSuites:      AllKnownTLS12Suites(),
-		SupportedVersions: []uint16{VersionTLS12, VersionTLS11, VersionTLS10},
-		SupportedGroups:   []uint16{GroupX25519, GroupSecp256r1, GroupFFDHE2048},
-		SignatureSchemes:  defaultSigSchemes,
-		IncludeHeartbeat:  true,
-	})
-
 	var random [32]byte
 	_, _ = rand.Read(random[:])
-	n, err := tpl.PatchClientHello(slab.Bytes(), random, sni, nil)
+	n, err := tplVulnHeartbleed.PatchClientHello(slab.Bytes(), random, sni, nil)
 	if err != nil {
 		return false, err
 	}
@@ -130,18 +120,9 @@ func (p *Prober) ProbeCCSInjection(ctx context.Context, addr, startTLSProto, sni
 	slab := p.opts.Slabs.Get4K()
 	defer slab.Release(true)
 
-	tpl := BuildTemplate(TemplateConfig{
-		Name:              "vuln_ccs_injection",
-		MaxVersion:        VersionTLS12,
-		CipherSuites:      AllKnownTLS12Suites(),
-		SupportedVersions: []uint16{VersionTLS12, VersionTLS11, VersionTLS10},
-		SupportedGroups:   []uint16{GroupX25519, GroupSecp256r1, GroupFFDHE2048},
-		SignatureSchemes:  defaultSigSchemes,
-	})
-
 	var random [32]byte
 	_, _ = rand.Read(random[:])
-	n, err := tpl.PatchClientHello(slab.Bytes(), random, sni, nil)
+	n, err := tplVulnCCSInjection.PatchClientHello(slab.Bytes(), random, sni, nil)
 	if err != nil {
 		return false, err
 	}
@@ -366,22 +347,9 @@ func (p *Prober) ProbeTicketbleed(ctx context.Context, addr, startTLSProto, sni 
 	slab := p.opts.Slabs.Get16K()
 	defer slab.Release(true)
 
-	shortSID := []byte{0x41}
-	tpl := BuildTemplate(TemplateConfig{
-		Name:                 "vuln_ticketbleed",
-		MaxVersion:           VersionTLS12,
-		CipherSuites:         AllKnownTLS12Suites(),
-		SupportedVersions:    []uint16{VersionTLS12},
-		SupportedGroups:      []uint16{GroupX25519, GroupSecp256r1, GroupFFDHE2048},
-		SignatureSchemes:     defaultSigSchemes,
-		UseCustomSessionID:   true,
-		SessionID:            shortSID,
-		IncludeSessionTicket: true,
-	})
-
 	var random [32]byte
 	_, _ = rand.Read(random[:])
-	n, err := tpl.PatchClientHello(slab.Bytes(), random, sni, nil)
+	n, err := tplVulnTicketbleed.PatchClientHello(slab.Bytes(), random, sni, nil)
 	if err != nil {
 		return false, err
 	}
@@ -418,7 +386,7 @@ func (p *Prober) ProbeTicketbleed(ctx context.Context, addr, startTLSProto, sni 
 		return false, nil
 	}
 	sid := buf[39 : 39+sidLen]
-	if sid[0] != shortSID[0] {
+	if sid[0] != 0x41 {
 		return false, nil
 	}
 	for _, b := range sid[1:] {
@@ -431,16 +399,7 @@ func (p *Prober) ProbeTicketbleed(ctx context.Context, addr, startTLSProto, sni 
 
 // ProbeCRIME checks whether the server accepts TLS DEFLATE compression (0x01).
 func (p *Prober) ProbeCRIME(ctx context.Context, addr, startTLSProto, sni string) (bool, error) {
-	tpl := BuildTemplate(TemplateConfig{
-		Name:               "vuln_crime",
-		MaxVersion:         VersionTLS12,
-		CipherSuites:       AllKnownTLS12Suites(),
-		SupportedVersions:  []uint16{VersionTLS12, VersionTLS11, VersionTLS10},
-		SupportedGroups:    []uint16{GroupX25519, GroupSecp256r1, GroupFFDHE2048},
-		SignatureSchemes:   defaultSigSchemes,
-		CompressionMethods: []byte{0x01, 0x00}, // DEFLATE + NULL
-	})
-	resp, _, err := p.probeTemplate16K(ctx, addr, startTLSProto, sni, tpl, nil)
+	resp, _, err := p.probeTemplateWithSlab(ctx, addr, startTLSProto, sni, tplVulnCRIME, nil, true)
 	if err != nil || resp == nil || resp.AlertReceived || resp.CipherSuite == 0 {
 		return false, err
 	}
@@ -450,7 +409,58 @@ func (p *Prober) ProbeCRIME(ctx context.Context, addr, startTLSProto, sni string
 // ProbeECHSupport sends a TLS 1.3 ClientHello with an RFC 9849 GREASE ECH
 // extension (0xFE0D) to verify clean ECH handling without middlebox/server rejection.
 func (p *Prober) ProbeECHSupport(ctx context.Context, addr, startTLSProto, sni string) (bool, error) {
-	tpl := BuildTemplate(TemplateConfig{
+	resp, _, err := p.probeTemplateWithSlab(ctx, addr, startTLSProto, sni, tplECHGrease, func(k *iobuf.KeySlot) []byte {
+		return k.X25519Pub[:]
+	}, true)
+	if err != nil || resp == nil || resp.AlertReceived || resp.CipherSuite == 0 {
+		return false, err
+	}
+	return resp.NegotiatedVersion == VersionTLS13, nil
+}
+
+var (
+	tplVulnHeartbleed = BuildTemplate(TemplateConfig{
+		Name:              "vuln_heartbleed",
+		MaxVersion:        VersionTLS12,
+		CipherSuites:      AllKnownTLS12Suites(),
+		SupportedVersions: []uint16{VersionTLS12, VersionTLS11, VersionTLS10},
+		SupportedGroups:   []uint16{GroupX25519, GroupSecp256r1, GroupFFDHE2048},
+		SignatureSchemes:  defaultSigSchemes,
+		IncludeHeartbeat:  true,
+	})
+
+	tplVulnCCSInjection = BuildTemplate(TemplateConfig{
+		Name:              "vuln_ccs_injection",
+		MaxVersion:        VersionTLS12,
+		CipherSuites:      AllKnownTLS12Suites(),
+		SupportedVersions: []uint16{VersionTLS12, VersionTLS11, VersionTLS10},
+		SupportedGroups:   []uint16{GroupX25519, GroupSecp256r1, GroupFFDHE2048},
+		SignatureSchemes:  defaultSigSchemes,
+	})
+
+	tplVulnTicketbleed = BuildTemplate(TemplateConfig{
+		Name:                 "vuln_ticketbleed",
+		MaxVersion:           VersionTLS12,
+		CipherSuites:         AllKnownTLS12Suites(),
+		SupportedVersions:    []uint16{VersionTLS12},
+		SupportedGroups:      []uint16{GroupX25519, GroupSecp256r1, GroupFFDHE2048},
+		SignatureSchemes:     defaultSigSchemes,
+		UseCustomSessionID:   true,
+		SessionID:            []byte{0x41},
+		IncludeSessionTicket: true,
+	})
+
+	tplVulnCRIME = BuildTemplate(TemplateConfig{
+		Name:               "vuln_crime",
+		MaxVersion:         VersionTLS12,
+		CipherSuites:       AllKnownTLS12Suites(),
+		SupportedVersions:  []uint16{VersionTLS12, VersionTLS11, VersionTLS10},
+		SupportedGroups:    []uint16{GroupX25519, GroupSecp256r1, GroupFFDHE2048},
+		SignatureSchemes:   defaultSigSchemes,
+		CompressionMethods: []byte{0x01, 0x00}, // DEFLATE + NULL
+	})
+
+	tplECHGrease = BuildTemplate(TemplateConfig{
 		Name:              "rfc9849_ech_grease",
 		MaxVersion:        VersionTLS13,
 		CipherSuites:      AllKnownTLS13Suites(),
@@ -463,11 +473,4 @@ func (p *Prober) ProbeECHSupport(ctx context.Context, addr, startTLSProto, sni s
 		KeyShareSize:      32,
 		IncludeECHGrease:  true,
 	})
-	resp, _, err := p.probeTemplate16K(ctx, addr, startTLSProto, sni, tpl, func(k *iobuf.KeySlot) []byte {
-		return k.X25519Pub[:]
-	})
-	if err != nil || resp == nil || resp.AlertReceived || resp.CipherSuite == 0 {
-		return false, err
-	}
-	return resp.NegotiatedVersion == VersionTLS13, nil
-}
+)

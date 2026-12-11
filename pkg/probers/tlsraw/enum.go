@@ -2,9 +2,7 @@ package tlsraw
 
 import (
 	"context"
-	"crypto/rand"
 	"slices"
-	"time"
 
 	"github.com/gofastercloud/qaudit/pkg/iobuf"
 )
@@ -41,9 +39,9 @@ func (p *Prober) EnumerateCipherSuites(
 				return supported, flights, ctx.Err()
 			}
 			tpl := buildEnumTemplate(version, batch)
-			resp, _, err := p.probeTemplate16K(ctx, addr, startTLSProto, sni, tpl, func(k *iobuf.KeySlot) []byte {
+			resp, _, err := p.probeTemplateWithSlab(ctx, addr, startTLSProto, sni, tpl, func(k *iobuf.KeySlot) []byte {
 				return k.X25519Pub[:]
-			})
+			}, true)
 			flights++
 			if err != nil || resp == nil || resp.AlertReceived || resp.CipherSuite == 0 {
 				break
@@ -83,9 +81,9 @@ func (p *Prober) CheckCipherPreference1Flight(
 		version = VersionTLS12
 	}
 	tpl := buildEnumTemplate(version, []uint16{alternateB, preferredA})
-	resp, _, err := p.probeTemplate16K(ctx, addr, startTLSProto, sni, tpl, func(k *iobuf.KeySlot) []byte {
+	resp, _, err := p.probeTemplateWithSlab(ctx, addr, startTLSProto, sni, tpl, func(k *iobuf.KeySlot) []byte {
 		return k.X25519Pub[:]
-	})
+	}, true)
 	if err != nil || resp == nil || resp.AlertReceived || resp.CipherSuite == 0 {
 		return false, 1, err
 	}
@@ -127,47 +125,4 @@ func buildEnumTemplate(version uint16, suites []uint16) *ClientHelloTemplate {
 		KeyShareGroup:     GroupX25519,
 		KeyShareSize:      32,
 	})
-}
-
-func (p *Prober) probeTemplate16K(
-	ctx context.Context,
-	addr, startTLSProto, sni string,
-	tpl *ClientHelloTemplate,
-	shareFn func(*iobuf.KeySlot) []byte,
-) (*ServerResponse, bool, error) {
-	conn, stlsOK, err := p.dialWithStartTLS(ctx, addr, startTLSProto, sni)
-	if err != nil {
-		return nil, false, err
-	}
-	defer func() { _ = p.dialer.CloseConn(conn, p.opts.Gentle) }()
-
-	slab := p.opts.Slabs.Get16K()
-	defer slab.Release(false)
-
-	var random [32]byte
-	_, _ = rand.Read(random[:])
-
-	var keyShare []byte
-	if tpl.HasKeyShare {
-		if p.opts.KeyRing != nil {
-			keyShare = shareFn(p.opts.KeyRing.Next())
-		} else {
-			keyShare = make([]byte, tpl.KeyShareSize)
-			_, _ = rand.Read(keyShare)
-		}
-	}
-
-	n, err := tpl.PatchClientHello(slab.Bytes(), random, sni, keyShare)
-	if err != nil {
-		return nil, stlsOK, err
-	}
-
-	deadline := time.Now().Add(p.opts.Timeout)
-	_ = conn.SetWriteDeadline(deadline)
-	if _, err := conn.Write(slab.Slice(n)); err != nil {
-		return nil, stlsOK, err
-	}
-
-	resp, err := ReadServerHandshake(conn, deadline)
-	return resp, stlsOK, err
 }
