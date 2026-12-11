@@ -27,6 +27,9 @@ func BuildCycloneDX17(opts CBOMOptions, results ...model.ScanResult) *cdx.BOM {
 		bom.Metadata.DistributionConstraints = &cdx.DistributionConstraints{TLP: opts.TLP}
 	}
 	ts := time.Now().UTC().Format(time.RFC3339)
+	if bom.Metadata != nil && bom.Metadata.Timestamp != "" {
+		ts = bom.Metadata.Timestamp
+	}
 	citations := []cdx.Citation{
 		{BOMRef: "cite:wire-prober", Pointers: &[]string{"/components"}, Timestamp: ts, Process: "qaudit-wire-prober", Note: "Non-authenticating handshake observation"},
 		{BOMRef: "cite:vulndb", Pointers: &[]string{"/vulnerabilities"}, Timestamp: ts, Process: "qaudit-vulndb-qdb", Note: "Offline CISA KEV / EPSS / cvelistV5 / OSV correlation"},

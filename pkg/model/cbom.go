@@ -2,6 +2,7 @@ package model
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"slices"
@@ -24,12 +25,11 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 	}
 	bom := cdx.NewBOM()
 	bom.SpecVersion = cdx.SpecVersion1_7
-	bom.SerialNumber = "urn:uuid:" + newUUIDv4()
 	bom.Version = 1
 
 	metaProps := make([]cdx.Property, 0, 2)
 	bom.Metadata = &cdx.Metadata{
-		Timestamp: time.Now().UTC().Format(time.RFC3339),
+		Timestamp: deterministicBOMTimestamp(results),
 		Tools: &cdx.ToolsChoice{
 			Components: &[]cdx.Component{
 				{
@@ -236,10 +236,32 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				cdx.Property{Name: "qaudit:pqc:mldsa87_ready", Value: fmt.Sprintf("%t", isMLDSA87Ready(t))},
 				cdx.Property{Name: "qaudit:pqc:hybrid_kex_negotiated", Value: fmt.Sprintf("%t", isHybridKEMName(strings.ToUpper(strings.TrimSpace(t.NegotiatedGroup))))},
 			)
-			if isTLSLegacyOrCleartext(t) {
+			if isTLSLegacyOrCleartext(t, r.ProbeStatus) {
 				tlsProps = append(tlsProps, cdx.Property{
 					Name:  "qaudit:transport:legacy_or_cleartext",
 					Value: "true",
+				})
+			}
+			if t.StartTLSProtocol != "" {
+				tlsProps = append(tlsProps,
+					cdx.Property{Name: "qaudit:tls:starttls_protocol", Value: t.StartTLSProtocol},
+					cdx.Property{Name: "qaudit:tls:starttls_succeeded", Value: fmt.Sprintf("%t", t.StartTLSSucceeded)},
+				)
+			}
+			probeStatus := r.ProbeStatus
+			if probeStatus == "" {
+				probeStatus = t.ProbeStatus
+			}
+			if probeStatus != "" {
+				tlsProps = append(tlsProps, cdx.Property{
+					Name:  "qaudit:probe:status",
+					Value: string(probeStatus),
+				})
+			}
+			if svcProto := serviceProtocol(r, t); svcProto != "" {
+				tlsProps = append(tlsProps, cdx.Property{
+					Name:  "qaudit:service:protocol",
+					Value: svcProto,
 				})
 			}
 			if len(t.SupportedVersions) > 0 {
@@ -457,13 +479,40 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 
 		if s := r.Transcript.SSH; s != nil {
 			protoRef := fmt.Sprintf("protocol:ssh:%s", targetLabel)
+			var activeRefs []cdx.RelatedCryptographicAsset
+			var dependsOn []string
 			var provides []string
-			for _, kex := range s.PQCKex {
-				if kex == "" {
+
+			if s.NegotiatedKex != "" && !isSSHPseudoKex(s.NegotiatedKex) {
+				ref := addAlgorithmTree(addComponent, addDep, s.NegotiatedKex, cdx.CryptoPrimitiveKeyAgree)
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
+				dependsOn = appendUnique(dependsOn, ref)
+			}
+			if s.NegotiatedHostKey != "" {
+				ref := addAlgorithmComponent(addComponent, s.NegotiatedHostKey, cdx.CryptoPrimitiveSignature)
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
+				dependsOn = appendUnique(dependsOn, ref)
+			}
+
+			for _, kex := range s.KexAlgorithms {
+				if kex == "" || isSSHPseudoKex(kex) {
 					continue
 				}
 				ref := addAlgorithmTree(addComponent, addDep, kex, cdx.CryptoPrimitiveKeyAgree)
-				provides = appendUnique(provides, ref)
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
+				if kex != s.NegotiatedKex {
+					provides = appendUnique(provides, ref)
+				}
+			}
+			for _, kex := range s.PQCKex {
+				if kex == "" || isSSHPseudoKex(kex) {
+					continue
+				}
+				ref := addAlgorithmTree(addComponent, addDep, kex, cdx.CryptoPrimitiveKeyAgree)
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
+				if kex != s.NegotiatedKex {
+					provides = appendUnique(provides, ref)
+				}
 			}
 
 			for _, hk := range s.CompositePQCHostKeys {
@@ -471,13 +520,45 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 					continue
 				}
 				ref := addAlgorithmComponent(addComponent, hk, cdx.CryptoPrimitiveSignature)
-				provides = appendUnique(provides, ref)
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
+				if hk != s.NegotiatedHostKey {
+					provides = appendUnique(provides, ref)
+				}
 			}
 			for _, hk := range s.PQCHostKeys {
 				if hk == "" {
 					continue
 				}
 				ref := addAlgorithmComponent(addComponent, hk, cdx.CryptoPrimitiveSignature)
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
+				if hk != s.NegotiatedHostKey {
+					provides = appendUnique(provides, ref)
+				}
+			}
+			for _, hk := range s.HostKeyAlgorithms {
+				if hk == "" {
+					continue
+				}
+				ref := addAlgorithmComponent(addComponent, hk, cdx.CryptoPrimitiveSignature)
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
+				if hk != s.NegotiatedHostKey {
+					provides = appendUnique(provides, ref)
+				}
+			}
+			for _, enc := range s.EncryptionC2S {
+				if enc == "" {
+					continue
+				}
+				ref := addAlgorithmComponent(addComponent, enc, inferSSHEncryptionPrimitive(enc))
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
+				provides = appendUnique(provides, ref)
+			}
+			for _, mac := range s.MACC2S {
+				if mac == "" {
+					continue
+				}
+				ref := addAlgorithmComponent(addComponent, mac, cdx.CryptoPrimitiveMAC)
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
 				provides = appendUnique(provides, ref)
 			}
 
@@ -490,6 +571,18 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 				sshProps = append(sshProps, cdx.Property{
 					Name:  "qaudit:ssh:kex_posture",
 					Value: s.KEXPosture,
+				})
+			}
+			if s.NegotiatedKex != "" {
+				sshProps = append(sshProps, cdx.Property{
+					Name:  "qaudit:ssh:negotiated_kex",
+					Value: s.NegotiatedKex,
+				})
+			}
+			if s.NegotiatedHostKey != "" {
+				sshProps = append(sshProps, cdx.Property{
+					Name:  "qaudit:ssh:negotiated_host_key",
+					Value: s.NegotiatedHostKey,
 				})
 			}
 			if len(s.CompositePQCHostKeys) > 0 {
@@ -521,30 +614,76 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 					Value: strings.Join(s.PQCKex, ","),
 				})
 			}
+			protoProps := &cdx.CryptoProtocolProperties{
+				Type:    cdx.CryptoProtocolTypeSSH,
+				Version: s.Banner,
+			}
+			if len(activeRefs) > 0 {
+				protoProps.RelatedCryptographicAssets = &activeRefs
+			}
 			addComponent(cdx.Component{
 				Type:   cdx.ComponentTypeCryptographicAsset,
 				BOMRef: protoRef,
 				Name:   fmt.Sprintf("SSH endpoint %s", targetLabel),
 				CryptoProperties: &cdx.CryptoProperties{
-					AssetType: cdx.CryptoAssetTypeProtocol,
-					ProtocolProperties: &cdx.CryptoProtocolProperties{
-						Type:    cdx.CryptoProtocolTypeSSH,
-						Version: s.Banner,
-					},
+					AssetType:          cdx.CryptoAssetTypeProtocol,
+					ProtocolProperties: protoProps,
 				},
 				Properties: &sshProps,
 			})
-			addDep(protoRef, nil, provides)
+			addDep(protoRef, dependsOn, provides)
 		}
 
 		if ike := r.Transcript.IKEv2; ike != nil {
 			protoRef := fmt.Sprintf("protocol:ikev2:%s", targetLabel)
+			var activeRefs []cdx.RelatedCryptographicAsset
 			var provides []string
+			for _, grp := range ike.DHGroups {
+				if grp == "" {
+					continue
+				}
+				ref := addAlgorithmTree(addComponent, addDep, grp, cdx.CryptoPrimitiveKeyAgree)
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
+				provides = appendUnique(provides, ref)
+			}
+			for _, grp := range ike.ClassicalAcceptedGroups {
+				if grp == "" {
+					continue
+				}
+				ref := addAlgorithmTree(addComponent, addDep, grp, cdx.CryptoPrimitiveKeyAgree)
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
+				provides = appendUnique(provides, ref)
+			}
 			for _, kem := range ike.ADDKEMLKEMSupported {
 				if kem == "" {
 					continue
 				}
 				ref := addAlgorithmTree(addComponent, addDep, kem, cdx.CryptoPrimitiveKEM)
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
+				provides = appendUnique(provides, ref)
+			}
+			for _, enc := range ike.EncryptionAlgorithms {
+				if enc == "" {
+					continue
+				}
+				ref := addAlgorithmComponent(addComponent, enc, inferIKEEncryptionPrimitive(enc))
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
+				provides = appendUnique(provides, ref)
+			}
+			for _, prf := range ike.PRFAlgorithms {
+				if prf == "" {
+					continue
+				}
+				ref := addAlgorithmComponent(addComponent, prf, cdx.CryptoPrimitiveKDF)
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
+				provides = appendUnique(provides, ref)
+			}
+			for _, integ := range ike.IntegrityAlgorithms {
+				if integ == "" {
+					continue
+				}
+				ref := addAlgorithmComponent(addComponent, integ, cdx.CryptoPrimitiveMAC)
+				activeRefs = appendUniqueAsset(activeRefs, "algorithm", ref)
 				provides = appendUnique(provides, ref)
 			}
 			ikeProps := append([]cdx.Property{}, baseProps...)
@@ -566,26 +705,42 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 					Value: "true",
 				})
 			}
+			if ike.NATTDPort4500 {
+				ikeProps = append(ikeProps, cdx.Property{
+					Name:  "qaudit:ikev2:natt_4500",
+					Value: "true",
+				})
+			}
 			if ike.FragmentationSupported {
 				ikeProps = append(ikeProps, cdx.Property{
 					Name:  "qaudit:ikev2:fragmentation",
 					Value: "true",
 				})
 			}
+			if ike.SelectedProposal != "" {
+				ikeProps = append(ikeProps, cdx.Property{
+					Name:  "qaudit:ikev2:selected_proposal",
+					Value: ike.SelectedProposal,
+				})
+			}
 			var ikePropsPtr *[]cdx.Property
 			if len(ikeProps) > 0 {
 				ikePropsPtr = &ikeProps
+			}
+			protoProps := &cdx.CryptoProtocolProperties{
+				Type:    cdx.CryptoProtocolTypeIKE,
+				Version: "2.0",
+			}
+			if len(activeRefs) > 0 {
+				protoProps.RelatedCryptographicAssets = &activeRefs
 			}
 			addComponent(cdx.Component{
 				Type:   cdx.ComponentTypeCryptographicAsset,
 				BOMRef: protoRef,
 				Name:   fmt.Sprintf("IKEv2 endpoint %s", targetLabel),
 				CryptoProperties: &cdx.CryptoProperties{
-					AssetType: cdx.CryptoAssetTypeProtocol,
-					ProtocolProperties: &cdx.CryptoProtocolProperties{
-						Type:    cdx.CryptoProtocolTypeIKE,
-						Version: "2.0",
-					},
+					AssetType:          cdx.CryptoAssetTypeProtocol,
+					ProtocolProperties: protoProps,
 				},
 				Properties: ikePropsPtr,
 			})
@@ -713,6 +868,7 @@ func BuildCycloneDX(toolVersion string, results ...ScanResult) *cdx.BOM {
 	if len(vulns) > 0 {
 		bom.Vulnerabilities = &vulns
 	}
+	bom.SerialNumber = deterministicBOMSerial(toolVersion, comps, deps, vulns)
 	return bom
 }
 
@@ -1174,12 +1330,113 @@ func appendUnique(slice []string, item string) []string {
 	return append(slice, item)
 }
 
+func appendUniqueAsset(assets []cdx.RelatedCryptographicAsset, assetType, ref string) []cdx.RelatedCryptographicAsset {
+	if ref == "" {
+		return assets
+	}
+	for _, a := range assets {
+		if a.Type == assetType && a.Ref == ref {
+			return assets
+		}
+	}
+	return append(assets, cdx.RelatedCryptographicAsset{Type: assetType, Ref: ref})
+}
+
+func isSSHPseudoKex(name string) bool {
+	u := strings.ToLower(strings.TrimSpace(name))
+	return strings.HasPrefix(u, "ext-info-") || strings.HasPrefix(u, "kex-strict-")
+}
+
+func inferSSHEncryptionPrimitive(name string) cdx.CryptoPrimitive {
+	u := strings.ToUpper(name)
+	switch {
+	case strings.Contains(u, "GCM"), strings.Contains(u, "POLY1305"), strings.Contains(u, "CCM"):
+		return cdx.CryptoPrimitiveAE
+	case strings.Contains(u, "ARCFOUR"), strings.Contains(u, "RC4"):
+		return cdx.CryptoPrimitiveStreamCipher
+	default:
+		return cdx.CryptoPrimitiveBlockCipher
+	}
+}
+
+func inferIKEEncryptionPrimitive(name string) cdx.CryptoPrimitive {
+	u := strings.ToUpper(name)
+	switch {
+	case strings.Contains(u, "GCM"), strings.Contains(u, "CCM"), strings.Contains(u, "POLY1305"):
+		return cdx.CryptoPrimitiveAE
+	default:
+		return cdx.CryptoPrimitiveBlockCipher
+	}
+}
+
+func serviceProtocol(r ScanResult, t *TLSTranscript) string {
+	if t != nil && t.StartTLSProtocol != "" {
+		return strings.ToLower(strings.TrimSpace(t.StartTLSProtocol))
+	}
+	if r.Target.Port == 465 {
+		return "smtps"
+	}
+	if r.Service != nil {
+		if p := strings.TrimSpace(r.Service.Product); p != "" {
+			return p
+		}
+		if r.Service.Role != "" && r.Service.Role != ServiceRoleUnknown {
+			return string(r.Service.Role)
+		}
+	}
+	return ""
+}
+
 func formatTargetLabel(t Target) string {
 	host := t.FQDN
 	if host == "" {
 		host = t.IP
 	}
 	return fmt.Sprintf("%s:%d", host, t.Port)
+}
+
+func deterministicBOMTimestamp(results []ScanResult) string {
+	var latest time.Time
+	for _, r := range results {
+		if r.CompletedAt.After(latest) {
+			latest = r.CompletedAt
+		} else if r.StartedAt.After(latest) {
+			latest = r.StartedAt
+		}
+	}
+	if !latest.IsZero() {
+		return latest.UTC().Format(time.RFC3339)
+	}
+	return time.Now().UTC().Format(time.RFC3339)
+}
+
+func deterministicBOMSerial(toolVersion string, comps []cdx.Component, deps []cdx.Dependency, vulns []cdx.Vulnerability) string {
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "tool=%s\n", toolVersion)
+	for _, c := range comps {
+		_, _ = fmt.Fprintf(h, "comp=%s|%s\n", c.BOMRef, c.Name)
+	}
+	for _, d := range deps {
+		_, _ = fmt.Fprintf(h, "dep=%s\n", d.Ref)
+		if d.Dependencies != nil {
+			for _, ref := range *d.Dependencies {
+				_, _ = fmt.Fprintf(h, "  depends=%s\n", ref)
+			}
+		}
+		if d.Provides != nil {
+			for _, ref := range *d.Provides {
+				_, _ = fmt.Fprintf(h, "  provides=%s\n", ref)
+			}
+		}
+	}
+	for _, v := range vulns {
+		_, _ = fmt.Fprintf(h, "vuln=%s|%s\n", v.BOMRef, v.ID)
+	}
+	sum := h.Sum(nil)
+	sum[6] = (sum[6] & 0x0f) | 0x40
+	sum[8] = (sum[8] & 0x3f) | 0x80
+	return fmt.Sprintf("urn:uuid:%08x-%04x-%04x-%04x-%012x",
+		sum[0:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
 }
 
 func newUUIDv4() string {
@@ -1265,8 +1522,11 @@ func isMLDSA87Ready(t *TLSTranscript) bool {
 	return false
 }
 
-func isTLSLegacyOrCleartext(t *TLSTranscript) bool {
+func isTLSLegacyOrCleartext(t *TLSTranscript, resultStatus ProbeStatus) bool {
 	if t == nil {
+		return false
+	}
+	if resultStatus == ProbeStatusEgressBlocked || t.ProbeStatus == ProbeStatusEgressBlocked {
 		return false
 	}
 	if t.StartTLSProtocol != "" && !t.StartTLSSucceeded {
