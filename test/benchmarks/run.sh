@@ -110,12 +110,12 @@ fi
 
 echo "==> Building targetserver..."
 TARGETSERVER_BIN="${WORK_DIR}/targetserver"
-(cd "$REPO_ROOT" && CGO_ENABLED=0 go build -o "$TARGETSERVER_BIN" ./test/benchmarks/targetserver)
+(cd "$REPO_ROOT" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$TARGETSERVER_BIN" ./test/benchmarks/targetserver)
 
 if [[ -z "$QAUDIT_BIN" ]]; then
-  echo "==> Building native qaudit..."
+  echo "==> Building stripped native qaudit..."
   QAUDIT_BIN="${WORK_DIR}/qaudit"
-  (cd "$REPO_ROOT" && CGO_ENABLED=0 go build -o "$QAUDIT_BIN" ./cmd/qaudit)
+  (cd "$REPO_ROOT" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$QAUDIT_BIN" ./cmd/qaudit)
 fi
 
 echo "==> Starting targetserver (bind=${SERVER_BIND}, port_base=${PORT_BASE})..."
@@ -161,7 +161,7 @@ if [[ "$INCLUDE_CONTAINER_QAUDIT" -eq 1 ]]; then
   QAUDIT_CTX="${WORK_DIR}/qaudit-docker-ctx"
   mkdir -p "$QAUDIT_CTX"
   GO_ARCH="$(go env GOARCH)"
-  (cd "$REPO_ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$GO_ARCH" go build -o "${QAUDIT_CTX}/qaudit" ./cmd/qaudit)
+  (cd "$REPO_ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH="$GO_ARCH" go build -trimpath -ldflags="-s -w" -o "${QAUDIT_CTX}/qaudit" ./cmd/qaudit)
   build_image "qaudit-bench-qaudit:local" "${SCRIPT_DIR}/docker/Dockerfile.qaudit" "$QAUDIT_CTX"
 fi
 
@@ -183,6 +183,7 @@ for offset in $(seq 2 11); do
 done
 
 P0=$((PORT_BASE + 0))
+P1=$((PORT_BASE + 1))
 
 # Capture tool versions & footprints
 META_FILE="${OUT_DIR}/meta.json"
@@ -216,7 +217,7 @@ tools = {
         "footprint_mb": qaudit_size_mb,
         "footprint_type": "binary",
         "invocation_1": f"qaudit scan 127.0.0.1:{port_base} --format json --quiet --offline",
-        "invocation_10": f"qaudit scan -f targets_10.txt --format json --quiet --offline",
+        "invocation_10": "qaudit scan -f targets_10.txt --format json --quiet --offline",
     },
     "testssl.sh": {
         "mode": "docker",
@@ -284,13 +285,18 @@ if inc_container == "1":
 
 meta = {
     "runs": int(runs),
+    "warmup_runs": 1,
     "port_base": int(port_base),
     "host_os": host_os,
     "host_arch": host_arch,
+    "latency_method": {
+        "native": "Outer process wall-clock (ns -> ms) after 1 untimed warmup",
+        "docker": "In-container execution wall-clock (GNU date +%s%N -> ms) excluding docker run startup, plus outer docker run wall-clock recorded separately",
+    },
     "rss_method": {
         "native_darwin": "/usr/bin/time -l (maximum resident set size, bytes -> MB)",
         "native_linux": "/usr/bin/time -v (Maximum resident set size, kbytes -> MB)",
-        "docker": "/usr/bin/time -v inside container (Maximum resident set size, kbytes -> MB)",
+        "docker": "/usr/bin/time -v -o /tmp/bench_time.out inside container (Maximum resident set size, kbytes -> MB)",
     },
     "tools": tools,
 }
@@ -299,13 +305,14 @@ with open(meta_path, "w") as f:
 PYEOF
 
 RUNS_CSV="${OUT_DIR}/runs.csv"
-echo "tool,scenario,run,elapsed_ms,rss_mb,exit_code,raw_file" >"$RUNS_CSV"
+echo "tool,scenario,run,exec_ms,docker_wall_ms,rss_mb,exit_code,raw_file" >"$RUNS_CSV"
 
 measure_native() {
   local tool="$1"
   local scenario="$2"
   local run_idx="$3"
-  shift 3
+  local record="$4"
+  shift 4
 
   local raw_file="${OUT_DIR}/raw/${tool}_${scenario}_run${run_idx}.txt"
   local time_file="${WORK_DIR}/time_${tool}_${scenario}_${run_idx}.txt"
@@ -317,7 +324,7 @@ measure_native() {
     /usr/bin/time -l "$@" >"$raw_file" 2>"$time_file"
     rc=$?
   else
-    /usr/bin/time -v "$@" >"$raw_file" 2>"$time_file"
+    /usr/bin/time -v -o "$time_file" "$@" >"$raw_file" 2>&1
     rc=$?
   fi
   set -e
@@ -336,74 +343,110 @@ else:
     print(round(int(m.group(1)) / 1024, 2) if m else "")
 PYEOF
 )"
-  echo "${tool},${scenario},${run_idx},${elapsed_ms},${rss_mb},${rc},${raw_file}" >>"$RUNS_CSV"
+  if [[ "$record" -eq 1 ]]; then
+    echo "${tool},${scenario},${run_idx},${elapsed_ms},,${rss_mb},${rc},${raw_file}" >>"$RUNS_CSV"
+  fi
 }
 
 measure_docker() {
   local tool="$1"
   local scenario="$2"
   local run_idx="$3"
-  local image="$4"
-  shift 4
+  local record="$4"
+  local image="$5"
+  shift 5
 
   local raw_file="${OUT_DIR}/raw/${tool}_${scenario}_run${run_idx}.txt"
   local combined_file="${WORK_DIR}/docker_${tool}_${scenario}_${run_idx}.txt"
 
-  local start_ns end_ns elapsed_ms rc rss_mb
+  local start_ns end_ns outer_ms
   start_ns="$(python3 -c 'import time; print(time.perf_counter_ns())')"
   set +e
   docker run --rm --label qaudit-benchmark=1 \
     "${DOCKER_NET_ARGS[@]}" \
     -v "${DOCKER_TARGETS_10}:/bench/targets_10.txt:ro" \
     "$image" \
-    /usr/bin/time -v "$@" >"$combined_file" 2>&1
-  rc=$?
+    sh -c 't0=$(date +%s%N); /usr/bin/time -v -o /tmp/bench_time.out "$@"; rc=$?; t1=$(date +%s%N); printf "\n__BENCH_META_START__\nrc=%s\nt0=%s\nt1=%s\n" "$rc" "$t0" "$t1"; cat /tmp/bench_time.out; exit "$rc"' _ "$@" >"$combined_file" 2>&1
   set -e
   end_ns="$(python3 -c 'import time; print(time.perf_counter_ns())')"
-  elapsed_ms="$(python3 -c "print(round((${end_ns} - ${start_ns}) / 1e6, 2))")"
+  outer_ms="$(python3 -c "print(round((${end_ns} - ${start_ns}) / 1e6, 2))")"
 
-  cp "$combined_file" "$raw_file"
-  rss_mb="$(python3 - "$combined_file" <<'PYEOF'
+  local parsed
+  parsed="$(python3 - "$combined_file" "$raw_file" <<'PYEOF'
 import re, sys
-txt = open(sys.argv[1], errors="replace").read()
-m = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", txt)
-print(round(int(m.group(1)) / 1024, 2) if m else "")
+combined_path, raw_path = sys.argv[1], sys.argv[2]
+txt = open(combined_path, errors="replace").read()
+marker = "\n__BENCH_META_START__\n"
+if marker in txt:
+    scanner_out, meta_out = txt.split(marker, 1)
+else:
+    scanner_out, meta_out = txt, ""
+with open(raw_path, "w") as f:
+    f.write(scanner_out)
+
+rc_m = re.search(r"^rc=(\d+)$", meta_out, re.M)
+t0_m = re.search(r"^t0=(\d+)$", meta_out, re.M)
+t1_m = re.search(r"^t1=(\d+)$", meta_out, re.M)
+rss_m = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", meta_out)
+
+rc = rc_m.group(1) if rc_m else "1"
+exec_ms = ""
+if t0_m and t1_m:
+    exec_ms = str(round((int(t1_m.group(1)) - int(t0_m.group(1))) / 1e6, 2))
+rss_mb = str(round(int(rss_m.group(1)) / 1024, 2)) if rss_m else ""
+print(f"{exec_ms},{rss_mb},{rc}")
 PYEOF
 )"
-  echo "${tool},${scenario},${run_idx},${elapsed_ms},${rss_mb},${rc},${raw_file}" >>"$RUNS_CSV"
+  local exec_ms rss_mb rc
+  IFS=',' read -r exec_ms rss_mb rc <<<"$parsed"
+
+  if [[ "$record" -eq 1 ]]; then
+    echo "${tool},${scenario},${run_idx},${exec_ms},${outer_ms},${rss_mb},${rc},${raw_file}" >>"$RUNS_CSV"
+  fi
 }
 
-echo "==> Running benchmarks (${RUNS} run(s) per scenario)..."
+echo "==> Running 1 untimed warmup + negative control (+1) per tool..."
+measure_native "qaudit" "negctrl" 0 1 "$QAUDIT_BIN" scan "127.0.0.1:${P1}" --format json --quiet --offline
+if [[ "$INCLUDE_CONTAINER_QAUDIT" -eq 1 ]]; then
+  measure_docker "qaudit-container" "negctrl" 0 1 "qaudit-bench-qaudit:local" qaudit scan "${DOCKER_TARGET_HOST}:${P1}" --format json --quiet --offline
+fi
+measure_docker "testssl.sh" "negctrl" 0 1 "qaudit-bench-testssl:local" testssl --quiet --fast --fs --color 0 "${DOCKER_TARGET_HOST}:${P1}"
+measure_docker "sslyze"     "negctrl" 0 1 "qaudit-bench-sslyze:local"  sslyze --tlsv1_2 --tlsv1_3 --supported_groups --certinfo --json_out - "${DOCKER_TARGET_HOST}:${P1}"
+measure_docker "sslscan"    "negctrl" 0 1 "qaudit-bench-sslscan:local" sslscan --no-colour --show-groups "${DOCKER_TARGET_HOST}:${P1}"
+measure_docker "tlsx"       "negctrl" 0 1 "qaudit-bench-tlsx:local"    tlsx -u "${DOCKER_TARGET_HOST}:${P1}" -silent -json -tls-version -cipher
+measure_docker "nmap"       "negctrl" 0 1 "qaudit-bench-nmap:local"    nmap -Pn -n --script ssl-enum-ciphers -p "$P1" "$DOCKER_TARGET_HOST"
+
+echo "==> Running benchmarks (${RUNS} timed run(s) per scenario)..."
 for r in $(seq 1 "$RUNS"); do
   echo "  -> Run ${r}/${RUNS}: qaudit (native)"
-  measure_native "qaudit" "1host"  "$r" "$QAUDIT_BIN" scan "127.0.0.1:${P0}" --format json --quiet --offline
-  measure_native "qaudit" "10host" "$r" "$QAUDIT_BIN" scan -f "$NATIVE_TARGETS_10" --format json --quiet --offline
+  measure_native "qaudit" "1host"  "$r" 1 "$QAUDIT_BIN" scan "127.0.0.1:${P0}" --format json --quiet --offline
+  measure_native "qaudit" "10host" "$r" 1 "$QAUDIT_BIN" scan -f "$NATIVE_TARGETS_10" --format json --quiet --offline
 
   if [[ "$INCLUDE_CONTAINER_QAUDIT" -eq 1 ]]; then
     echo "  -> Run ${r}/${RUNS}: qaudit-container"
-    measure_docker "qaudit-container" "1host"  "$r" "qaudit-bench-qaudit:local" qaudit scan "${DOCKER_TARGET_HOST}:${P0}" --format json --quiet --offline
-    measure_docker "qaudit-container" "10host" "$r" "qaudit-bench-qaudit:local" qaudit scan -f /bench/targets_10.txt --format json --quiet --offline
+    measure_docker "qaudit-container" "1host"  "$r" 1 "qaudit-bench-qaudit:local" qaudit scan "${DOCKER_TARGET_HOST}:${P0}" --format json --quiet --offline
+    measure_docker "qaudit-container" "10host" "$r" 1 "qaudit-bench-qaudit:local" qaudit scan -f /bench/targets_10.txt --format json --quiet --offline
   fi
 
   echo "  -> Run ${r}/${RUNS}: testssl.sh"
-  measure_docker "testssl.sh" "1host"  "$r" "qaudit-bench-testssl:local" testssl --quiet --fast --fs --color 0 "${DOCKER_TARGET_HOST}:${P0}"
-  measure_docker "testssl.sh" "10host" "$r" "qaudit-bench-testssl:local" testssl --quiet --fast --fs --color 0 --file /bench/targets_10.txt
+  measure_docker "testssl.sh" "1host"  "$r" 1 "qaudit-bench-testssl:local" testssl --quiet --fast --fs --color 0 "${DOCKER_TARGET_HOST}:${P0}"
+  measure_docker "testssl.sh" "10host" "$r" 1 "qaudit-bench-testssl:local" testssl --quiet --fast --fs --color 0 --file /bench/targets_10.txt
 
   echo "  -> Run ${r}/${RUNS}: sslyze"
-  measure_docker "sslyze" "1host"  "$r" "qaudit-bench-sslyze:local" sslyze --tlsv1_2 --tlsv1_3 --supported_groups --certinfo --json_out - "${DOCKER_TARGET_HOST}:${P0}"
-  measure_docker "sslyze" "10host" "$r" "qaudit-bench-sslyze:local" sslyze --tlsv1_2 --tlsv1_3 --supported_groups --certinfo --json_out - --targets_in /bench/targets_10.txt
+  measure_docker "sslyze" "1host"  "$r" 1 "qaudit-bench-sslyze:local" sslyze --tlsv1_2 --tlsv1_3 --supported_groups --certinfo --json_out - "${DOCKER_TARGET_HOST}:${P0}"
+  measure_docker "sslyze" "10host" "$r" 1 "qaudit-bench-sslyze:local" sslyze --tlsv1_2 --tlsv1_3 --supported_groups --certinfo --json_out - --targets_in /bench/targets_10.txt
 
   echo "  -> Run ${r}/${RUNS}: sslscan"
-  measure_docker "sslscan" "1host"  "$r" "qaudit-bench-sslscan:local" sslscan --no-colour --show-groups "${DOCKER_TARGET_HOST}:${P0}"
-  measure_docker "sslscan" "10host" "$r" "qaudit-bench-sslscan:local" sslscan --no-colour --show-groups --targets=/bench/targets_10.txt
+  measure_docker "sslscan" "1host"  "$r" 1 "qaudit-bench-sslscan:local" sslscan --no-colour --show-groups "${DOCKER_TARGET_HOST}:${P0}"
+  measure_docker "sslscan" "10host" "$r" 1 "qaudit-bench-sslscan:local" sslscan --no-colour --show-groups --targets=/bench/targets_10.txt
 
   echo "  -> Run ${r}/${RUNS}: tlsx"
-  measure_docker "tlsx" "1host"  "$r" "qaudit-bench-tlsx:local" tlsx -u "${DOCKER_TARGET_HOST}:${P0}" -silent -json -tls-version -cipher
-  measure_docker "tlsx" "10host" "$r" "qaudit-bench-tlsx:local" tlsx -l /bench/targets_10.txt -silent -json -tls-version -cipher
+  measure_docker "tlsx" "1host"  "$r" 1 "qaudit-bench-tlsx:local" tlsx -u "${DOCKER_TARGET_HOST}:${P0}" -silent -json -tls-version -cipher
+  measure_docker "tlsx" "10host" "$r" 1 "qaudit-bench-tlsx:local" tlsx -l /bench/targets_10.txt -silent -json -tls-version -cipher
 
   echo "  -> Run ${r}/${RUNS}: nmap"
-  measure_docker "nmap" "1host"  "$r" "qaudit-bench-nmap:local" nmap -Pn -n --script ssl-enum-ciphers -p "$P0" "$DOCKER_TARGET_HOST"
-  measure_docker "nmap" "10host" "$r" "qaudit-bench-nmap:local" nmap -Pn -n --script ssl-enum-ciphers -p "$NMAP_PORTS_10" "$DOCKER_TARGET_HOST"
+  measure_docker "nmap" "1host"  "$r" 1 "qaudit-bench-nmap:local" nmap -Pn -n --script ssl-enum-ciphers -p "$P0" "$DOCKER_TARGET_HOST"
+  measure_docker "nmap" "10host" "$r" 1 "qaudit-bench-nmap:local" nmap -Pn -n --script ssl-enum-ciphers -p "$NMAP_PORTS_10" "$DOCKER_TARGET_HOST"
 done
 
 echo "==> Summarising results..."

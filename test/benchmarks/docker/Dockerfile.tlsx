@@ -1,6 +1,6 @@
 FROM alpine:3.22.1
 
-RUN apk add --no-cache time ca-certificates
+RUN apk add --no-cache time coreutils ca-certificates
 
 COPY --from=projectdiscovery/tlsx:latest /usr/local/bin/tlsx /usr/local/bin/tlsx
 

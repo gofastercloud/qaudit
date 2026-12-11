@@ -1,5 +1,5 @@
 FROM instrumentisto/nmap:latest
 
-RUN apk add --no-cache time
+RUN apk add --no-cache time coreutils
 
 ENTRYPOINT []
