@@ -36,11 +36,11 @@ func ClassifyMatch(coord identity.ComponentCoord, rng compiler.RangeEntry, minVe
 		}
 		if coord.LibcHint == "glibc" || ((flags&compiler.FlagNoPAM) != 0 && coord.HasPAMHint) {
 			return true, model.Tier2CEnvMismatch, 0.92, "not_affected", "requires_environment",
-				"Requires musl-without-PAM environment; banner proves " + coord.Distro + "/" + coord.LibcHint + ".", true
+				"Requires musl-without-PAM environment; banner proves non-musl/PAM runtime.", true
 		}
 		if coord.LibcHint == "musl" {
 			return true, model.Tier2ADistroVuln, 0.91, "exploitable", "",
-				"Alpine/musl target " + coord.RawBanner + " matches vulnerable range.", false
+				"Alpine/musl target matches vulnerable range.", false
 		}
 		return true, model.Tier3UpstreamInferred, 0.65, "in_triage", "",
 			"Upstream version matches; libc/PAM runtime unknown.", false
@@ -65,10 +65,10 @@ func ClassifyMatch(coord identity.ComponentCoord, rng compiler.RangeEntry, minVe
 			cmp := vercmp.Compare(coord.Ecosystem, coord.DistroPkgVer, fixedAdv)
 			if cmp >= 0 {
 				return true, model.Tier2BBackportPatched, 0.94, "resolved_with_pedigree", "",
-					"Distro revision " + coord.DistroPkgVer + " >= fixed " + fixedAdv + " (backport patched).", true
+					"Distro revision >= fixed advisory (backport patched).", true
 			}
 			return true, model.Tier2ADistroVuln, 0.90, "exploitable", "",
-				"Distro revision " + coord.DistroPkgVer + " < fixed " + fixedAdv + ".", false
+				"Distro revision < fixed advisory.", false
 		}
 	}
 
@@ -77,7 +77,7 @@ func ClassifyMatch(coord identity.ComponentCoord, rng compiler.RangeEntry, minVe
 		return false, 0, 0, "", "", "", false
 	}
 	return true, model.Tier3UpstreamInferred, 0.60, "in_triage", "",
-		"Upstream version " + coord.Version + " matched without distro backport suffix; verify distro patch pedigree.", false
+		"Upstream version matched without distro backport suffix; verify distro patch pedigree.", false
 }
 
 func versionInRange(ecosystem, ver, minVer, maxVer string, flags uint32) bool {

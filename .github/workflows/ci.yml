@@ -23,6 +23,9 @@ jobs:
         run: CGO_ENABLED=0 go build ./cmd/qaudit ./cmd/qauditd ./cmd/qaudit-forge
       - name: Run full test suite with -race
         run: go test -race -timeout 4m -count=1 ./...
+      # NFR-PERF-06 regression gate: cold VulnCorrelateSingleHost must stay <= 5 us/op, 0 B/op, 0 allocs/op
+      - name: Verify cold VulnCorrelateSingleHost zero-alloc budget (NFR-PERF-06)
+        run: go test -run=^$ -bench=^BenchmarkVulnCorrelateSingleHost$ -benchtime=50ms -benchmem ./pkg/vuln/engine
       - name: Verify non-commercial JA4+ build tag compiles & passes
         run: go test -tags ja4plus_noncommercial -race -count=1 ./pkg/fingerprint
       - name: Run suite under GOFIPS140=v1.0.0 GODEBUG=fips140=only
