@@ -639,6 +639,49 @@ a:hover {
   margin-block-end: 2rem;
 }
 
+.bench-highlights,
+.bench-caveats {
+  margin-block-end: 2rem;
+}
+
+.bench-row-highlight th,
+.bench-row-highlight td {
+  background-color: rgba(56, 189, 248, 0.06);
+}
+
+.bench-sub {
+  display: block;
+  margin-block-start: 0.2rem;
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: var(--text-muted);
+  white-space: normal;
+}
+
+.bench-badge-yes {
+  color: var(--accent-teal);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.bench-badge-no {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.bench-repro {
+  margin-block-end: 1.25rem;
+}
+
+.bench-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.75rem;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
 .section .scorecard-demo {
   margin-block-end: 0;
 }

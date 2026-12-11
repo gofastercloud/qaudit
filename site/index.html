@@ -52,6 +52,7 @@
           <ul id="site-menu" class="site-menu" popover="auto">
             <li><a href="#why-live-scanning">Why Live Scanning</a></li>
             <li><a href="#speed">Speed</a></li>
+            <li><a href="#benchmarks">Benchmarks</a></li>
             <li><a href="#scorecard">Scorecard</a></li>
             <li><a href="#capabilities">Capabilities</a></li>
             <li><a href="#quickstart">Quickstart</a></li>
@@ -278,7 +279,197 @@ Summary: 2 endpoints scanned in 29ms (p50=13ms) | 1 PQC hybrid ready | 1 classic
         </div>
       </section>
 
-      <section id="scorecard" class="section">
+      <section id="benchmarks" class="section">
+        <div class="container">
+          <h2>Fastest, Smallest, Most PQC-Complete Open-Source TLS/Crypto Scanner</h2>
+          <p class="section-intro">
+            Backed by reproducible receipts. Tested on <strong>12 December 2026</strong>: median of 5 runs (after 1 untimed warmup) on deterministic local loopback TLS 1.3 + <code>X25519MLKEM768</code> hybrid and classical targets, isolated <code>linux/arm64</code> containers (plus native <code>Darwin/arm64</code>), <code>/usr/bin/time -v</code> RSS (<code>/usr/bin/time -l</code> on macOS), and <code>0</code> failed runs.
+          </p>
+
+          <div class="card-grid card-grid-3 bench-highlights">
+            <article class="surface-card">
+              <h3>Fastest 10-Host Scan</h3>
+              <p>
+                <code>142.38 ms</code> native (<code>195.29 ms</code> containerised) vs <code>215.04 ms</code> (<code>nmap 7.98</code>), <code>967.98 ms</code> (<code>tlsx v1.5.0</code>), <code>1358.11 ms</code> (<code>sslscan 2.1.5</code>), <code>3059.92 ms</code> (<code>sslyze 7.0.1</code>), and <code>38256.56 ms</code> (<code>testssl.sh 3.2.1</code>).
+              </p>
+            </article>
+            <article class="surface-card">
+              <h3>Smallest Footprint</h3>
+              <p>
+                <code>12.66 MB</code> static binary (<code>22.79 MB</code> Alpine container image), roughly <code>5-9x</code> smaller than <code>testssl.sh</code> (<code>126.10 MB</code>), <code>sslscan</code> (<code>107.32 MB</code>), and <code>sslyze</code> (<code>200.16 MB</code>).
+              </p>
+            </article>
+            <article class="surface-card">
+              <h3>Complete PQC &amp; CBOM</h3>
+              <p>
+                Detects <code>X25519MLKEM768</code> (<code>+0: YES, +1: NO</code>), pure ML-KEM, ML-DSA/SLH-DSA X.509, SSH PQC, and IKEv2 ADDKE with native CycloneDX 1.7 CBOM output.
+              </p>
+            </article>
+          </div>
+
+          <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="head-to-head-caption">
+            <table class="benchmark-table">
+              <caption id="head-to-head-caption">Head-to-head v0.4.3 scanner benchmark (12 December 2026, median of 5 runs, 0 failed runs)</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Tool</th>
+                  <th scope="col">Version</th>
+                  <th scope="col">1-Host Exec (ms)</th>
+                  <th scope="col">10-Host Exec (ms)</th>
+                  <th scope="col">Peak RSS (MB)</th>
+                  <th scope="col">Footprint (MB)</th>
+                  <th scope="col">PQC Hybrid (+0 / +1 negctrl)</th>
+                  <th scope="col">Native CycloneDX 1.7 CBOM</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="bench-row-highlight">
+                  <th scope="row">
+                    <code>qaudit</code>
+                    <span class="bench-sub">native (Darwin/arm64)</span>
+                  </th>
+                  <td data-label="Version"><code>v0.4.3</code> <span class="bench-sub">(go1.27.5)</span></td>
+                  <td class="metric-value" data-label="1-Host Exec (ms)">66.59</td>
+                  <td class="metric-value" data-label="10-Host Exec (ms)">142.38</td>
+                  <td class="metric-value" data-label="Peak RSS (MB)">25.71</td>
+                  <td class="metric-value" data-label="Footprint (MB)">12.66 <span class="bench-sub">binary</span></td>
+                  <td data-label="PQC Hybrid (+0 / +1 negctrl)"><span class="bench-badge-yes">+0: YES, +1: NO</span></td>
+                  <td data-label="Native CycloneDX 1.7 CBOM"><span class="bench-badge-yes">Yes</span></td>
+                </tr>
+                <tr class="bench-row-highlight">
+                  <th scope="row">
+                    <code>qaudit-container</code>
+                    <span class="bench-sub">docker (linux/arm64)</span>
+                  </th>
+                  <td data-label="Version"><code>v0.4.3</code> <span class="bench-sub">(go1.27.5)</span></td>
+                  <td class="metric-value" data-label="1-Host Exec (ms)">41.42 <span class="bench-sub">302.13 outer wall</span></td>
+                  <td class="metric-value" data-label="10-Host Exec (ms)">195.29 <span class="bench-sub">504.63 outer wall</span></td>
+                  <td class="metric-value" data-label="Peak RSS (MB)">21.63</td>
+                  <td class="metric-value" data-label="Footprint (MB)">22.79 <span class="bench-sub">image</span></td>
+                  <td data-label="PQC Hybrid (+0 / +1 negctrl)"><span class="bench-badge-yes">+0: YES, +1: NO</span></td>
+                  <td data-label="Native CycloneDX 1.7 CBOM"><span class="bench-badge-yes">Yes</span></td>
+                </tr>
+                <tr>
+                  <th scope="row">
+                    <code>nmap</code>
+                    <span class="bench-sub">docker (linux/arm64)</span>
+                  </th>
+                  <td data-label="Version"><code>7.98</code> <span class="bench-sub">(ssl-enum-ciphers)</span></td>
+                  <td data-label="1-Host Exec (ms)">122.08 <span class="bench-sub">402.42 outer wall</span></td>
+                  <td data-label="10-Host Exec (ms)">215.04 <span class="bench-sub">536.31 outer wall</span></td>
+                  <td data-label="Peak RSS (MB)">18.61</td>
+                  <td data-label="Footprint (MB)">42.49 <span class="bench-sub">image</span></td>
+                  <td data-label="PQC Hybrid (+0 / +1 negctrl)"><span class="bench-badge-yes">+0: YES, +1: NO</span></td>
+                  <td data-label="Native CycloneDX 1.7 CBOM"><span class="bench-badge-no">No</span></td>
+                </tr>
+                <tr>
+                  <th scope="row">
+                    <code>tlsx</code>
+                    <span class="bench-sub">docker (linux/arm64)</span>
+                  </th>
+                  <td data-label="Version"><code>v1.5.0</code></td>
+                  <td data-label="1-Host Exec (ms)">974.18 <span class="bench-sub">1280.00 outer wall</span></td>
+                  <td data-label="10-Host Exec (ms)">967.98 <span class="bench-sub">1331.69 outer wall</span></td>
+                  <td data-label="Peak RSS (MB)">47.66</td>
+                  <td data-label="Footprint (MB)">39.10 <span class="bench-sub">image</span></td>
+                  <td data-label="PQC Hybrid (+0 / +1 negctrl)"><span class="bench-badge-yes">+0: YES, +1: NO</span></td>
+                  <td data-label="Native CycloneDX 1.7 CBOM"><span class="bench-badge-no">No</span></td>
+                </tr>
+                <tr>
+                  <th scope="row">
+                    <code>sslscan</code>
+                    <span class="bench-sub">docker (linux/arm64)</span>
+                  </th>
+                  <td data-label="Version"><code>2.1.5</code> <span class="bench-sub">(OpenSSL 3.5.10)</span></td>
+                  <td data-label="1-Host Exec (ms)">20.60 <span class="bench-sub">398.62 outer wall</span></td>
+                  <td data-label="10-Host Exec (ms)">1358.11 <span class="bench-sub">1758.66 outer wall</span></td>
+                  <td data-label="Peak RSS (MB)">8.89</td>
+                  <td data-label="Footprint (MB)">107.32 <span class="bench-sub">image</span></td>
+                  <td data-label="PQC Hybrid (+0 / +1 negctrl)"><span class="bench-badge-no">+0: NO, +1: NO</span></td>
+                  <td data-label="Native CycloneDX 1.7 CBOM"><span class="bench-badge-no">No</span></td>
+                </tr>
+                <tr>
+                  <th scope="row">
+                    <code>sslyze</code>
+                    <span class="bench-sub">docker (linux/arm64)</span>
+                  </th>
+                  <td data-label="Version"><code>7.0.1</code></td>
+                  <td data-label="1-Host Exec (ms)">846.07 <span class="bench-sub">1406.25 outer wall</span></td>
+                  <td data-label="10-Host Exec (ms)">3059.92 <span class="bench-sub">3582.34 outer wall</span></td>
+                  <td data-label="Peak RSS (MB)">79.62</td>
+                  <td data-label="Footprint (MB)">200.16 <span class="bench-sub">image</span></td>
+                  <td data-label="PQC Hybrid (+0 / +1 negctrl)"><span class="bench-badge-yes">+0: YES, +1: NO</span></td>
+                  <td data-label="Native CycloneDX 1.7 CBOM"><span class="bench-badge-no">No</span></td>
+                </tr>
+                <tr>
+                  <th scope="row">
+                    <code>testssl.sh</code>
+                    <span class="bench-sub">docker (linux/arm64)</span>
+                  </th>
+                  <td data-label="Version"><code>3.2.1</code></td>
+                  <td data-label="1-Host Exec (ms)">3667.07 <span class="bench-sub">3923.98 outer wall</span></td>
+                  <td data-label="10-Host Exec (ms)">38256.56 <span class="bench-sub">38509.89 outer wall</span></td>
+                  <td data-label="Peak RSS (MB)">18.81</td>
+                  <td data-label="Footprint (MB)">126.10 <span class="bench-sub">image</span></td>
+                  <td data-label="PQC Hybrid (+0 / +1 negctrl)"><span class="bench-badge-yes">+0: YES, +1: NO</span></td>
+                  <td data-label="Native CycloneDX 1.7 CBOM"><span class="bench-badge-no">No</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="card-grid card-grid-2 bench-caveats">
+            <article class="surface-card">
+              <h3>Fair Caveat: Single-Host <code>sslscan</code> vs PQC &amp; Scale</h3>
+              <p>
+                <code>sslscan 2.1.5</code> (<code>OpenSSL 3.5.10</code>) records a faster 1-host exec (<code>20.60 ms</code>, <code>8.89 MB</code> RSS), but did not report <code>X25519MLKEM768</code> on the positive control (<code>+0: NO</code>) even with <code>--show-groups</code>, and takes <code>1358.11 ms</code> across 10 hosts compared with <code>142.38 ms</code> for native <code>qaudit</code> (<code>195.29 ms</code> containerised).
+              </p>
+            </article>
+            <article class="surface-card">
+              <h3>Container vs Native Execution Transparency</h3>
+              <p>
+                Outer <code>docker run</code> cold-start adds ~<code>260-560 ms</code> of container lifecycle overhead per invocation (<code>302.13 ms</code> 1-host / <code>504.63 ms</code> 10-host outer wall-clock for <code>qaudit-container</code> vs <code>41.42 ms</code> / <code>195.29 ms</code> in-container exec). Both native and containerised <code>qaudit</code> baselines are reported for an apples-to-apples comparison.
+              </p>
+            </article>
+          </div>
+
+          <div class="terminal-window bench-repro" aria-label="Reproduce head-to-head benchmark suite">
+            <div class="terminal-bar">
+              <span class="terminal-title">Reproduce the 5-run benchmark suite locally</span>
+              <span class="copy">
+                <button
+                  type="button"
+                  class="copy-button"
+                  command="--copy"
+                  commandfor="bench-repro-cmd"
+                  aria-label="Copy benchmark reproduction command"
+                >
+                  <svg class="icon icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <rect x="5" y="5" width="8" height="9" rx="1.5" stroke="currentColor" stroke-width="1.4" />
+                    <path d="M3 10.5V3.5A1.5 1.5 0 0 1 4.5 2h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+                  </svg>
+                  <svg class="icon icon-check" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
+                <span class="tip" role="status"></span>
+              </span>
+            </div>
+            <pre class="terminal-pre" tabindex="0"><code id="bench-repro-cmd">./test/benchmarks/run.sh --runs 5 --include-container-qaudit</code></pre>
+          </div>
+
+          <div class="bench-links">
+            <a href="https://github.com/gofastercloud/qaudit/blob/main/docs/benchmarks.md" target="_blank" rel="noopener noreferrer">
+              Full Benchmark Report (docs/benchmarks.md)
+            </a>
+            <a href="https://github.com/gofastercloud/qaudit/tree/main/test/benchmarks" target="_blank" rel="noopener noreferrer">
+              Benchmark Harness (test/benchmarks/)
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <section id="scorecard" class="section section-alt">
         <div class="container">
           <h2>Challenge Suite &amp; Accuracy Scorecard</h2>
           <p class="section-intro">
