@@ -270,6 +270,94 @@ func TestBuildCycloneDX17_NonWebPerimeterProtocols_ValidAndDeterministic(t *test
 	}
 }
 
+func TestBuildCycloneDX17_PQCCompleteness(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	res := model.ScanResult{
+		Target:      model.Target{IP: "203.0.113.20", FQDN: "pqc.example.com", Port: 443, Transport: model.TransportTLS},
+		ProbeStatus: model.ProbeStatusOK,
+		CompletedAt: now,
+		Transcript: model.ProtocolTranscript{
+			TLS: &model.TLSTranscript{
+				ProbeStatus:           model.ProbeStatusOK,
+				NegotiatedVersion:     "TLS 1.3",
+				NegotiatedCipher:      "TLS_AES_256_GCM_SHA384",
+				NegotiatedGroup:       "X25519MLKEM768",
+				PQCSupportedGroups:    []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"},
+				PureMLKEMGroups:       []string{"MLKEM512", "MLKEM768", "MLKEM1024"},
+				MLDSASignatureSchemes: []string{"ML-DSA-44", "ML-DSA-65", "ML-DSA-87"},
+				Certificates: []model.CertInfo{
+					{
+						Index:              0,
+						Subject:            "CN=slh.example.com",
+						Issuer:             "CN=slh-ca.example.com",
+						KeyAlgorithm:       "SLH-DSA-SHA2-128s",
+						SignatureAlgorithm: "SLH-DSA-SHA2-256f",
+						SPKISHA256:         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+						SHA256:             "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+						NotBefore:          now.Add(-time.Hour),
+						NotAfter:           now.Add(24 * time.Hour),
+					},
+					{
+						Index:              1,
+						Subject:            "CN=slh-ca.example.com",
+						Issuer:             "CN=slh-ca.example.com",
+						KeyAlgorithm:       "SLH-DSA-SHAKE-192f",
+						SignatureAlgorithm: "HashSLH-DSA-SHA2-128s-with-SHA256",
+						SPKISHA256:         "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+						SHA256:             "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+						NotBefore:          now.Add(-time.Hour),
+						NotAfter:           now.Add(24 * time.Hour),
+					},
+				},
+			},
+		},
+	}
+
+	var buf bytes.Buffer
+	opts := governance.CBOMOptions{ToolVersion: "0.4.3-test", TLP: cdx.TLPClassificationClear}
+	if err := governance.WriteCycloneDX17(&buf, opts, res); err != nil {
+		t.Fatalf("WriteCycloneDX17 error = %v", err)
+	}
+	if err := governance.ValidateCycloneDX17JSON(buf.Bytes()); err != nil {
+		t.Fatalf("ValidateCycloneDX17JSON failed:\n%v", err)
+	}
+
+	bom := governance.BuildCycloneDX17(opts, res)
+	compsByRef := make(map[string]cdx.Component)
+	for _, c := range *bom.Components {
+		compsByRef[c.BOMRef] = c
+	}
+
+	wantLevels := map[string]struct {
+		family string
+		level  int
+	}{
+		"alg:MLKEM512":                          {"ML-KEM", 1},
+		"alg:MLKEM768":                          {"ML-KEM", 3},
+		"alg:MLKEM1024":                         {"ML-KEM", 5},
+		"alg:ML-DSA-44":                         {"ML-DSA", 1},
+		"alg:ML-DSA-65":                         {"ML-DSA", 3},
+		"alg:ML-DSA-87":                         {"ML-DSA", 5},
+		"alg:SLH-DSA-SHA2-128s":                 {"SLH-DSA", 1},
+		"alg:SLH-DSA-SHAKE-192f":                {"SLH-DSA", 3},
+		"alg:SLH-DSA-SHA2-256f":                 {"SLH-DSA", 5},
+		"alg:HashSLH-DSA-SHA2-128s-with-SHA256": {"SLH-DSA", 1},
+	}
+	for ref, want := range wantLevels {
+		c, ok := compsByRef[ref]
+		if !ok {
+			t.Fatalf("missing CBOM component %s", ref)
+		}
+		ap := c.CryptoProperties.AlgorithmProperties
+		if ap.AlgorithmFamily != want.family {
+			t.Errorf("%s AlgorithmFamily = %q, want %q", ref, ap.AlgorithmFamily, want.family)
+		}
+		if ap.NistQuantumSecurityLevel == nil || *ap.NistQuantumSecurityLevel != want.level {
+			t.Errorf("%s NistQuantumSecurityLevel = %v, want %d", ref, ap.NistQuantumSecurityLevel, want.level)
+		}
+	}
+}
+
 func propsToMap(props *[]cdx.Property) map[string]string {
 	m := make(map[string]string)
 	if props == nil {

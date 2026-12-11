@@ -16,6 +16,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -234,6 +235,107 @@ func TestRFC9773CertID_ChromeV18EKU_And_TrustStore(t *testing.T) {
 	if !vComp.CompromisedKey || vComp.ChromeTrusted || vComp.MozillaTrusted || vComp.AppleTrusted || vComp.MicrosoftTrusted {
 		t.Fatalf("expected compromised SPKI blocked across all 4 stores, got %+v", vComp)
 	}
+}
+
+func TestAllRFC9881_9909_9935_OIDs(t *testing.T) {
+	buildMinimalPQCCert := func(spkiOID, sigOID asn1.ObjectIdentifier, pubKey []byte) []byte {
+		tbs, _ := asn1.Marshal(struct {
+			V   int `asn1:"optional,explicit,tag:0,default:0"`
+			Ser *big.Int
+			Sig pkix.AlgorithmIdentifier
+			Iss pkix.RDNSequence
+			Val struct {
+				NotBefore, NotAfter time.Time
+			}
+			Sub pkix.RDNSequence
+			Key asn1SPKI
+		}{
+			V:   2,
+			Ser: big.NewInt(1),
+			Sig: pkix.AlgorithmIdentifier{Algorithm: sigOID},
+			Iss: pkix.RDNSequence{{pkix.AttributeTypeAndValue{Type: asn1.ObjectIdentifier{2, 5, 4, 3}, Value: "CA"}}},
+			Val: struct{ NotBefore, NotAfter time.Time }{time.Now().Add(-time.Hour), time.Now().Add(time.Hour)},
+			Sub: pkix.RDNSequence{{pkix.AttributeTypeAndValue{Type: asn1.ObjectIdentifier{2, 5, 4, 3}, Value: "Leaf"}}},
+			Key: asn1SPKI{
+				Algorithm: pkix.AlgorithmIdentifier{Algorithm: spkiOID},
+				PublicKey: asn1.BitString{Bytes: pubKey, BitLength: len(pubKey) * 8},
+			},
+		})
+		der, _ := asn1.Marshal(struct {
+			TBS asn1.RawValue
+			Sig pkix.AlgorithmIdentifier
+			Val asn1.BitString
+		}{
+			TBS: asn1.RawValue{FullBytes: tbs},
+			Sig: pkix.AlgorithmIdentifier{Algorithm: sigOID},
+			Val: asn1.BitString{Bytes: []byte{5, 6}, BitLength: 16},
+		})
+		return der
+	}
+
+	if len(PureMLDSAOIDs) != 3 {
+		t.Fatalf("expected 3 PureMLDSAOIDs, got %d", len(PureMLDSAOIDs))
+	}
+	if len(ForbiddenHashMLDSAOIDs) != 3 {
+		t.Fatalf("expected 3 ForbiddenHashMLDSAOIDs, got %d", len(ForbiddenHashMLDSAOIDs))
+	}
+	if len(SLHDSAOIDs) != 24 {
+		t.Fatalf("expected 24 SLHDSAOIDs (12 pure + 12 HashSLH-DSA), got %d", len(SLHDSAOIDs))
+	}
+	if len(MLKEMSPKIOIDs) != 3 {
+		t.Fatalf("expected 3 MLKEMSPKIOIDs, got %d", len(MLKEMSPKIOIDs))
+	}
+
+	for oidStr, wantName := range PureMLDSAOIDs {
+		oid := mustParseOID(t, oidStr)
+		der := buildMinimalPQCCert(oid, oid, []byte{0x01, 0x02, 0x03})
+		insp, err := InspectPQCCertificate(der)
+		if err != nil || insp.Standard != "RFC9881" || insp.AlgorithmName != wantName || len(insp.Violations) != 0 {
+			t.Fatalf("PureMLDSA %s (%s): got %+v err=%v", oidStr, wantName, insp, err)
+		}
+	}
+
+	for oidStr, wantName := range ForbiddenHashMLDSAOIDs {
+		oid := mustParseOID(t, oidStr)
+		der := buildMinimalPQCCert(oid, oid, []byte{0x01, 0x02, 0x03})
+		insp, err := InspectPQCCertificate(der)
+		if err != nil || insp.Standard != "RFC9881" || insp.AlgorithmName != wantName || len(insp.Violations) == 0 {
+			t.Fatalf("ForbiddenHashMLDSA %s (%s): expected violation, got %+v err=%v", oidStr, wantName, insp, err)
+		}
+	}
+
+	for oidStr, wantName := range SLHDSAOIDs {
+		oid := mustParseOID(t, oidStr)
+		der := buildMinimalPQCCert(oid, oid, []byte{0x01, 0x02, 0x03})
+		insp, err := InspectPQCCertificate(der)
+		if err != nil || insp.Standard != "RFC9909" || insp.AlgorithmName != wantName || len(insp.Violations) != 0 {
+			t.Fatalf("SLHDSA %s (%s): got %+v err=%v", oidStr, wantName, insp, err)
+		}
+	}
+
+	issuerSigOID := asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 18} // ML-DSA-65
+	for oidStr, wantName := range MLKEMSPKIOIDs {
+		oid := mustParseOID(t, oidStr)
+		der := buildMinimalPQCCert(oid, issuerSigOID, []byte{0x04, 0x05, 0x06})
+		insp, err := InspectPQCCertificate(der)
+		if err != nil || insp.Standard != "RFC9935" || insp.AlgorithmName != wantName || len(insp.Violations) != 0 {
+			t.Fatalf("MLKEM SPKI %s (%s): got %+v err=%v", oidStr, wantName, insp, err)
+		}
+	}
+}
+
+func mustParseOID(t *testing.T, s string) asn1.ObjectIdentifier {
+	t.Helper()
+	parts := strings.Split(s, ".")
+	oid := make(asn1.ObjectIdentifier, 0, len(parts))
+	for _, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			t.Fatalf("invalid OID part %q in %q: %v", p, s, err)
+		}
+		oid = append(oid, n)
+	}
+	return oid
 }
 
 func FuzzRFC10073CompositeASN1(f *testing.F) {
