@@ -129,6 +129,13 @@ func (m *Matcher) LookupCoordMemoized(coord identity.ComponentCoord) []model.Vul
 	return m.lookupCoordMemoized(coord)
 }
 
+// LookupCoordUncachedInto performs a cold uncached QDB lookup for coord,
+// appending matched findings into dst (reusing its backing array) and returning
+// the updated slice. Callers can pass dst[:0] to avoid heap allocations.
+func (m *Matcher) LookupCoordUncachedInto(coord identity.ComponentCoord, dst []model.VulnFinding) []model.VulnFinding {
+	return m.lookupCoordUncachedInto(coord, dst[:0])
+}
+
 func (m *Matcher) lookupCoordMemoized(coord identity.ComponentCoord) []model.VulnFinding {
 	key := bannerCacheKey{product: coord.Product, banner: coord.RawBanner, role: coord.ServiceRole}
 	m.memoMu.RLock()
@@ -146,6 +153,15 @@ func (m *Matcher) lookupCoordMemoized(coord identity.ComponentCoord) []model.Vul
 }
 
 func (m *Matcher) lookupCoordUncached(coord identity.ComponentCoord) []model.VulnFinding {
+	return m.lookupCoordUncachedInto(coord, nil)
+}
+
+func (m *Matcher) lookupCoordUncachedInto(coord identity.ComponentCoord, out []model.VulnFinding) []model.VulnFinding {
+	out = out[:0]
+	if m == nil || m.qdb == nil {
+		return out
+	}
+
 	// Query both distro ecosystem key and upstream product key if distro is present
 	var ecoBuf [2]string
 	ecoBuf[0] = coord.Ecosystem
@@ -160,8 +176,10 @@ func (m *Matcher) lookupCoordUncached(coord identity.ComponentCoord) []model.Vul
 		}
 	}
 
-	var out []model.VulnFinding
-	compName := ""
+	compName := coord.Product
+	if compName == "" {
+		compName = coord.Vendor
+	}
 	for _, eco := range ecosystems {
 		rangeStart, ranges := m.qdb.LookupProductRangeBounds(eco, coord.Vendor, coord.Product)
 		for ri, rng := range ranges {
@@ -200,7 +218,6 @@ func (m *Matcher) lookupCoordUncached(coord identity.ComponentCoord) []model.Vul
 
 			if out == nil {
 				out = make([]model.VulnFinding, 0, min(len(ranges)+2, 8))
-				compName = coord.Product + " " + coord.Version
 			}
 
 			meta := m.qdb.GetCVEMeta(rng.CVERecordIdx)

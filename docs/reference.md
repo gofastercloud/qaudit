@@ -314,3 +314,12 @@ Behaviour:
 
 - Registers a passive scan check that evaluates host TLS and PQC posture via `qauditd` when inspecting HTTP traffic.
 - Registers a context-menu action to trigger an on-demand `qauditd` scan for the selected host.
+
+## 9. Performance regression thresholds (NFR-PERF-06)
+
+The cold uncached vulnerability correlation path (`(*Matcher).LookupCoordUncachedInto` in `pkg/vuln/engine`) is governed by the following benchmark regression thresholds:
+
+| Benchmark | Path | Latency threshold | Allocation threshold | Command |
+| --- | --- | --- | --- | --- |
+| `BenchmarkVulnCorrelateSingleHost` | Cold uncached QDB lookup | `<= 5 us/op` | `0 B/op`, `0 allocs/op` | `go test -bench=BenchmarkVulnCorrelateSingleHost -benchmem -count=3 ./pkg/vuln/engine` |
+| `BenchmarkVulnCorrelateMemoHit` | Warm memoised banner hit | `<= 100 ns/op` | `0 B/op`, `0 allocs/op` | `go test -bench=BenchmarkVulnCorrelateMemoHit -benchmem -count=3 ./pkg/vuln/engine` |

@@ -258,11 +258,44 @@ func BenchmarkVulnCorrelateSingleHost(b *testing.B) {
 		RawBanner:    "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.16",
 	}
 
+	buf := make([]model.VulnFinding, 0, 8)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		res := m.lookupCoordUncached(coord)
-		runtime.KeepAlive(res)
+		buf = m.LookupCoordUncachedInto(coord, buf[:0])
+		runtime.KeepAlive(buf)
+	}
+}
+
+func TestLookupCoordUncachedIntoParity(t *testing.T) {
+	raw := buildPhase7FixtureQDB(t, time.Now().UTC())
+	m, err := NewMatcherFromQDBBytes(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coord := identity.ComponentCoord{
+		Ecosystem:    "deb",
+		Vendor:       "openbsd",
+		Product:      "openssh",
+		Version:      "9.6p1",
+		Distro:       "ubuntu",
+		DistroPkgVer: "1:9.6p1-3ubuntu13.16",
+		LibcHint:     "glibc",
+		HasPAMHint:   true,
+		ServiceRole:  "ssh-server",
+		RawBanner:    "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.16",
+	}
+
+	want := m.lookupCoordUncached(coord)
+	buf := make([]model.VulnFinding, 0, 8)
+	got := m.LookupCoordUncachedInto(coord, buf[:0])
+	if len(got) != len(want) || len(got) == 0 {
+		t.Fatalf("expected %d findings, got %d", len(want), len(got))
+	}
+	for i := range want {
+		if got[i].CVEID != want[i].CVEID || got[i].Tier != want[i].Tier || got[i].VEXState != want[i].VEXState {
+			t.Fatalf("finding %d mismatch: got %+v, want %+v", i, got[i], want[i])
+		}
 	}
 }
 
