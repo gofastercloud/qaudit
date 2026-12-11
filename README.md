@@ -54,6 +54,7 @@ Topology: `200` loopback targets (`150` CDN/anycast equivalence siblings + `50` 
 - **CI accuracy scorecard:** `28/28` personas passed, `TP=40`, `FP=0`, `FN=0`, `Precision=100.0%`, `Recall=100.0%`.
 - **CycloneDX 1.7.2 CBOM verification:** Schema validation `PASS`, `88` components, RFC 10073 composite ML-DSA decomposition (`combiner` + `dependsOn`) `PASS`.
 - **Coverage:** RFC 10024/9954 hybrids, pure ML-KEM, deprecated PQC drafts (`0x6399`/`0x639A`), PQC MTU middlebox drop (`QAUDIT-PQC-MTU-001`), `CVE-2026-2673` HRR, TLS 1.3 `post_handshake_auth` (`0x0031`) mTLS vs mandatory `CertificateRequest` mTLS vs non-mTLS baseline, SSLv2 DROWN, SSLv3 POODLE, TLS 1.0/1.1, safe CCS injection, safe Heartbleed, RC4, Sweet32, Logjam, RFC 10073 Composite ML-DSA, CA/B SC-081v3 (`>200d` WebPKI flagged) vs IEEE 2030.5 (`99991231235959Z` exempted), QUIC `Alt-Svc` UDP blackhole (`QAUDIT-QUIC-BLACKHOLE-001`), SSH Hybrid-Permissive vs PQ-Strict + composite host keys + Terrapin (`CVE-2023-48795`), IKEv2 ADDKE ML-KEM 35/36/37 + TCP/4500 + IKEv1 Aggressive, and cleartext HTTP / rejected STARTTLS.
+- **Head-to-head scanner benchmarks:** See [docs/benchmarks.md](docs/benchmarks.md) for reproducible 5-run comparisons against `testssl.sh`, `sslyze`, `sslscan`, `tlsx`, and `nmap`.
 
 ## Install
 
@@ -265,6 +266,7 @@ See [Security tooling integrations](docs/reference.md#8-security-tooling-integra
 
 - [Changelog](CHANGELOG.md)
 - [Local multi-protocol test lab](lab/README.md)
+- [Head-to-head scanner benchmarks](docs/benchmarks.md)
 - [CLI, daemon, CBOM schema, and API reference](docs/reference.md)
 - [Architecture overview](docs/ARCHITECTURE.md)
 - [Integrations and MCP setup](docs/INTEGRATIONS.md)
