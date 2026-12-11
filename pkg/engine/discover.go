@@ -66,6 +66,7 @@ var DefaultDiscoverPorts = []DiscoverPort{
 	{Port: 2484, Transport: model.TransportTLS, Hint: "oracle"},
 	{Port: 27017, Transport: model.TransportTLS, Hint: "mongodb"},
 	{Port: 25, Transport: model.TransportTLS, StartTLS: "smtp", Hint: "smtp"},
+	{Port: 465, Transport: model.TransportTLS, Hint: "smtps"},
 	{Port: 587, Transport: model.TransportTLS, StartTLS: "smtp", Hint: "smtp"},
 	{Port: 389, Transport: model.TransportTLS, StartTLS: "ldap", Hint: "ldap"},
 	// UDP
