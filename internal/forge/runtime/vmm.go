@@ -34,18 +34,26 @@ type Capabilities struct {
 
 // DetectCapabilities probes /dev/kvm, firecracker, and vfkit to select the best backend.
 func DetectCapabilities() Capabilities {
+	return detectCapabilities(stdruntime.GOOS, stdruntime.GOARCH, os.Stat, exec.LookPath)
+}
+
+func detectCapabilities(
+	goos, goarch string,
+	statFn func(string) (os.FileInfo, error),
+	lookPathFn func(string) (string, error),
+) Capabilities {
 	caps := Capabilities{
-		OS:              stdruntime.GOOS,
-		Arch:            stdruntime.GOARCH,
+		OS:              goos,
+		Arch:            goarch,
 		SelectedBackend: BackendLoopback,
 	}
-	if _, err := os.Stat("/dev/kvm"); err == nil {
+	if _, err := statFn("/dev/kvm"); err == nil {
 		caps.HasKVM = true
 	}
-	if _, err := exec.LookPath("firecracker"); err == nil {
+	if _, err := lookPathFn("firecracker"); err == nil {
 		caps.HasFirecracker = true
 	}
-	if _, err := exec.LookPath("vfkit"); err == nil {
+	if _, err := lookPathFn("vfkit"); err == nil {
 		caps.HasVFKit = true
 	}
 	if caps.OS == "linux" && caps.HasKVM && caps.HasFirecracker {
@@ -210,14 +218,22 @@ func VFKitArgs(cfg BootConfig) []string {
 	if mem <= 0 {
 		mem = 256
 	}
+	cmdline := cfg.BootArgs
+	if cmdline == "" {
+		cmdline = "console=hvc0"
+	}
 	args := []string{
 		"--cpus", fmt.Sprintf("%d", cpus),
 		"--memory", fmt.Sprintf("%d", mem),
-		"--bootloader", fmt.Sprintf("linux,kernel=%s,cmdline=%s", cfg.KernelImage, cfg.BootArgs),
-		"--device", fmt.Sprintf("virtio-blk,path=%s", cfg.RootFS),
+		"--bootloader", fmt.Sprintf("linux,kernel=%s,cmdline=%s", cfg.KernelImage, cmdline),
+	}
+	if cfg.RootFS != "" {
+		args = append(args, "--device", fmt.Sprintf("virtio-blk,path=%s", cfg.RootFS))
+	}
+	args = append(args,
 		"--device", "virtio-net,nat",
 		"--device", "virtio-rng",
-	}
+	)
 	return args
 }
 
