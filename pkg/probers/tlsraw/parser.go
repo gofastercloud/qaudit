@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gofastercloud/qaudit/pkg/iobuf"
 	"github.com/gofastercloud/qaudit/pkg/model"
 	"github.com/gofastercloud/qaudit/pkg/pki"
 )
@@ -72,11 +73,13 @@ func ReadServerHandshake(conn net.Conn, deadline time.Time) (*ServerResponse, er
 		defer func() { _ = conn.SetReadDeadline(time.Time{}) }()
 	}
 
-	resp := &ServerResponse{
-		ExtensionData: make(map[uint16][]byte),
-	}
+	resp := &ServerResponse{}
 
-	var hsBuf []byte
+	slab := iobuf.DefaultSlabs.Get16K()
+	defer slab.Release(false)
+
+	hsBuf := slab.Buf[:0]
+	inSlab := true
 	totalRead := 0
 	const maxTotalHandshakeBytes = MaxCertChainBytes + 32768
 
@@ -108,7 +111,17 @@ func ReadServerHandshake(conn net.Conn, deadline time.Time) (*ServerResponse, er
 			return resp, ErrLimitExceeded
 		}
 
-		payload := make([]byte, recLen)
+		var payload []byte
+		if recLen <= cap(hsBuf)-len(hsBuf) {
+			oldLen := len(hsBuf)
+			payload = hsBuf[oldLen : oldLen+recLen]
+		} else if inSlab && len(hsBuf)+recLen <= cap(slab.Buf) {
+			n := copy(slab.Buf, hsBuf)
+			hsBuf = slab.Buf[:n]
+			payload = hsBuf[n : n+recLen]
+		} else {
+			payload = make([]byte, recLen)
+		}
 		if _, err := io.ReadFull(conn, payload); err != nil {
 			return resp, err
 		}
@@ -135,13 +148,21 @@ func ReadServerHandshake(conn net.Conn, deadline time.Time) (*ServerResponse, er
 			}
 			return resp, nil
 		case RecordHandshake:
-			hsBuf = append(hsBuf, payload...)
+			if len(hsBuf)+recLen <= cap(hsBuf) && &payload[0] == &hsBuf[:cap(hsBuf)][len(hsBuf)] {
+				hsBuf = hsBuf[:len(hsBuf)+recLen]
+			} else {
+				hsBuf = append(hsBuf, payload...)
+				inSlab = false
+			}
 			done, err := drainHandshakeMessages(&hsBuf, resp)
 			if err != nil {
 				return resp, err
 			}
 			if done {
 				return resp, nil
+			}
+			if len(hsBuf) == 0 && inSlab {
+				hsBuf = slab.Buf[:0]
 			}
 		default:
 			return resp, fmt.Errorf("tlsraw: unexpected record type %d", recType)
@@ -209,10 +230,6 @@ func ParseServerHelloBody(body []byte, resp *ServerResponse) error {
 		return ErrTruncatedRecord
 	}
 
-	resp.RawServerHello = append([]byte(nil), body...)
-	h := sha256.Sum256(body)
-	resp.ServerHelloHash = hex.EncodeToString(h[:])
-
 	resp.HandshakeVersion = binary.BigEndian.Uint16(body[0:2])
 	resp.NegotiatedVersion = resp.HandshakeVersion
 	copy(resp.ServerRandom[:], body[2:34])
@@ -245,6 +262,9 @@ func ParseServerHelloBody(body []byte, resp *ServerResponse) error {
 	}
 
 	extEnd := off + extTotalLen
+	if off+4 <= extEnd && resp.ExtensionData == nil {
+		resp.ExtensionData = make(map[uint16][]byte, 8)
+	}
 	for off+4 <= extEnd {
 		extType := binary.BigEndian.Uint16(body[off : off+2])
 		extLen := int(binary.BigEndian.Uint16(body[off+2 : off+4]))
@@ -269,9 +289,6 @@ func ParseServerHelloBody(body []byte, resp *ServerResponse) error {
 				if len(extData) >= 4 {
 					ksLen := int(binary.BigEndian.Uint16(extData[2:4]))
 					resp.KeyShareLen = ksLen
-					if 4+ksLen <= len(extData) {
-						resp.KeyShareBytes = append([]byte(nil), extData[4:4+ksLen]...)
-					}
 				}
 			}
 		case ExtALPN:

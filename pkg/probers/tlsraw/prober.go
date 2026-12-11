@@ -151,8 +151,22 @@ func (p *Prober) ProbeExtended(ctx context.Context, target model.Target) (*Exten
 		}()
 	}
 
+	var echSupported bool
+	if !p.opts.SkipVulns {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if ok, err := p.ProbeECHSupport(ctx, addr, target.StartTLS, sni); err == nil && ok {
+				mu.Lock()
+				echSupported = true
+				mu.Unlock()
+			}
+		}()
+	}
+
 	wg.Wait()
 	tx.StartTLSSucceeded = startTLSSucceeded
+	ext.ECHSupported = echSupported
 
 	certWithSNI := certRes.certs
 	ocspStapled := certRes.ocsp
@@ -302,12 +316,6 @@ func (p *Prober) ProbeExtended(ctx context.Context, target model.Target) (*Exten
 		p.runClassicalSweeps(ctx, addr, target.StartTLS, sni, ext)
 	}
 
-	if !p.opts.SkipVulns {
-		if ok, err := p.ProbeECHSupport(ctx, addr, target.StartTLS, sni); err == nil && ok {
-			ext.ECHSupported = true
-		}
-	}
-
 	collectRuleIDs(ext)
 
 	if len(tx.Certificates) == 0 && certErr != nil {
@@ -334,13 +342,22 @@ func (p *Prober) ProbeExtended(ctx context.Context, target model.Target) (*Exten
 }
 
 func (p *Prober) probeTemplate(ctx context.Context, addr, startTLSProto, sni string, tpl *ClientHelloTemplate, shareFn func(*iobuf.KeySlot) []byte) (*ServerResponse, bool, error) {
+	return p.probeTemplateWithSlab(ctx, addr, startTLSProto, sni, tpl, shareFn, false)
+}
+
+func (p *Prober) probeTemplateWithSlab(ctx context.Context, addr, startTLSProto, sni string, tpl *ClientHelloTemplate, shareFn func(*iobuf.KeySlot) []byte, use16K bool) (*ServerResponse, bool, error) {
 	conn, stlsOK, err := p.dialWithStartTLS(ctx, addr, startTLSProto, sni)
 	if err != nil {
 		return nil, false, err
 	}
 	defer func() { _ = p.dialer.CloseConn(conn, p.opts.Gentle) }()
 
-	slab := p.opts.Slabs.Get4K()
+	var slab *iobuf.Slab
+	if use16K {
+		slab = p.opts.Slabs.Get16K()
+	} else {
+		slab = p.opts.Slabs.Get4K()
+	}
 	defer slab.Release(false)
 
 	var random [32]byte
@@ -462,7 +479,7 @@ func (p *Prober) captureCertificates(ctx context.Context, addr, startTLSProto, s
 		MinVersion:         tls.VersionTLS10,
 		MaxVersion:         tls.VersionTLS13,
 		NextProtos:         []string{"h2", "http/1.1"},
-		CurvePreferences:   []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256, tls.CurveP384},
+		CurvePreferences:   []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384, tls.X25519MLKEM768},
 		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 			captured = rawCerts
 			return nil
@@ -535,17 +552,6 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 
-	versions := []struct {
-		ver  uint16
-		name string
-	}{
-		{VersionSSLv3, "SSL 3.0"},
-		{VersionTLS10, "TLS 1.0"},
-		{VersionTLS11, "TLS 1.1"},
-		{VersionTLS12, "TLS 1.2"},
-		{VersionTLS13, "TLS 1.3"},
-	}
-
 	supportedMap := make(map[string]bool)
 	versionResps := make(map[string]*ServerResponse)
 	versionErrs := make(map[string]error)
@@ -563,32 +569,17 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 	}()
 
 	// Version probes (TLS 1.0–1.3, SSLv3)
-	for _, v := range versions {
-		v := v
+	for _, vp := range prebuiltVersionProbes {
+		vp := vp
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			tpl := BuildTemplate(TemplateConfig{
-				Name:                  "ver_" + v.name,
-				MaxVersion:            v.ver,
-				CipherSuites:          allClassicalAnd13Ciphers(),
-				SupportedVersions:     []uint16{v.ver},
-				SupportedGroups:       []uint16{GroupX25519, GroupSecp256r1, GroupFFDHE2048},
-				SignatureSchemes:      defaultSigSchemes,
-				IncludeRenegInfo:      true,
-				IncludeEMS:            v.ver != VersionTLS13,
-				IncludeEncryptThenMAC: v.ver != VersionTLS13,
-				IncludePSKModes:       v.ver == VersionTLS13,
-				IncludeKeyShare:       v.ver == VersionTLS13,
-				KeyShareGroup:         GroupX25519,
-				KeyShareSize:          32,
-			})
-			r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tpl, func(k *iobuf.KeySlot) []byte { return k.X25519Pub[:] })
+			r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, vp.tpl, func(k *iobuf.KeySlot) []byte { return k.X25519Pub[:] })
 			mu.Lock()
-			versionResps[v.name] = r
-			versionErrs[v.name] = err
-			if err == nil && r != nil && !r.AlertReceived && r.CipherSuite != 0 && r.NegotiatedVersion == v.ver {
-				supportedMap[v.name] = true
+			versionResps[vp.name] = r
+			versionErrs[vp.name] = err
+			if err == nil && r != nil && !r.AlertReceived && r.CipherSuite != 0 && r.NegotiatedVersion == vp.ver {
+				supportedMap[vp.name] = true
 				if r.FFDHEBits > 0 {
 					if tx.FFDHEMinBits == 0 || r.FFDHEBits < tx.FFDHEMinBits {
 						tx.FFDHEMinBits = r.FFDHEBits
@@ -635,24 +626,10 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 		}()
 	} else {
 		// In Gentle mode, run a single bounded weak-suite check instead of full enumeration.
-		weakChecks := []uint16{
-			0x0000, 0x0001, 0x0003, 0x0018, 0x003A,
-			0x0004, 0x0005, 0xC011,
-			0x000A, 0xC012,
-			0x002F, 0x0035, 0x009C, 0x009D,
-			0xC013, 0xC014, 0xC027, 0xC028,
-		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			tpl := BuildTemplate(TemplateConfig{
-				Name:             "weak_suites",
-				MaxVersion:       VersionTLS12,
-				CipherSuites:     weakChecks,
-				SupportedGroups:  []uint16{GroupSecp256r1, GroupFFDHE2048},
-				SignatureSchemes: defaultSigSchemes,
-			})
-			r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tpl, nil)
+			r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tplWeakSuites, nil)
 			if err == nil && r != nil && !r.AlertReceived && r.CipherSuite != 0 {
 				mu.Lock()
 				tls12Suites = append(tls12Suites, r.CipherSuite)
@@ -666,14 +643,7 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		tpl := BuildTemplate(TemplateConfig{
-			Name:             "fallback_scsv",
-			MaxVersion:       VersionTLS12,
-			CipherSuites:     append(allClassicalAnd13Ciphers(), TLSFallbackSCSV),
-			SupportedGroups:  []uint16{GroupX25519, GroupSecp256r1},
-			SignatureSchemes: defaultSigSchemes,
-		})
-		r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tpl, nil)
+		r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tplFallbackSCSV, nil)
 		if err == nil && r != nil && r.AlertReceived && (r.AlertDesc == 86 || r.AlertDesc == 70) {
 			mu.Lock()
 			tx.FallbackSCSVSupported = true
@@ -685,16 +655,7 @@ func (p *Prober) runClassicalSweeps(ctx context.Context, addr, startTLSProto, sn
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		tpl := BuildTemplate(TemplateConfig{
-			Name:              "csip_aus_ccm8",
-			MaxVersion:        VersionTLS12,
-			CipherSuites:      []uint16{0xC0AE},
-			SupportedVersions: []uint16{VersionTLS12},
-			SupportedGroups:   []uint16{GroupSecp256r1, GroupX25519},
-			SignatureSchemes:  defaultSigSchemes,
-			IncludeRenegInfo:  true,
-		})
-		r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tpl, nil)
+		r, _, err := p.probeTemplate(ctx, addr, startTLSProto, sni, tplCSIPAUSCCM8, nil)
 		if err == nil && r != nil && !r.AlertReceived && r.CipherSuite == 0xC0AE {
 			mu.Lock()
 			respCCM8 = r
@@ -904,6 +865,83 @@ func (p *Prober) probeSSLv2(ctx context.Context, addr, startTLSProto, sni string
 	}
 	return false
 }
+
+type versionProbeSpec struct {
+	ver  uint16
+	name string
+	tpl  *ClientHelloTemplate
+}
+
+var (
+	prebuiltVersionProbes = func() []versionProbeSpec {
+		versions := []struct {
+			ver  uint16
+			name string
+		}{
+			{VersionSSLv3, "SSL 3.0"},
+			{VersionTLS10, "TLS 1.0"},
+			{VersionTLS11, "TLS 1.1"},
+			{VersionTLS12, "TLS 1.2"},
+			{VersionTLS13, "TLS 1.3"},
+		}
+		out := make([]versionProbeSpec, len(versions))
+		ciphers := allClassicalAnd13Ciphers()
+		for i, v := range versions {
+			out[i] = versionProbeSpec{
+				ver:  v.ver,
+				name: v.name,
+				tpl: BuildTemplate(TemplateConfig{
+					Name:                  "ver_" + v.name,
+					MaxVersion:            v.ver,
+					CipherSuites:          ciphers,
+					SupportedVersions:     []uint16{v.ver},
+					SupportedGroups:       []uint16{GroupX25519, GroupSecp256r1, GroupFFDHE2048},
+					SignatureSchemes:      defaultSigSchemes,
+					IncludeRenegInfo:      true,
+					IncludeEMS:            v.ver != VersionTLS13,
+					IncludeEncryptThenMAC: v.ver != VersionTLS13,
+					IncludePSKModes:       v.ver == VersionTLS13,
+					IncludeKeyShare:       v.ver == VersionTLS13,
+					KeyShareGroup:         GroupX25519,
+					KeyShareSize:          32,
+				}),
+			}
+		}
+		return out
+	}()
+
+	tplWeakSuites = BuildTemplate(TemplateConfig{
+		Name:       "weak_suites",
+		MaxVersion: VersionTLS12,
+		CipherSuites: []uint16{
+			0x0000, 0x0001, 0x0003, 0x0018, 0x003A,
+			0x0004, 0x0005, 0xC011,
+			0x000A, 0xC012,
+			0x002F, 0x0035, 0x009C, 0x009D,
+			0xC013, 0xC014, 0xC027, 0xC028,
+		},
+		SupportedGroups:  []uint16{GroupSecp256r1, GroupFFDHE2048},
+		SignatureSchemes: defaultSigSchemes,
+	})
+
+	tplFallbackSCSV = BuildTemplate(TemplateConfig{
+		Name:             "fallback_scsv",
+		MaxVersion:       VersionTLS12,
+		CipherSuites:     append(allClassicalAnd13Ciphers(), TLSFallbackSCSV),
+		SupportedGroups:  []uint16{GroupX25519, GroupSecp256r1},
+		SignatureSchemes: defaultSigSchemes,
+	})
+
+	tplCSIPAUSCCM8 = BuildTemplate(TemplateConfig{
+		Name:              "csip_aus_ccm8",
+		MaxVersion:        VersionTLS12,
+		CipherSuites:      []uint16{0xC0AE},
+		SupportedVersions: []uint16{VersionTLS12},
+		SupportedGroups:   []uint16{GroupSecp256r1, GroupX25519},
+		SignatureSchemes:  defaultSigSchemes,
+		IncludeRenegInfo:  true,
+	})
+)
 
 func allClassicalAnd13Ciphers() []uint16 {
 	return []uint16{
