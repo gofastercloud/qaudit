@@ -151,16 +151,20 @@ local function query_unix_socket(sock_path, target_arg, port_num, policies, offl
     return nil, "unix socket unavailable"
   end
 
+  local rpc_params = {
+    targets = {target_arg},
+    ports = {port_num},
+    offline = offline,
+  }
+  if type(policies) == "table" and #policies > 0 then
+    rpc_params.policies = policies
+  end
+
   local payload = json.generate({
     jsonrpc = "2.0",
     id = 1,
     method = "scan",
-    params = {
-      targets = {target_arg},
-      ports = {port_num},
-      policies = policies,
-      offline = offline,
-    },
+    params = rpc_params,
   })
 
   local req_file = os.tmpname()
@@ -376,7 +380,7 @@ local function format_scan_result(res, source_label)
     tostring(sum.duration_ms or 0)
   )
 
-  return stdnse.format_output(true, out)
+  return out
 end
 
 action = function(host, port)

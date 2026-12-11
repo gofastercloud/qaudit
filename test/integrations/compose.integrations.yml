@@ -4,7 +4,6 @@ services:
       context: ../..
       dockerfile: test/integrations/Dockerfile.runner
       target: runner
-    container_name: qaudit-int-forge-range
     hostname: forge-range
     command:
       - /usr/local/bin/qaudit-forge
@@ -30,7 +29,6 @@ services:
       context: ../..
       dockerfile: test/integrations/Dockerfile.runner
       target: runner
-    container_name: qaudit-int-qauditd
     hostname: qauditd
     depends_on:
       forge-range:
@@ -52,8 +50,8 @@ services:
     volumes:
       - shared-run:/shared
     ports:
-      - "18443:8443"
-      - "19090:9090"
+      - "${QAUDIT_HTTP_PORT:-18443}:8443"
+      - "${QAUDIT_GRPC_PORT:-19090}:9090"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8443/healthz >/dev/null && test -S /shared/qaudit.sock"]
       interval: 2s
@@ -67,7 +65,6 @@ services:
       context: ../..
       dockerfile: test/integrations/Dockerfile.runner
       target: runner
-    container_name: qaudit-int-runner
     depends_on:
       forge-range:
         condition: service_healthy
@@ -89,7 +86,7 @@ services:
       - |
         luac -p integrations/nmap/qaudit.nse
         go test -v ./test/integrations/...
-        cd integrations/burpsuite && gradle --no-daemon compileJava
+        cd integrations/burpsuite && gradle --no-daemon build jar
     networks:
       - integration-range
 

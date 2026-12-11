@@ -879,7 +879,7 @@ func testExternalRangeAndDaemon(t *testing.T, repoRoot string) {
 				"--script-args", fmt.Sprintf("qaudit.sock=%s,qaudit.offline=true", sockPath),
 				webpki.IP,
 			)
-			if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "CABF-SC081-VALIDITY") {
+			if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "CAB-SC081V3-LIFETIME-GT-200D") {
 				t.Fatalf("external nmap check failed: err=%v out=%s", err, string(out))
 			}
 		}
