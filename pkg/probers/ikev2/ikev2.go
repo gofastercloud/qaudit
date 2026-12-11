@@ -52,12 +52,24 @@ const (
 	keMODP1024   uint16 = 2
 	keMODP1536   uint16 = 5
 	keMODP2048   uint16 = 14
+	keMODP3072   uint16 = 15
+	keMODP4096   uint16 = 16
+	keMODP6144   uint16 = 17
+	keMODP8192   uint16 = 18
 	keECP256     uint16 = 19
 	keECP384     uint16 = 20
+	keECP521     uint16 = 21
 	keCurve25519 uint16 = 31
+	keCurve448   uint16 = 32
 	keMLKEM512   uint16 = 35
 	keMLKEM768   uint16 = 36
 	keMLKEM1024  uint16 = 37
+
+	attrTypeKeyLength uint16 = 14
+
+	defaultProbeTimeout = 3 * time.Second
+	maxProbeTimeout     = 10 * time.Second
+	politeProbePacing   = 25 * time.Millisecond
 )
 
 // AuditResult wraps model.IKEv2Transcript with Wave 1B RFC 8784 PPK
@@ -74,12 +86,33 @@ type Prober struct {
 	timeout time.Duration
 }
 
-// NewProber creates an ikev2.Prober.
+// NewProber creates an ikev2.Prober with a bounded timeout.
 func NewProber(dialer transport.Dialer, timeout time.Duration) *Prober {
 	if timeout <= 0 {
-		timeout = 3 * time.Second
+		timeout = defaultProbeTimeout
+	} else if timeout > maxProbeTimeout {
+		timeout = maxProbeTimeout
 	}
 	return &Prober{dialer: dialer, timeout: timeout}
+}
+
+func (p *Prober) effectiveTimeout(ctx context.Context) time.Duration {
+	t := p.timeout
+	if t <= 0 {
+		t = defaultProbeTimeout
+	} else if t > maxProbeTimeout {
+		t = maxProbeTimeout
+	}
+	if dl, ok := ctx.Deadline(); ok {
+		rem := time.Until(dl)
+		if rem <= 0 {
+			return time.Millisecond
+		}
+		if rem < t {
+			t = rem
+		}
+	}
+	return t
 }
 
 // Probe sends non-authenticating IKE_SA_INIT (PQC RFC 9370 + classical weak sweep)
@@ -95,6 +128,9 @@ func (p *Prober) Probe(ctx context.Context, target model.Target) (*model.IKEv2Tr
 // ProbeAudit executes the UDP IKEv1/IKEv2 probe and returns an AuditResult
 // including RFC 8784 USE_PPK support.
 func (p *Prober) ProbeAudit(ctx context.Context, target model.Target) (*AuditResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	port := target.Port
 	if port == 0 {
 		port = 500
@@ -105,15 +141,23 @@ func (p *Prober) ProbeAudit(ctx context.Context, target model.Target) (*AuditRes
 		addr = net.JoinHostPort(target.FQDN, fmt.Sprintf("%d", port))
 	}
 
+	timeout := p.effectiveTimeout(ctx)
+	deadline := time.Now().Add(timeout)
+
 	pc, raddr, err := p.dialer.DialUDP(ctx, addr)
 	if err != nil {
 		return nil, err
 	}
 	defer pc.Close()
 
+	stopCancel := context.AfterFunc(ctx, func() {
+		_ = pc.SetDeadline(time.Now())
+	})
+	defer stopCancel()
+
 	tx := &model.IKEv2Transcript{NATTDPort4500: natt}
 	res := &AuditResult{Transcript: tx}
-	_ = pc.SetDeadline(time.Now().Add(p.timeout))
+	_ = pc.SetDeadline(deadline)
 
 	// 1. Primary RFC 9370 IKE_SA_INIT (ECP-256 + ADDKE1 ML-KEM-768/1024 + Fragmentation + Intermediate + USE_PPK)
 	pqcReq := BuildIKESAInitPacket(natt, true)
@@ -133,9 +177,12 @@ func (p *Prober) ProbeAudit(ctx context.Context, target model.Target) (*AuditRes
 	}
 
 	// 2. Weak classical group/cipher probe (MODP 768/1024/1536/2048 + 3DES + SHA1)
+	if !waitPolitePacing(ctx, politeProbePacing, deadline) {
+		return res, nil
+	}
 	weakReq := BuildWeakClassicalIKESAInitPacket(natt)
 	if _, err := pc.WriteTo(weakReq, raddr); err == nil {
-		_ = pc.SetReadDeadline(time.Now().Add(minDuration(p.timeout, 800*time.Millisecond)))
+		_ = pc.SetReadDeadline(minTime(deadline, time.Now().Add(minDuration(timeout, 800*time.Millisecond))))
 		if n, _, err := pc.ReadFrom(buf); err == nil {
 			if parsed, perr := ParseIKEv2AuditResponse(buf[:n], natt); perr == nil {
 				mergeIKEAuditResult(res, parsed)
@@ -144,9 +191,12 @@ func (p *Prober) ProbeAudit(ctx context.Context, target model.Target) (*AuditRes
 	}
 
 	// 3. IKEv1 Aggressive Mode probe
+	if !waitPolitePacing(ctx, politeProbePacing, deadline) {
+		return res, nil
+	}
 	aggrReq := BuildIKEv1AggressivePacket(natt)
 	if _, err := pc.WriteTo(aggrReq, raddr); err == nil {
-		_ = pc.SetReadDeadline(time.Now().Add(minDuration(p.timeout, 600*time.Millisecond)))
+		_ = pc.SetReadDeadline(minTime(deadline, time.Now().Add(minDuration(timeout, 600*time.Millisecond))))
 		if n, _, err := pc.ReadFrom(buf); err == nil {
 			off := 0
 			if natt && n >= 4 && buf[0] == 0 && buf[1] == 0 && buf[2] == 0 && buf[3] == 0 {
@@ -164,6 +214,9 @@ func (p *Prober) ProbeAudit(ctx context.Context, target model.Target) (*AuditRes
 // ProbeTCP probes an RFC 9329 TCP/4500 stream-framed IKEv2 endpoint using a
 // 2-byte big-endian length prefix and 4-byte 0x00000000 non-ESP marker.
 func (p *Prober) ProbeTCP(ctx context.Context, target model.Target) (*AuditResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	port := target.Port
 	if port == 0 {
 		port = 4500
@@ -173,7 +226,10 @@ func (p *Prober) ProbeTCP(ctx context.Context, target model.Target) (*AuditResul
 		addr = net.JoinHostPort(target.FQDN, fmt.Sprintf("%d", port))
 	}
 
-	probeCtx, cancel := context.WithTimeout(ctx, p.timeout)
+	timeout := p.effectiveTimeout(ctx)
+	deadline := time.Now().Add(timeout)
+
+	probeCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 
 	conn, err := p.dialer.DialContext(probeCtx, "tcp", addr)
@@ -182,7 +238,12 @@ func (p *Prober) ProbeTCP(ctx context.Context, target model.Target) (*AuditResul
 	}
 	defer func() { _ = p.dialer.CloseConn(conn, false) }()
 
-	_ = conn.SetDeadline(time.Now().Add(p.timeout))
+	stopCancel := context.AfterFunc(ctx, func() {
+		_ = conn.SetDeadline(time.Now())
+	})
+	defer stopCancel()
+
+	_ = conn.SetDeadline(deadline)
 
 	tx := &model.IKEv2Transcript{NATTDPort4500: port == 4500}
 	res := &AuditResult{Transcript: tx, TCP4500Used: true}
@@ -200,9 +261,12 @@ func (p *Prober) ProbeTCP(ctx context.Context, target model.Target) (*AuditResul
 		tx.Errors = append(tx.Errors, err.Error())
 	}
 
+	if !waitPolitePacing(ctx, politeProbePacing, deadline) {
+		return res, nil
+	}
 	weakReq := FrameTCP4500(BuildWeakClassicalIKESAInitPacket(false))
 	if _, err := conn.Write(weakReq); err == nil {
-		_ = conn.SetReadDeadline(time.Now().Add(minDuration(p.timeout, 800*time.Millisecond)))
+		_ = conn.SetReadDeadline(minTime(deadline, time.Now().Add(minDuration(timeout, 800*time.Millisecond))))
 		if respPkt, err := ReadTCP4500Frame(conn); err == nil {
 			if parsed, perr := ParseIKEv2AuditResponse(respPkt, false); perr == nil {
 				mergeIKEAuditResult(res, parsed)
@@ -273,6 +337,18 @@ func mergeIKEAuditResult(dst, src *AuditResult) {
 	}
 	for _, v := range st.VendorIDs {
 		dt.VendorIDs = appendUnique(dt.VendorIDs, v)
+	}
+	for _, v := range st.EncryptionAlgorithms {
+		dt.EncryptionAlgorithms = appendUnique(dt.EncryptionAlgorithms, v)
+	}
+	for _, v := range st.PRFAlgorithms {
+		dt.PRFAlgorithms = appendUnique(dt.PRFAlgorithms, v)
+	}
+	for _, v := range st.IntegrityAlgorithms {
+		dt.IntegrityAlgorithms = appendUnique(dt.IntegrityAlgorithms, v)
+	}
+	for _, v := range st.DHGroups {
+		dt.DHGroups = appendUnique(dt.DHGroups, v)
 	}
 }
 
@@ -455,7 +531,8 @@ func parseSAPayload(body []byte, tx *model.IKEv2Transcript) {
 			}
 			tType := body[tOff+4]
 			tID := binary.BigEndian.Uint16(body[tOff+6 : tOff+8])
-			classifyIKETransform(tType, tID, tx)
+			keyLen := parseKeyLengthAttr(body[tOff+8 : tOff+tLen])
+			classifyIKETransform(tType, tID, keyLen, tx)
 			tOff += tLen
 		}
 		off += propLen
@@ -465,21 +542,58 @@ func parseSAPayload(body []byte, tx *model.IKEv2Transcript) {
 	}
 }
 
-func classifyIKETransform(tType uint8, tID uint16, tx *model.IKEv2Transcript) {
+func parseKeyLengthAttr(attrs []byte) uint16 {
+	off := 0
+	for off+4 <= len(attrs) {
+		rawType := binary.BigEndian.Uint16(attrs[off : off+2])
+		af := rawType & 0x8000
+		attrType := rawType & 0x7fff
+		if af != 0 {
+			val := binary.BigEndian.Uint16(attrs[off+2 : off+4])
+			if attrType == attrTypeKeyLength {
+				return val
+			}
+			off += 4
+		} else {
+			vLen := int(binary.BigEndian.Uint16(attrs[off+2 : off+4]))
+			if off+4+vLen > len(attrs) {
+				break
+			}
+			if attrType == attrTypeKeyLength && vLen == 2 {
+				return binary.BigEndian.Uint16(attrs[off+4 : off+6])
+			}
+			off += 4 + vLen
+		}
+	}
+	return 0
+}
+
+func classifyIKETransform(tType uint8, tID uint16, keyLen uint16, tx *model.IKEv2Transcript) {
 	switch tType {
 	case txTypeEncr:
-		if tID == 3 {
+		tx.EncryptionAlgorithms = appendUnique(tx.EncryptionAlgorithms, encrName(tID, keyLen))
+		switch tID {
+		case 1:
+			tx.WeakAlgorithms = appendUnique(tx.WeakAlgorithms, "ENCR_DES_IV64")
+		case 2:
+			tx.WeakAlgorithms = appendUnique(tx.WeakAlgorithms, "ENCR_DES")
+		case 3:
 			tx.WeakAlgorithms = appendUnique(tx.WeakAlgorithms, "ENCR_3DES")
+		case 11:
+			tx.WeakAlgorithms = appendUnique(tx.WeakAlgorithms, "ENCR_NULL")
 		}
 	case txTypePRF:
+		tx.PRFAlgorithms = appendUnique(tx.PRFAlgorithms, prfName(tID))
 		if tID == 1 || tID == 2 {
 			tx.WeakAlgorithms = appendUnique(tx.WeakAlgorithms, fmt.Sprintf("PRF_WEAK_%d", tID))
 		}
 	case txTypeInteg:
+		tx.IntegrityAlgorithms = appendUnique(tx.IntegrityAlgorithms, integName(tID))
 		if tID == 1 || tID == 2 {
 			tx.WeakAlgorithms = appendUnique(tx.WeakAlgorithms, fmt.Sprintf("INTEG_WEAK_%d", tID))
 		}
 	case txTypeKE:
+		tx.DHGroups = appendUnique(tx.DHGroups, dhGroupName(tID))
 		switch tID {
 		case keMODP768:
 			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "MODP-768(DH1)")
@@ -493,10 +607,16 @@ func classifyIKETransform(tType uint8, tID uint16, tx *model.IKEv2Transcript) {
 		case keMODP2048:
 			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "MODP-2048(DH14)")
 			tx.WeakAlgorithms = appendUnique(tx.WeakAlgorithms, "DH_GROUP_14")
+		case keMODP3072:
+			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "MODP-3072(DH15)")
+		case keMODP4096:
+			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "MODP-4096(DH16)")
 		case keECP256:
 			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "ECP-256(DH19)")
 		case keECP384:
 			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "ECP-384(DH20)")
+		case keECP521:
+			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "ECP-521(DH21)")
 		case keCurve25519:
 			tx.ClassicalAcceptedGroups = appendUnique(tx.ClassicalAcceptedGroups, "Curve25519(DH31)")
 		case keMLKEM512:
@@ -511,13 +631,124 @@ func classifyIKETransform(tType uint8, tID uint16, tx *model.IKEv2Transcript) {
 			switch tID {
 			case keMLKEM512:
 				tx.ADDKEMLKEMSupported = appendUnique(tx.ADDKEMLKEMSupported, "ADDKE-ML-KEM-512")
+				tx.DHGroups = appendUnique(tx.DHGroups, "ML-KEM-512")
 			case keMLKEM768:
 				tx.ADDKEMLKEMSupported = appendUnique(tx.ADDKEMLKEMSupported, "ADDKE-ML-KEM-768")
+				tx.DHGroups = appendUnique(tx.DHGroups, "ML-KEM-768")
 			case keMLKEM1024:
 				tx.ADDKEMLKEMSupported = appendUnique(tx.ADDKEMLKEMSupported, "ADDKE-ML-KEM-1024")
+				tx.DHGroups = appendUnique(tx.DHGroups, "ML-KEM-1024")
 			}
 		}
 	}
+}
+
+var encrTransformNames = map[uint16]string{
+	1:  "ENCR_DES_IV64",
+	2:  "ENCR_DES",
+	3:  "ENCR_3DES",
+	4:  "ENCR_RC5",
+	5:  "ENCR_IDEA",
+	6:  "ENCR_CAST",
+	7:  "ENCR_BLOWFISH",
+	8:  "ENCR_3IDEA",
+	9:  "ENCR_DES_IV32",
+	11: "ENCR_NULL",
+	12: "ENCR_AES_CBC",
+	13: "ENCR_AES_CTR",
+	14: "ENCR_AES_CCM_8",
+	15: "ENCR_AES_CCM_12",
+	16: "ENCR_AES_CCM_16",
+	18: "ENCR_AES_GCM_8",
+	19: "ENCR_AES_GCM_12",
+	20: "ENCR_AES_GCM_16",
+	21: "ENCR_NULL_AUTH_AES_GMAC",
+	23: "ENCR_CAMELLIA_CBC",
+	24: "ENCR_CAMELLIA_CTR",
+	25: "ENCR_CAMELLIA_CCM_8",
+	26: "ENCR_CAMELLIA_CCM_12",
+	27: "ENCR_CAMELLIA_CCM_16",
+	28: "ENCR_CHACHA20_POLY1305",
+}
+
+func encrName(tID uint16, keyLen uint16) string {
+	base, ok := encrTransformNames[tID]
+	if !ok {
+		base = fmt.Sprintf("ENCR_%d", tID)
+	}
+	if keyLen > 0 {
+		return fmt.Sprintf("%s-%d", base, keyLen)
+	}
+	return base
+}
+
+var prfTransformNames = map[uint16]string{
+	1: "PRF_HMAC_MD5",
+	2: "PRF_HMAC_SHA1",
+	3: "PRF_HMAC_TIGER",
+	4: "PRF_AES128_XCBC",
+	5: "PRF_HMAC_SHA2_256",
+	6: "PRF_HMAC_SHA2_384",
+	7: "PRF_HMAC_SHA2_512",
+	8: "PRF_AES128_CMAC",
+}
+
+func prfName(tID uint16) string {
+	if name, ok := prfTransformNames[tID]; ok {
+		return name
+	}
+	return fmt.Sprintf("PRF_%d", tID)
+}
+
+var integTransformNames = map[uint16]string{
+	0:  "AUTH_NONE",
+	1:  "AUTH_HMAC_MD5_96",
+	2:  "AUTH_HMAC_SHA1_96",
+	3:  "AUTH_DES_MAC",
+	4:  "AUTH_KPDK_MD5",
+	5:  "AUTH_AES_XCBC_96",
+	6:  "AUTH_HMAC_MD5_128",
+	7:  "AUTH_HMAC_SHA1_160",
+	8:  "AUTH_AES_CMAC_96",
+	9:  "AUTH_AES_128_GMAC",
+	10: "AUTH_AES_192_GMAC",
+	11: "AUTH_AES_256_GMAC",
+	12: "AUTH_HMAC_SHA2_256_128",
+	13: "AUTH_HMAC_SHA2_384_192",
+	14: "AUTH_HMAC_SHA2_512_256",
+}
+
+func integName(tID uint16) string {
+	if name, ok := integTransformNames[tID]; ok {
+		return name
+	}
+	return fmt.Sprintf("INTEG_%d", tID)
+}
+
+var dhGroupNames = map[uint16]string{
+	keMODP768:    "MODP-768 (DH1)",
+	keMODP1024:   "MODP-1024 (DH2)",
+	keMODP1536:   "MODP-1536 (DH5)",
+	keMODP2048:   "MODP-2048 (DH14)",
+	keMODP3072:   "MODP-3072 (DH15)",
+	keMODP4096:   "MODP-4096 (DH16)",
+	keMODP6144:   "MODP-6144 (DH17)",
+	keMODP8192:   "MODP-8192 (DH18)",
+	keECP256:     "ECP-256 (DH19)",
+	keECP384:     "ECP-384 (DH20)",
+	keECP521:     "ECP-521 (DH21)",
+	keCurve25519: "Curve25519 (DH31)",
+	keCurve448:   "Curve448 (DH32)",
+	keMLKEM512:   "ML-KEM-512",
+	keMLKEM768:   "ML-KEM-768",
+	keMLKEM1024:  "ML-KEM-1024",
+}
+
+func dhGroupName(tID uint16) string {
+	if name, ok := dhGroupNames[tID]; ok {
+		return name
+	}
+	return fmt.Sprintf("DH-%d", tID)
 }
 
 func appendUnique(dst []string, v string) []string {
@@ -595,4 +826,35 @@ func minDuration(a, b time.Duration) time.Duration {
 		return a
 	}
 	return b
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+func waitPolitePacing(ctx context.Context, d time.Duration, deadline time.Time) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	rem := time.Until(deadline)
+	if rem <= 0 {
+		return false
+	}
+	if d <= 0 {
+		return true
+	}
+	if d > rem {
+		d = rem
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return time.Now().Before(deadline)
+	}
 }

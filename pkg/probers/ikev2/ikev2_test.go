@@ -217,3 +217,160 @@ func TestIKEv2ADDKEAllMLKEMIDsAndWeakDHGroups(t *testing.T) {
 		}
 	}
 }
+
+func TestIKEv2LoopbackNegotiatedTransformsAndDHGroups(t *testing.T) {
+	srv, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, addr, err := srv.ReadFrom(buf)
+			if err != nil || n < 28 {
+				return
+			}
+			initSPI := buf[0:8]
+			respSPI := []byte{0xaa, 0xbb, 0xcc, 0xdd, 0x11, 0x22, 0x33, 0x44}
+			if buf[17] == ikeVersion10 {
+				continue
+			}
+
+			txs := [][]byte{
+				buildTransform(txTypeEncr, 20, []byte{0x80, 0x0e, 0x01, 0x00}), // ENCR_AES_GCM_16-256
+				buildTransform(txTypePRF, 5, nil),                              // PRF_HMAC_SHA2_256
+				buildTransform(txTypeInteg, 12, nil),                           // AUTH_HMAC_SHA2_256_128
+				buildTransform(txTypeKE, keMODP2048, nil),                      // DH14
+				buildTransform(txTypeKE, keECP256, nil),                        // DH19
+				buildTransform(txTypeKE, keCurve25519, nil),                    // DH31
+				buildTransform(txTypeADDKE1, keMLKEM768, nil),                  // ML-KEM-768
+			}
+			prop := buildProposal(1, 1, nil, txs)
+			sa := buildGenericPayload(payloadNone, prop)
+			resp := wrapIKEHeader(false, initSPI, respSPI, payloadSA, ikeVersion20, exchangeIKESAInit, 0x20, 0, sa)
+			_, _ = srv.WriteTo(resp, addr)
+		}
+	}()
+
+	host, portStr, _ := net.SplitHostPort(srv.LocalAddr().String())
+	port, _ := strconv.Atoi(portStr)
+	dialer, _ := transport.NewUltraFastDialer(transport.DefaultDialOptions())
+	p := NewProber(dialer, 2*time.Second)
+
+	tx, err := p.Probe(context.Background(), model.Target{
+		IP: host, Port: uint16(port), Transport: model.TransportIKEv2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if tx.SelectedProposal != "proposal-1" {
+		t.Fatalf("expected SelectedProposal=proposal-1, got %q", tx.SelectedProposal)
+	}
+	if !slices.Contains(tx.EncryptionAlgorithms, "ENCR_AES_GCM_16-256") {
+		t.Fatalf("expected ENCR_AES_GCM_16-256 in EncryptionAlgorithms=%v", tx.EncryptionAlgorithms)
+	}
+	if !slices.Contains(tx.PRFAlgorithms, "PRF_HMAC_SHA2_256") {
+		t.Fatalf("expected PRF_HMAC_SHA2_256 in PRFAlgorithms=%v", tx.PRFAlgorithms)
+	}
+	if !slices.Contains(tx.IntegrityAlgorithms, "AUTH_HMAC_SHA2_256_128") {
+		t.Fatalf("expected AUTH_HMAC_SHA2_256_128 in IntegrityAlgorithms=%v", tx.IntegrityAlgorithms)
+	}
+	for _, want := range []string{"MODP-2048 (DH14)", "ECP-256 (DH19)", "Curve25519 (DH31)", "ML-KEM-768"} {
+		if !slices.Contains(tx.DHGroups, want) {
+			t.Fatalf("missing %q in DHGroups=%v", want, tx.DHGroups)
+		}
+	}
+	for _, want := range []string{"MODP-2048(DH14)", "ECP-256(DH19)", "Curve25519(DH31)"} {
+		if !slices.Contains(tx.ClassicalAcceptedGroups, want) {
+			t.Fatalf("missing %q in ClassicalAcceptedGroups=%v", want, tx.ClassicalAcceptedGroups)
+		}
+	}
+	if !slices.Contains(tx.ADDKEMLKEMSupported, "ADDKE-ML-KEM-768") {
+		t.Fatalf("expected ADDKE-ML-KEM-768 in ADDKEMLKEMSupported=%v", tx.ADDKEMLKEMSupported)
+	}
+}
+
+func TestIKEv2SilentUDPListenerBoundedTimeout(t *testing.T) {
+	srv, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	host, portStr, _ := net.SplitHostPort(srv.LocalAddr().String())
+	port, _ := strconv.Atoi(portStr)
+	dialer, _ := transport.NewUltraFastDialer(transport.DefaultDialOptions())
+	p := NewProber(dialer, 150*time.Millisecond)
+
+	start := time.Now()
+	tx, err := p.Probe(context.Background(), model.Target{
+		IP: host, Port: uint16(port), Transport: model.TransportIKEv2,
+	})
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("expected nil error with recorded timeout in transcript, got %v", err)
+	}
+	if tx == nil || len(tx.Errors) == 0 {
+		t.Fatalf("expected timeout error recorded in transcript, got %+v", tx)
+	}
+	if elapsed > 600*time.Millisecond {
+		t.Fatalf("silent UDP listener took too long: %v (expected bounded ~150ms)", elapsed)
+	}
+
+	// Also verify context cancellation unblocks immediately even with larger prober timeout.
+	pLong := NewProber(dialer, 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	defer cancel()
+	start = time.Now()
+	_, _ = pLong.Probe(ctx, model.Target{
+		IP: host, Port: uint16(port), Transport: model.TransportIKEv2,
+	})
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+		t.Fatalf("ctx.Deadline was not honored promptly: %v", elapsed)
+	}
+}
+
+func TestIKEv2TransformNameFallbacksAndKeyLengths(t *testing.T) {
+	txs := [][]byte{
+		buildTransform(txTypeEncr, 12, []byte{0x80, 0x0e, 0x00, 0x80}), // ENCR_AES_CBC-128
+		buildTransform(txTypeEncr, 28, nil),                            // ENCR_CHACHA20_POLY1305
+		buildTransform(txTypeEncr, 99, nil),                            // ENCR_99
+		buildTransform(txTypePRF, 7, nil),                              // PRF_HMAC_SHA2_512
+		buildTransform(txTypePRF, 99, nil),                             // PRF_99
+		buildTransform(txTypeInteg, 14, nil),                           // AUTH_HMAC_SHA2_512_256
+		buildTransform(txTypeInteg, 99, nil),                           // INTEG_99
+		buildTransform(txTypeKE, keMODP4096, nil),                      // MODP-4096 (DH16)
+		buildTransform(txTypeKE, 999, nil),                             // DH-999
+	}
+	prop := buildProposal(1, 1, nil, txs)
+	sa := buildGenericPayload(payloadNone, prop)
+	pkt := wrapIKEHeader(false, make([]byte, 8), []byte{1, 2, 3, 4, 5, 6, 7, 8}, payloadSA, ikeVersion20, exchangeIKESAInit, 0x20, 0, sa)
+
+	tx, err := ParseIKEv2Response(pkt, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"ENCR_AES_CBC-128", "ENCR_CHACHA20_POLY1305", "ENCR_99"} {
+		if !slices.Contains(tx.EncryptionAlgorithms, want) {
+			t.Fatalf("missing %q in EncryptionAlgorithms=%v", want, tx.EncryptionAlgorithms)
+		}
+	}
+	for _, want := range []string{"PRF_HMAC_SHA2_512", "PRF_99"} {
+		if !slices.Contains(tx.PRFAlgorithms, want) {
+			t.Fatalf("missing %q in PRFAlgorithms=%v", want, tx.PRFAlgorithms)
+		}
+	}
+	for _, want := range []string{"AUTH_HMAC_SHA2_512_256", "INTEG_99"} {
+		if !slices.Contains(tx.IntegrityAlgorithms, want) {
+			t.Fatalf("missing %q in IntegrityAlgorithms=%v", want, tx.IntegrityAlgorithms)
+		}
+	}
+	for _, want := range []string{"MODP-4096 (DH16)", "DH-999"} {
+		if !slices.Contains(tx.DHGroups, want) {
+			t.Fatalf("missing %q in DHGroups=%v", want, tx.DHGroups)
+		}
+	}
+}

@@ -5,6 +5,7 @@ package transport
 import (
 	"context"
 	"net"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -111,12 +112,27 @@ func (d *UltraFastDialer) DialContext(ctx context.Context, network, address stri
 	}, nil
 }
 
-// DialUDP opens a connected or unconnected UDP socket suitable for QUIC/DTLS/IKEv2.
+// DialUDP opens a connected or unconnected UDP socket suitable for QUIC/DTLS/IKEv2
+// while enforcing per-IP concurrency limits via IPLimiter.
 func (d *UltraFastDialer) DialUDP(ctx context.Context, address string) (net.PacketConn, net.Addr, error) {
 	raddr, err := net.ResolveUDPAddr("udp", address)
 	if err != nil {
 		return nil, nil, err
 	}
+	var host string
+	if raddr.IP != nil {
+		host = raddr.IP.String()
+	} else {
+		host, _, _ = net.SplitHostPort(address)
+	}
+	var release func()
+	if d.limiter != nil {
+		release, err = d.limiter.Acquire(ctx, host)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
 	var lc net.ListenConfig
 	network := "udp4"
 	if raddr.IP != nil && raddr.IP.To4() == nil {
@@ -124,9 +140,15 @@ func (d *UltraFastDialer) DialUDP(ctx context.Context, address string) (net.Pack
 	}
 	pc, err := lc.ListenPacket(ctx, network, ":0")
 	if err != nil {
+		if release != nil {
+			release()
+		}
 		return nil, nil, err
 	}
-	return pc, raddr, nil
+	return &limitedPacketConn{
+		PacketConn: pc,
+		release:    release,
+	}, raddr, nil
 }
 
 // CloseConn terminates conn immediately with RST (SO_LINGER=0) unless gentle=true.
@@ -183,4 +205,24 @@ func (c *trackedConn) Close() error {
 // Unwrap returns the underlying net.Conn for socket option calls.
 func (c *trackedConn) Unwrap() net.Conn {
 	return c.Conn
+}
+
+type limitedPacketConn struct {
+	net.PacketConn
+	release func()
+	once    sync.Once
+}
+
+func (c *limitedPacketConn) Close() error {
+	c.once.Do(func() {
+		if c.release != nil {
+			c.release()
+		}
+	})
+	return c.PacketConn.Close()
+}
+
+// Unwrap returns the underlying net.PacketConn.
+func (c *limitedPacketConn) Unwrap() net.PacketConn {
+	return c.PacketConn
 }
