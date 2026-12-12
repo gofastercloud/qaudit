@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"os/exec"
 	"os/signal"
 	"runtime/pprof"
 	"strings"
@@ -221,26 +222,54 @@ func runBoot(args []string) {
 	fs := flag.NewFlagSet("boot", flag.ExitOnError)
 	sock := fs.String("sock", "/tmp/qaudit-forge.sock", "Firecracker API Unix socket")
 	kernel := fs.String("kernel", "test/forge/vmlinux", "Kernel image path")
+	initrd := fs.String("initrd", "", "Optional initrd/initramfs image path")
 	rootfs := fs.String("rootfs", "test/forge/rootfs.ext4", "RootFS ext4 image path")
 	tap := fs.String("tap", "tap-forge0", "TAP interface name")
+	cpus := fs.Int("cpus", 2, "Number of vCPUs")
+	memory := fs.Int("memory", 256, "Memory size in MiB")
+	bootArgs := fs.String("boot-args", "", "Optional kernel command line")
+	execVM := fs.Bool("exec", false, "Execute vfkit directly when vfkit backend is active")
 	_ = fs.Parse(args)
+
+	cfg := fcruntime.BootConfig{
+		SocketPath:  *sock,
+		KernelImage: *kernel,
+		Initrd:      *initrd,
+		RootFS:      *rootfs,
+		TapDevice:   *tap,
+		VCPUCount:   *cpus,
+		MemSizeMiB:  *memory,
+		BootArgs:    *bootArgs,
+	}
 
 	caps := fcruntime.DetectCapabilities()
 	if caps.SelectedBackend != fcruntime.BackendFirecracker {
+		if caps.SelectedBackend == fcruntime.BackendVFKit {
+			vfArgs := fcruntime.VFKitArgs(cfg)
+			if *execVM {
+				ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+				defer stop()
+				cmd := exec.CommandContext(ctx, "vfkit", vfArgs...)
+				cmd.Stdin = os.Stdin
+				cmd.Stdout = os.Stdout
+				cmd.Stderr = os.Stderr
+				if err := cmd.Run(); err != nil && ctx.Err() == nil {
+					fmt.Fprintf(os.Stderr, "vfkit failed: %v\n", err)
+					os.Exit(1)
+				}
+				return
+			}
+			fmt.Printf("Host backend %s active (KVM=%v firecracker=%v): use 'qaudit-forge serve' or 'qaudit-forge verify'\n",
+				caps.SelectedBackend, caps.HasKVM, caps.HasFirecracker)
+			fmt.Println("vfkit args:", strings.Join(vfArgs, " "))
+			return
+		}
 		fmt.Printf("Host backend %s active (KVM=%v firecracker=%v): use 'qaudit-forge serve' or 'qaudit-forge verify'\n",
 			caps.SelectedBackend, caps.HasKVM, caps.HasFirecracker)
-		if caps.SelectedBackend == fcruntime.BackendVFKit {
-			fmt.Println("vfkit args:", strings.Join(fcruntime.VFKitArgs(fcruntime.BootConfig{KernelImage: *kernel, RootFS: *rootfs}), " "))
-		}
 		return
 	}
 	fc := fcruntime.NewFirecrackerClient(*sock)
-	if err := fc.ConfigureAndBoot(context.Background(), fcruntime.BootConfig{
-		SocketPath:  *sock,
-		KernelImage: *kernel,
-		RootFS:      *rootfs,
-		TapDevice:   *tap,
-	}); err != nil {
+	if err := fc.ConfigureAndBoot(context.Background(), cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "boot failed: %v\n", err)
 		os.Exit(1)
 	}

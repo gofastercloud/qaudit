@@ -109,6 +109,7 @@ func TestVFKitArgsDefaultsAndOverrides(t *testing.T) {
 		"--device", "virtio-blk,path=test/forge/rootfs.ext4",
 		"--device", "virtio-net,nat",
 		"--device", "virtio-rng",
+		"--device", "virtio-serial,stdio",
 	}
 	if !reflect.DeepEqual(gotDefault, wantDefault) {
 		t.Fatalf("default VFKitArgs = %#v, want %#v", gotDefault, wantDefault)
@@ -116,6 +117,7 @@ func TestVFKitArgsDefaultsAndOverrides(t *testing.T) {
 
 	gotCustom := VFKitArgs(BootConfig{
 		KernelImage: "/tmp/Image",
+		Initrd:      "/tmp/initramfs-virt",
 		VCPUCount:   4,
 		MemSizeMiB:  512,
 		BootArgs:    "console=hvc0 root=/dev/vda rw",
@@ -123,9 +125,10 @@ func TestVFKitArgsDefaultsAndOverrides(t *testing.T) {
 	wantCustom := []string{
 		"--cpus", "4",
 		"--memory", "512",
-		"--bootloader", "linux,kernel=/tmp/Image,cmdline=console=hvc0 root=/dev/vda rw",
+		"--bootloader", "linux,kernel=/tmp/Image,initrd=/tmp/initramfs-virt,cmdline=console=hvc0 root=/dev/vda rw",
 		"--device", "virtio-net,nat",
 		"--device", "virtio-rng",
+		"--device", "virtio-serial,stdio",
 	}
 	if !reflect.DeepEqual(gotCustom, wantCustom) {
 		t.Fatalf("custom VFKitArgs = %#v, want %#v", gotCustom, wantCustom)

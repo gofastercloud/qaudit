@@ -68,6 +68,7 @@ func detectCapabilities(
 type BootConfig struct {
 	SocketPath   string `json:"socket_path"`
 	KernelImage  string `json:"kernel_image"`
+	Initrd       string `json:"initrd_path,omitempty"`
 	RootFS       string `json:"rootfs_path"`
 	TapDevice    string `json:"tap_device"`
 	VCPUCount    int    `json:"vcpu_count"`
@@ -222,10 +223,16 @@ func VFKitArgs(cfg BootConfig) []string {
 	if cmdline == "" {
 		cmdline = "console=hvc0"
 	}
+	bootloader := fmt.Sprintf("linux,kernel=%s", cfg.KernelImage)
+	if cfg.Initrd != "" {
+		bootloader += fmt.Sprintf(",initrd=%s", cfg.Initrd)
+	}
+	bootloader += fmt.Sprintf(",cmdline=%s", cmdline)
+
 	args := []string{
 		"--cpus", fmt.Sprintf("%d", cpus),
 		"--memory", fmt.Sprintf("%d", mem),
-		"--bootloader", fmt.Sprintf("linux,kernel=%s,cmdline=%s", cfg.KernelImage, cmdline),
+		"--bootloader", bootloader,
 	}
 	if cfg.RootFS != "" {
 		args = append(args, "--device", fmt.Sprintf("virtio-blk,path=%s", cfg.RootFS))
@@ -233,6 +240,7 @@ func VFKitArgs(cfg BootConfig) []string {
 	args = append(args,
 		"--device", "virtio-net,nat",
 		"--device", "virtio-rng",
+		"--device", "virtio-serial,stdio",
 	)
 	return args
 }
